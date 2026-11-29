@@ -68,7 +68,7 @@
             version: '1',
             counts: { fleets: fleets.length, owners: owners.length, stakes: stakes.length },
             mining: buildMining(fleets, ownerName),
-            council: buildCouncil(owners),
+            council: buildCouncil(owners, L.research),
             stakes: buildStakes(stakes, bodyList, ownerName),
             compare: null,
             economy: null,
@@ -143,7 +143,53 @@
         });
         return out;
     }
-    function buildCouncil(owners) {
+    // Research nodes (2026-11-28): who picked which node of the research tree. owners[].nodes = the node ids a player holds (null =
+    // not read); rs = latest.research, the catalogue [{ id, n: name, t: [tree keys], lv: [minimum level per tree] }]. A node is
+    // listed in each CAREER tree it names; a node whose only tree is council rank sits in the council rank window; a node that names
+    // council rank and a career sits in the career's window, with the rank level kept as a tag. A node every counted player holds
+    // (the starting node) is left out of the windows and named. Only players whose nodes were read count towards N.
+    var TREES = [['councilRank', 'Council rank'], ['pilot', 'Pilot'], ['dataRunner', 'Data runner'], ['mining', 'Mining'], ['building', 'Building'], ['crafting', 'Crafting'], ['combat', 'Combat']];
+    var TREE_NAME = dict();
+    TREES.forEach(function (t) { TREE_NAME[t[0]] = t[1]; });
+    var RES_TOP = 15;
+    function isId(v) { return fin(v) && Math.floor(v) === v; }
+    function buildResearch(owners, rs) {
+        var byId = dict(), ids = [];
+        arr(obj(rs) && rs.nodes).forEach(function (e) { if (obj(e) && isId(e.id) && !byId[e.id]) { byId[e.id] = e; ids.push(e.id); } });
+        ids.sort(function (a, b) { return a - b; });
+        var held = dict(), N = 0, sizes = [], H;
+        owners.forEach(function (o) {
+            if (!Array.isArray(o.nodes)) return;
+            N++;
+            var seen = dict(), k = 0;
+            o.nodes.forEach(function (id) { if (isId(id) && !seen[id]) { seen[id] = true; k++; bump(held, id, 1); } });
+            sizes.push(k);
+        });
+        if (!ids.length || !N) return { state: 'none', players: N };
+        var nodes = ids.map(function (id) {
+            var e = byId[id], t = arr(e.t), lv = arr(e.lv), trees = [], rank = null;
+            t.forEach(function (k, i) { if (TREE_NAME[k] && trees.indexOf(k) < 0) { trees.push(k); if (k === 'councilRank' && fin(lv[i])) rank = lv[i]; } });
+            var careers = trees.filter(function (k) { return k !== 'councilRank'; });
+            return { id: id, name: str(e.n) || ('node ' + id), n: held[id] || 0, trees: trees, rank: rank, wins: careers.length ? careers : trees };
+        });
+        // "held by every player" is decided over the players who hold at least one node (H): a player with an empty list must not switch the rule off.
+        // N (every player whose nodes were read) stays the base of the bars and the percents.
+        H = sizes.filter(function (k) { return k > 0; }).length;
+        var left = nodes.filter(function (e) { return H >= 2 && e.n === H; });
+        var placed = nodes.filter(function (e) { return !(H >= 2 && e.n === H); });
+        var wins = TREES.map(function (t) {
+            var rows = placed.filter(function (e) { return e.wins.indexOf(t[0]) >= 0; });
+            return { key: t[0], label: t[1], rows: rows, zero: rows.filter(function (e) { return e.n === 0; }).length,
+                left: left.filter(function (e) { return e.wins.indexOf(t[0]) >= 0; }).map(function (e) { return e.name; }) };
+        });
+        var top = placed.filter(function (e) { return e.n > 0 && e.trees.length; })
+            .sort(function (a, b) { return b.n - a.n || a.id - b.id; }).slice(0, RES_TOP);
+        var unknown = Object.keys(held).filter(function (k) { return !byId[k]; }).length;
+        return { state: 'ok', players: N, known: nodes.length, picked: nodes.filter(function (e) { return e.n > 0; }).length, unknown: unknown,
+            left: left.map(function (e) { return e.name; }), noTree: placed.filter(function (e) { return !e.trees.length; }).length,
+            median: median(sizes), top: top, wins: wins };
+    }
+    function buildCouncil(owners, rs) {
         var groups = dict(), unranked = 0;
         owners.forEach(function (o) {
             if (!fin(o.rank)) { unranked++; return; }
@@ -172,7 +218,7 @@
         var sa = skillsOf(all);
         SKILLS.forEach(function (sk) { var l = sa[sk[0]]; skill[sk[0]] = { n: l.length, med: median(l), max: l.length ? l[l.length - 1] : null }; });
         all.forEach(function (o) { var x = obj(o.xp); if (x && SKILLS.some(function (sk) { var m = obj(x[sk[0]]); return m && fin(m.lvl); })) withSkill++; });
-        return { owners: owners.length, ranked: owners.length - unranked, unranked: unranked, ranks: ranks, skill: skill, withSkill: withSkill };
+        return { owners: owners.length, ranked: owners.length - unranked, unranked: unranked, ranks: ranks, skill: skill, withSkill: withSkill, research: buildResearch(owners, rs) };
     }
 
     // Emission and starbases (2026-11-23): what enters the economy at the rate of this read, who produces it, and the level
@@ -665,6 +711,8 @@
         if (a >= 1) return v.toFixed(2);
         return Number(v.toPrecision(2)).toString();
     }
+    // a median of whole counts is a whole or a half: "3.5", never "3.50" (fnum pads to two decimals)
+    function medTxt(v) { return !fin(v) ? '-' : Math.abs(v) >= 1000 ? fnum(v) : String(Math.round(v * 10) / 10); }
     // a headline number: three significant figures with K / M / B from ten thousand up, the plain number below
     function kfmt(v) {
         if (!fin(v)) return '-';
@@ -701,10 +749,13 @@
     function pctTxt(p) { return (p < 10 ? (Math.round(p * 10) / 10).toFixed(1) : String(Math.round(p))) + '%'; }
     // per-card display mode, kept for the page's lifetime (module level, so a re-render on reload or resize keeps it)
     var SHARE_CARDS = ['council-rank', 'stakes-where', 'stakes-bld', 'stakes-storage', 'stakes-out', 'stakes-fuel', 'compare-res', 'compare-mix'];
+    // the research node cards also take the # / % pair, but their bars are NOT shares that add to 100 (a player holds many nodes), so they are a list of their own
+    var RESEARCH_CARDS = ['research-top'].concat(['councilRank', 'pilot', 'dataRunner', 'mining', 'building', 'crafting', 'combat'].map(function (k) { return 'research-' + k; }));
     var modes = {};
     // which sections are collapsed, kept for the page's lifetime like the display modes (a redraw keeps them)
     var folded = {};
-    function isFolded(id) { return folded[id] === true; }
+    // every section starts collapsed: an id that was never toggled reads as folded (only a section opened by the visitor is false)
+    function isFolded(id) { return SECTIONS.indexOf(id) >= 0 && folded[id] !== false; }
     // collapse / expand one section in place: no redraw, so charts keep their state and nothing animates again
     function setFolded(el, id, on) {
         if (SECTIONS.indexOf(id) < 0) return;
@@ -730,10 +781,10 @@
     function setRateSort(v) { if (v === 'med' || v === 'day') rateSort = v; }
     function getRateSort() { return rateSort; }
     function isPct(id) { return modes[id] === 'pct'; }
-    function setMode(m) { if (m !== 'pct' && m !== 'num') return; SHARE_CARDS.forEach(function (id) { modes[id] = m; }); }
+    function setMode(m) { if (m !== 'pct' && m !== 'num') return; SHARE_CARDS.concat(RESEARCH_CARDS).forEach(function (id) { modes[id] = m; }); }
     function getMode() {
-        var p = SHARE_CARDS.filter(isPct).length;
-        return p === SHARE_CARDS.length ? 'pct' : p === 0 ? 'num' : 'mixed';
+        var all = SHARE_CARDS.concat(RESEARCH_CARDS), p = all.filter(isPct).length;
+        return p === all.length ? 'pct' : p === 0 ? 'num' : 'mixed';
     }
 
     // ---------------------------------------------------------------- SVG pieces (all return strings)
@@ -770,7 +821,7 @@
         var pt = o.pct > 0 ? o.pct : 0;
         var shr = function (r) { return pt ? r.v / pt * 100 : r.v; };
         var vtx = function (r) { return pt ? pctTxt(shr(r)) : fmt(r.v); };
-        var labW = maxLabelPx(rows, W, 0.45), valW = 6, cw = o.cw > 0 ? o.cw : 6.2;   // o.cw: px kept per character of the value text
+        var labW = maxLabelPx(rows, W, o.labFrac || 0.45), valW = 6, cw = o.cw > 0 ? o.cw : 6.2;   // o.cw: px kept per character of the value text
         rows.forEach(function (r) { valW = Math.max(valW, (vtx(r) + (r.tag ? ' ' + r.tag : '')).length * cw + 8); });
         var plotW = Math.max(40, W - labW - valW), max = 0;
         rows.forEach(function (r) { max = Math.max(max, shr(r)); });
@@ -1083,12 +1134,18 @@
     var DAYNOTE = 'a day is the rate in this read times 86,400 seconds, not a measured day';
     // a count chart that can be a share chart. rows as for barList; o = barList options; pctOn = this card is in percent mode;
     // total = what 100 % is; unit = words for the caption ("94 claim stakes"); top = a top-N list (caption then gives the coverage)
+    // o.scroll: a list longer than SCROLL_ROWS rows sits in a scroll area of that height (the list keeps every row; none is dropped)
+    var SCROLL_ROWS = 16;
+    function listBox(ctx, rows, o) {
+        var b = barList(ctx, rows, o);
+        return o.scroll && rows.length > SCROLL_ROWS ? '<div class="c4an-sc" tabindex="0" role="region" aria-label="' + ctx.esc((o.label || 'Bar chart') + ', scrolls') + '">' + b + '</div>' : b;
+    }
     function shareChart(ctx, pctOn, title, rows, o, cap, total, unit, top) {
-        if (!pctOn) return chart(title, barList(ctx, rows, o), cap);
+        if (!pctOn) return chart(title, listBox(ctx, rows, o), cap);
         if (!(total > 0)) return chart(title, note('Nothing to take a share of in this read: the total is zero.'), cap);
         var o2 = {}; Object.keys(o).forEach(function (k) { o2[k] = o[k]; }); o2.pct = total;
         var shown = 0; rows.forEach(function (r) { shown += r.v; });
-        return chart(title, barList(ctx, rows, o2), cap + ' Shown as % of ' + unit + (top ? '; the ' + rows.length + ' rows shown cover ' + pctTxt(shown / total * 100) + ' of it' : '') + '.');
+        return chart(title, listBox(ctx, rows, o2), cap + ' Shown as % of ' + unit + (top ? '; the ' + rows.length + ' rows shown cover ' + pctTxt(shown / total * 100) + ' of it' : '') + '.');
     }
     // kpis: [[value text, label], ...] - the section's headline numbers, drawn as tiles beside the title. The emblem is a
     // decorative background image chosen by the section id in the stylesheet (Images/c4an/<id>.webp, rendered in Blender).
@@ -1175,8 +1232,40 @@
         var c4 = sm.length ? chart('Median level', barList(ctx, sm, { label: 'Median level per skill over all ranked players' }),
             'The median level of each skill over the ' + plural(c.withSkill, 'ranked player') + ' with skill levels, with the highest level anyone has reached.')
             : chart('', note('No player reports a skill level.'), plural(c.owners, 'player') + ' read.');
-        return section('council', 'Council rank', intro, [card('Players per rank', c1, 'council-rank'), card('What each rank holds', c2), card('Skills across all ranks', c4), card('Skill levels by rank', c3)],
-            [[kfmt(c.ranked), 'ranked players'], [kfmt(c.ranks[c.ranks.length - 1].rank), 'highest rank']]);
+        var cards = [card('Players per rank', c1, 'council-rank'), card('What each rank holds', c2), card('Skills across all ranks', c4), card('Skill levels by rank', c3)];
+        var rs = c.research, kp = [[kfmt(c.ranked), 'ranked players'], [kfmt(c.ranks[c.ranks.length - 1].rank), 'highest rank']];
+        if (rs.state === 'ok') { cards = cards.concat(researchCards(ctx, rs)); kp.push([medTxt(rs.median), 'median nodes per player']); }
+        else cards.push(card('Research nodes picked', note('This read has no research nodes yet - refresh the read.')));
+        return section('council', 'Council rank', intro, cards, kp);
+    }
+    // who picked which research node: the most picked nodes over every tree, then one window per tree (every node of the tree, 0 included)
+    function researchCards(ctx, R) {
+        var N = R.players, un = plural(N, 'player') + ' read';
+        function row(e, tagTrees) {
+            var pct = pctTxt(e.n / N * 100);
+            // the tree (top list) and the rank level (a window) ride in the tip, NOT in the value text: a long value text squeezes the bars to their floor
+            var more = tagTrees ? ' - ' + e.trees.map(function (k) { return TREE_NAME[k]; }).join(' + ') : e.rank != null && e.trees.length > 1 ? ' - also needs rank L' + e.rank : '';
+            return { label: e.name, v: e.n, cls: 'f-s7', tip: e.name + ': ' + e.n + ' of ' + N + ' players (' + pct + ')' + more };
+        }
+        var o = { cls: 'f-s7', fmt: function (v) { return String(v); }, scroll: true };
+        var left = R.left.length ? ' Held by every player, so left out: ' + R.left.map(function (x) { return ctx.esc(x); }).join(', ') + '.' : '';
+        var unk = R.unknown ? ' Not drawn: ' + plural(R.unknown, 'node id') + ' that players hold and the catalogue does not list.' : '';
+        var nt = R.noTree ? ' Not drawn: ' + plural(R.noTree, 'node') + ' in no tree.' : '';
+        var out = [];
+        var topRows = R.top.map(function (e) { return row(e, true); });
+        out.push(card('Most picked research nodes', topRows.length
+            ? shareChart(ctx, isPct('research-top'), '', topRows, { cls: 'f-s7', fmt: o.fmt, labFrac: 0.62, label: 'Most picked research nodes' },
+                'The ' + topRows.length + ' nodes picked by the most players (hover a bar for its tree); ' + R.picked + ' of the ' + plural(R.known, 'catalogue node') + (R.picked === 1 ? ' is' : ' are') + ' held by someone; ' + un + '.' + left + unk + nt, N, un, false)
+            : chart('', note('No player holds a node that is not held by every player.'), un + '.' + left + unk + nt), 'research-top'));
+        R.wins.forEach(function (w) {
+            var id = 'research-' + w.key, title = w.label + ' nodes';
+            if (!w.rows.length) { out.push(card(title, chart('', note('No node of this tree is in the research catalogue' + (w.left.length ? ' besides ' + w.left.map(function (x) { return ctx.esc(x); }).join(', ') + ', which every player holds' : '') + '.'), un + '.'), id)); return; }
+            var cap = plural(w.rows.length, 'node') + ', ' + (w.zero ? w.zero + ' held by nobody' : 'all held by someone') + '; ' + un + '.' +
+                (w.key === 'councilRank' ? ' Nodes whose only tree is council rank; a node that also needs a career tree is in that tree\'s window.' : (w.rows.some(function (e) { return e.rank != null; }) ? ' A node that also needs council rank says so in its tip.' : '')) +
+                (w.left.length ? ' Held by every player, so left out: ' + w.left.map(function (x) { return ctx.esc(x); }).join(', ') + '.' : '');
+            out.push(card(title, shareChart(ctx, isPct(id), '', w.rows.map(function (e) { return row(e, false); }), { cls: 'f-s7', fmt: o.fmt, scroll: true, labFrac: 0.62, label: w.label + ' nodes picked' }, cap, N, un, false), id));
+        });
+        return out;
     }
 
     // one row per system module: name, a bar for the share of the bill funded, the share, and a small line under it
@@ -1651,7 +1740,7 @@
         closePop(false);
         var m = b.getAttribute('data-an-mode'), id = b.getAttribute('data-an-card');
         if (m !== 'pct' && m !== 'num') return;
-        if (id) { if (SHARE_CARDS.indexOf(id) < 0) return; modes[id] = m; }
+        if (id) { if (SHARE_CARDS.indexOf(id) < 0 && RESEARCH_CARDS.indexOf(id) < 0) return; modes[id] = m; }
         else if (b.getAttribute('data-an-all') != null) setMode(m);
         else return;
         var st = el._c4an;

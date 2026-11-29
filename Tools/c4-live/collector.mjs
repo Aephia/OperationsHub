@@ -31,7 +31,7 @@ import { createDefaultRpcTransport, createSolanaRpcFromTransport, getAddressDeco
 import { createSageContext } from '@aephia/atlas-kit/client';
 import { discoverFleetAddresses, getFleets } from '@aephia/atlas-kit/fleets';
 import { getFleetMiningState } from '@aephia/atlas-kit/mining';
-import { getCharacterForProfile } from '@aephia/atlas-kit/identity';
+import { getCharacterForProfile, getResearchCatalog } from '@aephia/atlas-kit/identity';
 import { getAllClaimStakes, listClaimStakeDefinitions, listClaimStakeBuildingDefinitions } from '@aephia/atlas-kit/claim-stakes';
 import { getStarSystems, getAllCelestialBodies } from '@aephia/atlas-kit/world';
 import { listCargoDefinitions } from '@aephia/atlas-kit/cargo';
@@ -171,6 +171,41 @@ export function sanitizeName(raw) {
   const cps = Array.from(clean); // code points, so a cap never splits a surrogate pair
   if (!cps.length) return { name: null, len: 0, trunc: false };
   return { name: cps.slice(0, NAME_MAX).join(''), len: cps.length, trunc: cps.length > NAME_MAX };
+}
+// ---- research: each owner's unlocked nodes + the catalogue (id, name, trees, level per tree) --------------------------------
+// The kit names the seven skill trees with dashes; the hub's keys are camelCase. An xp category outside this table
+// keeps the node, drops that tree from t / lv, and is counted in one quality note.
+export const RESEARCH_TREES = { 'council-rank': 'councilRank', pilot: 'pilot', 'data-runner': 'dataRunner', mining: 'mining', building: 'building', crafting: 'crafting', combat: 'combat' };
+export const RESEARCH_NAME_MAX = 80;
+// unlockedNodes -> integers, ascending, de-duplicated; anything that is not a safe non-negative integer is dropped.
+export function nodeIds(list) {
+  if (!Array.isArray(list)) return [];
+  const out = new Set();
+  for (const v of list) { const n = typeof v === 'bigint' ? Number(v) : v; if (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) out.add(n); }
+  return [...out].sort((a, b) => a - b);
+}
+// catalogue -> { research: { seq, at, nodes }, unknown: [categories not in RESEARCH_TREES] }; null when the catalogue holds no node.
+export function buildResearch(cat, nowSec) {
+  const rows = Array.isArray(cat?.nodes) ? cat.nodes : [];
+  const unknown = new Set(), nodes = [], seen = new Set();
+  for (const r of rows) {
+    const id = typeof r?.id === 'bigint' ? Number(r.id) : r?.id;
+    if (!Number.isSafeInteger(id) || id < 0 || seen.has(id)) continue;
+    seen.add(id);
+    const t = [], lv = [];
+    for (const x of Array.isArray(r.xpCosts) ? r.xpCosts : []) {
+      const key = Object.prototype.hasOwnProperty.call(RESEARCH_TREES, x?.category) ? RESEARCH_TREES[x.category] : null;
+      if (!key) { unknown.add(String(x?.category).slice(0, 40)); continue; }
+      const m = Number(x.minimumLevel);
+      t.push(key); lv.push(Number.isSafeInteger(m) && m >= 0 ? m : 0);
+    }
+    const name = typeof r.name === 'string' ? Array.from(r.name.replace(NAME_STRIP, '').replace(/\s+/g, ' ').trim()).slice(0, RESEARCH_NAME_MAX).join('') : '';
+    nodes.push({ id, n: name, t, lv });
+  }
+  if (!nodes.length) return null;
+  nodes.sort((a, b) => a.id - b.id);
+  const seq = typeof cat?.sequenceId === 'bigint' ? Number(cat.sequenceId) : cat?.sequenceId;
+  return { research: { seq: Number.isFinite(seq) ? seq : null, at: nowSec, nodes }, unknown: [...unknown] };
 }
 const utf8 = new TextDecoder('utf-8', { fatal: false });
 export function decodePlayerName(buf) {
@@ -735,7 +770,9 @@ export async function collect(pass, deps = {}) {
   const govLimit = deps.govLimitMs || GOV_LIMIT_MS; // tests inject a short limit
   // deps.chain swaps the kit readers (offline tests only); the real pass always uses the kit.
   const K = { createSageContext, discoverFleetAddresses, getFleets, getStarSystems, getAllClaimStakes, getFleetMiningState,
-    getCharacterForProfile, listClaimStakeDefinitions, listClaimStakeBuildingDefinitions, getAllCelestialBodies, listCargoDefinitions, ...(deps.chain || {}) };
+    getCharacterForProfile, getResearchCatalog, listClaimStakeDefinitions, listClaimStakeBuildingDefinitions, getAllCelestialBodies, listCargoDefinitions, ...(deps.chain || {}) };
+  // A fake chain (offline tests) never reaches the real catalogue: no reader given = not read.
+  const readResearch = deps.chain && !deps.chain.getResearchCatalog ? null : K.getResearchCatalog;
   const t0 = Date.now();
   // Taken from the pass START, before the reads: a chain event landing during this pass's reads then
   // falls in the NEXT history window instead of slipping between two windows.
@@ -927,6 +964,7 @@ export async function collect(pass, deps = {}) {
         stakes: c ? num(c.counts?.claimStakes) : 0,
         habs: c ? num(c.counts?.craftingHabs) : 0,
         lastCombat: Math.max(0, ...mine.map((f) => f.lc)),
+        nodes: c ? nodeIds(c.modifiers?.unlockedNodes) : null, // unlocked research node ids; null = character not read
       };
     });
 
@@ -1071,6 +1109,26 @@ export async function collect(pass, deps = {}) {
       (quality.notes ??= []).push(`${govNote}${gov ? ` - keeping governance read at ${gov.at}` : ` - no governance shown${dropped}`}`);
     }
     log(`governance: ${!readGov ? 'not read (fake chain)' : gov && !govNote ? `${Object.keys(gov.systems).length} systems` : govNote}`, `(${readGov ? GOV_CALLS : 0} calls, ${Date.now() - tGov} ms)`);
+    // ---- research catalogue - enrichment: a failed read keeps the previous block (with its own `at`) and adds a note ----
+    // It never touches quality.partial. No previous block (new chain version, or never read) = research null.
+    const tRes = Date.now();
+    const prevRes = db.state.research && typeof db.state.research === 'object' && Array.isArray(db.state.research.nodes) ? db.state.research : null;
+    let research = null, resNote = null;
+    if (readResearch) {
+      try {
+        const built = buildResearch(await readResearch(ctx), nowSec);
+        if (!built) throw new Error('catalogue holds no node');
+        research = built.research;
+        if (built.unknown.length) (quality.notes ??= []).push(`research catalogue: unknown skill tree ${built.unknown.join(', ')} - those trees are left out of the node`);
+      } catch (e) {
+        resNote = `research catalogue read failed: ${String(e?.message ?? e).split(RPC_URL).join(RPC_LABEL).slice(0, 120)}`;
+      }
+      if (resNote) {
+        research = prevRes;
+        (quality.notes ??= []).push(`${resNote} - ${research ? `keeping research read at ${research.at}` : 'no research shown'}`);
+      }
+    } else research = prevRes;
+    log(`research: ${!readResearch ? 'not read (fake chain)' : resNote ?? `${research.nodes.length} nodes`}`, `(${Date.now() - tRes} ms)`);
     const TIER_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
     const stakes = stakesRaw.map((k) => {
       const def = stakeDefs[k.claimStakeDefinitionId];
@@ -1327,6 +1385,7 @@ export async function collect(pass, deps = {}) {
       // the chain version this snapshot belongs to; changed = this pass started it (history began again here).
       // null only when no version was ever read (the read failed and nothing was stored).
       epoch: epoch ? { genesis: epoch.genesis, sage: epoch.sage ?? null, since: epoch.since, changed: epochChanged } : null,
+      research, // { seq, at, nodes: [{ id, n, t, lv }] }; null = never read on this chain version
       gov, // governance (governance.mjs); null = never read on this chain version; gov.at = when it was read
     };
 
@@ -1347,6 +1406,7 @@ export async function collect(pass, deps = {}) {
         starbases: Object.fromEntries(systems.map((s) => [s.a, { lc: s.lc, hp: s.hp, f: s.f }])),
         asteroidCum,
         ident: nextIdent, // last known name / wallet per owner, with the time each was read
+        ...(research ? { research } : {}), // last good research catalogue (re-served when a read fails)
         ...(gov ? { gov } : {}), // last good governance block of this chain version (re-served when a read fails)
         ...(epoch ? { epoch: { genesis: epoch.genesis, sage: epoch.sage ?? null, since: epoch.since } } : {}),
       },

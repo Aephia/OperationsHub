@@ -148,6 +148,7 @@ async function main() {
   await fleetStatChecks();
   await shareChecks();
   await msrpChecks();
+  await researchChecks();
   await unreadChecks();
   await compatChecks();
 
@@ -217,7 +218,7 @@ async function main() {
     // the public z.ink endpoint rate-limits three back-to-back passes (a run on 2026-11-07 lost 96 character
     // reads on the 3rd); pause so the mutant runs stay comparable to the real one
     await new Promise((r) => setTimeout(r, 30_000));
-    const src = fs.readFileSync(COLLECTOR, 'utf8');
+    const src = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
     if (!from.test(src)) { ok(false, `mutant "${label}": target line not found in the collector`); continue; }
     const mf = path.join(KIT_DIR, `.mutant-${process.pid}.mjs`);
     fs.writeFileSync(mf, src.replace(from, to));
@@ -699,7 +700,7 @@ async function epochChecks(C, kit) {
   const names = [...SAME_CASES.map(([a, b, w]) => `sameEpoch(${JSON.stringify(a)}, ${JSON.stringify(b)}) should be ${w}`), ...READ_CASES.map(([n]) => n), ...EPOCH_SCENARIOS.flatMap(([, , c]) => c.map(([n]) => n))];
   for (const n of names) ok(!realFailed.includes(n), n);
   for (const n of realFailed) if (!names.includes(n)) ok(false, n);
-  const src = fs.readFileSync(COLLECTOR, 'utf8');
+  const src = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
   for (const [label, from, to] of EPOCH_MUTANTS) {
     // one [from, to] pair, or a list of pairs applied in turn; each target must occur exactly once
     const pairs = Array.isArray(from) ? from : [[from, to]];
@@ -885,7 +886,7 @@ async function shareChecks() {
   const realFailed = await shareSuite(COLLECTOR);
   for (const [n] of SHARE_CASES) ok(!realFailed.includes(n), 'share: ' + n);
   for (const n of realFailed) if (!SHARE_CASES.some(([c]) => c === n)) ok(false, 'share: ' + n);
-  const src = fs.readFileSync(COLLECTOR, 'utf8');
+  const src = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
   for (const [label, from, to] of SHARE_MUTANTS) {
     const at = src.indexOf(from);
     if (at < 0) { ok(false, `mutant "${label}": target text not found in the collector`); continue; }
@@ -1160,7 +1161,7 @@ async function compatChecks() {
     try { mutantFails(label, await compatSuite(mf)); } finally { fs.unlinkSync(mf); }
   }
   // the pass is wired to it, and says in its output how many accounts were rewritten
-  const csrc = fs.readFileSync(COLLECTOR, 'utf8');
+  const csrc = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
   ok(/const t0 = createDefaultRpcTransport\(\{ url: RPC_URL \}\), t = compat \? compatTransport\(t0, compat\) : t0;/.test(csrc) && csrc.includes('const rpc = sharedRpc(unread, compat);'), 'the pass reads through the compat step, innermost (under the skip list and the share)');
   ok(csrc.includes('quality.compatFleets = compat.fleets.size') && csrc.includes('quality.compatStakes = compat.stakes.size') && csrc.includes('quality.compatLossy = compat.lossy.size'), 'the pass records how many accounts were rewritten (quality.compatFleets / compatStakes / compatLossy)');
 }
@@ -1182,7 +1183,7 @@ async function msrpChecks() {
   const realFailed = await msrpSuite(COLLECTOR);
   for (const [n] of MSRP_CASES) ok(!realFailed.includes(n), 'msrp: ' + n);
   for (const n of realFailed) if (!MSRP_CASES.some(([c]) => c === n)) ok(false, 'msrp: ' + n);
-  const src = fs.readFileSync(COLLECTOR, 'utf8');
+  const src = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
   for (const [label, from, to] of MSRP_MUTANTS) {
     const at = src.indexOf(from);
     if (at < 0 || src.indexOf(from, at + 1) >= 0) { ok(false, 'mutant "' + label + '": target text not found exactly once in the collector'); continue; }
@@ -1196,7 +1197,7 @@ async function fleetStatChecks() {
   const realFailed = await fleetStatSuite(COLLECTOR);
   for (const [n] of STAT_CASES) ok(!realFailed.includes(n), 'stats: ' + n);
   for (const n of realFailed) if (!STAT_CASES.some(([c]) => c === n)) ok(false, 'stats: ' + n);
-  const src = fs.readFileSync(COLLECTOR, 'utf8');
+  const src = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
   for (const [label, from, to] of STAT_MUTANTS) {
     const at = src.indexOf(from);
     if (at < 0 || src.indexOf(from, at + 1) >= 0) { ok(false, `mutant "${label}": target text not found exactly once in the collector`); continue; }
@@ -1310,6 +1311,122 @@ function degradeVerdict(r, print = false) {
     for (const s of skipped) { skips++; console.log(`  SKIPPED ${s.name} (${s.why})`); }
   }
   return failed;
+}
+// ---- research: owners[].nodes (unlocked node ids) and latest.research (the catalogue) ---------------------------------
+// Offline: a fake chain whose characters carry modifiers.unlockedNodes and whose getResearchCatalog is a stub. The cases
+// run on the collector's exported helpers and on collect() passes; then once per mutant (a copy of the collector with
+// one line changed) - every mutant must fail at least one case.
+const RES_LONG = 'L'.repeat(120);
+const resCatalog = () => ({
+  sequenceId: 77n,
+  nodes: [
+    { id: 20, name: '  Zed‮   node ', xpCosts: [{ category: 'mining', costRaw: 5n, minimumLevel: 2 }] },
+    { id: 3, name: 'Two trees', xpCosts: [{ category: 'council-rank', minimumLevel: 1 }, { category: 'pilot', minimumLevel: 3 }] },
+    { id: 9, name: 'Odd tree', xpCosts: [{ category: 'sorcery', minimumLevel: 1 }, { category: 'data-runner', minimumLevel: 4 }] },
+    { id: 3, name: 'Duplicate of three', xpCosts: [{ category: 'combat', minimumLevel: 9 }] },
+    { id: 11, name: RES_LONG, xpCosts: [{ category: 'building', minimumLevel: 0 }, { category: 'crafting', minimumLevel: 6 }] },
+    { id: 5, name: 'No cost', xpCosts: [] },
+  ],
+});
+const resChars = { AP0: [5, 3, 3, 7n, -1, 1.5, '4', 20], AP1: undefined, AP2: 'not a list', AP3: [], AP4: [100, 2] };
+const resWorld = (o = {}) => {
+  const w = fakeWorld();
+  w.getCharacterForProfile = async (ctx, p) => {
+    if (o.failChar === p) throw new Error('INJECTED character failure');
+    return { atlas: 1, xp: {}, counts: {}, modifiers: resChars[p] === undefined ? {} : { unlockedNodes: resChars[p] } };
+  };
+  if (!o.noReader) w.getResearchCatalog = async () => { if (o.catalog instanceof Error) throw o.catalog; return o.catalog ? o.catalog() : resCatalog(); };
+  return w;
+};
+let researchImport = 0;
+async function researchSuite(file) {
+  const R = {};
+  const M = await import(pathToFileURL(file).href + `?research=${++researchImport}`);
+  R.ids = M.nodeIds([5, 3, 3, 7n, -1, 1.5, '4', 20, 2 ** 60, 0]);
+  R.idsBad = [M.nodeIds(undefined), M.nodeIds('x'), M.nodeIds(null)];
+  const empty = M.buildResearch({ nodes: [], sequenceId: 1 }, 5), junk = M.buildResearch(null, 5);
+  R.emptyNull = empty === null && junk === null;
+  const E = { genesis: GEN_A, sage: 100 };
+  const bad = new Error('INJECTED catalogue failure');
+  const steps = [
+    { world: () => resWorld(), epoch: E },                                  // 0 good read
+    { world: () => resWorld({ catalog: bad }), epoch: E },                  // 1 catalogue fails: previous kept
+    { world: () => resWorld({ catalog: () => ({ nodes: [], sequenceId: 1 }) }), epoch: E },   // 2 empty catalogue = failed read
+    { world: () => resWorld({ noReader: true }), epoch: E },                // 3 fake chain with no reader: not read, previous kept silently
+  ];
+  const a = await epochScenario(file, steps);
+  R.a = a;
+  const b = await epochScenario(file, [{ world: () => resWorld({ catalog: bad }), epoch: E }]);        // never read, no previous
+  R.b = b[0];
+  const c = await epochScenario(file, [{ world: () => resWorld({ failChar: 'AP2' }), epoch: E }]);      // one character unread
+  R.c = c[0];
+  const d = await epochScenario(file, [{ world: () => resWorld({ noReader: true }), epoch: E }]);      // no reader at all
+  R.d = d[0];
+  return R;
+}
+const resNodesOf = (r, p) => r.latest.owners.find((o) => o.p === p)?.nodes;
+const resNotes = (r) => notesOf(r).filter((n) => /research/.test(n));
+const RESEARCH_CASES = [
+  ['nodeIds: ascending, de-duplicated, only safe non-negative integers (bigint accepted, text and fractions dropped)', (R) => JSON.stringify(R.ids) === JSON.stringify([0, 3, 5, 7, 20])],
+  ['nodeIds: a missing or non-list value is an empty list', (R) => R.idsBad.every((x) => Array.isArray(x) && !x.length)],
+  ['buildResearch: a catalogue with no node, or none at all, is null (never an empty block)', (R) => R.emptyNull],
+  ['the pass wrote latest.json and db.json (positive control)', (R) => R.a.every((s) => !s.err && s.latest && s.db)],
+  ['owners[].nodes: ascending and de-duplicated per owner', (R) => JSON.stringify(resNodesOf(R.a[0], 'AP0')) === JSON.stringify([3, 5, 7, 20]) && JSON.stringify(resNodesOf(R.a[0], 'AP4')) === JSON.stringify([2, 100])],
+  ['owners[].nodes: a character with no list, a non-list or an empty list gets [] (read, nothing unlocked)', (R) => ['AP1', 'AP2', 'AP3'].every((p) => JSON.stringify(resNodesOf(R.a[0], p)) === '[]')],
+  ['owners[].nodes: null when the character was not read (the others still carry their ids)', (R) => resNodesOf(R.c, 'AP2') === null && JSON.stringify(resNodesOf(R.c, 'AP0')) === JSON.stringify([3, 5, 7, 20])],
+  ['research: seq from the catalogue, at = the read time, nodes sorted by id and de-duplicated (first row of an id wins)', (R) => { const x = R.a[0].latest.research; return x && x.seq === 77 && x.at === R.a[0].latest.generatedAt && x.nodes.map((n) => n.id).join() === '3,5,9,11,20' && x.nodes[0].n === 'Two trees'; }],
+  ['research: a two-tree node keeps both trees under the hub keys, with the level per tree in the same order', (R) => { const n = R.a[0].latest.research.nodes.find((q) => q.id === 3); return JSON.stringify(n.t) === '["councilRank","pilot"]' && JSON.stringify(n.lv) === '[1,3]'; }],
+  ['research: every kit category maps (data-runner, building, crafting, mining)', (R) => { const g = (id) => R.a[0].latest.research.nodes.find((q) => q.id === id); return JSON.stringify(g(9).t) === '["dataRunner"]' && JSON.stringify(g(11).t) === '["building","crafting"]' && JSON.stringify(g(11).lv) === '[0,6]' && JSON.stringify(g(20).t) === '["mining"]' && JSON.stringify(g(20).lv) === '[2]'; }],
+  ['research: a node with no cost has empty t and lv', (R) => { const n = R.a[0].latest.research.nodes.find((q) => q.id === 5); return n && n.t.length === 0 && n.lv.length === 0; }],
+  ['research: an unknown category keeps the node, drops that tree from t and lv, and adds ONE quality note naming it', (R) => { const n = R.a[0].latest.research.nodes.find((q) => q.id === 9); return JSON.stringify(n.t) === '["dataRunner"]' && JSON.stringify(n.lv) === '[4]' && resNotes(R.a[0]).filter((x) => /sorcery/.test(x)).length === 1 && !R.a[0].latest.quality.partial; }],
+  ['research: names lose bidi/control characters and extra spaces, and are cut at 80 characters', (R) => { const g = (id) => R.a[0].latest.research.nodes.find((q) => q.id === id).n; return g(20) === 'Zed node' && g(11) === 'L'.repeat(80); }],
+  ['research: stored in db.json for the next pass', (R) => R.a[0].db.state.research && R.a[0].db.state.research.at === R.a[0].latest.research.at && R.a[0].db.state.research.nodes.length === 5],
+  ['a failed catalogue read keeps the previous block with its own time and adds a note; the pass is not partial and exits 0', (R) => { const s = R.a[1], x = s.latest.research; return s.code === 0 && !s.latest.quality.partial && x && JSON.stringify(x) === JSON.stringify(R.a[0].latest.research) && resNotes(s).some((n) => /read failed.*INJECTED catalogue failure.*keeping research read at \d+/.test(n)); }],
+  ['a failed catalogue read does not touch the other quality flags', (R) => { const q = R.a[1].latest.quality; return !q.namesFailed && !q.pricesFailed && !q.govFailed && !q.suspectDiscovery; }],
+  ['the kept block is stored again, so it survives a second failure', (R) => JSON.stringify(R.a[1].db.state.research) === JSON.stringify(R.a[0].db.state.research)],
+  ['a catalogue with no node counts as a failed read: the previous block is kept', (R) => { const s = R.a[2]; return JSON.stringify(s.latest.research) === JSON.stringify(R.a[0].latest.research) && resNotes(s).some((n) => /holds no node/.test(n)) && !s.latest.quality.partial; }],
+  ['a failed read with no previous block: research is null, the note says so, the pass is not partial', (R) => R.b.latest.research === null && R.b.code === 0 && !R.b.latest.quality.partial && resNotes(R.b).some((n) => /no research shown/.test(n))],
+  ['owners still get their nodes when the catalogue failed', (R) => JSON.stringify(resNodesOf(R.b, 'AP0')) === JSON.stringify([3, 5, 7, 20])],
+  ['a fake chain without a catalogue reader does not read the real one: no note, previous block kept, none = null', (R) => R.d.latest.research === null && resNotes(R.d).length === 0 && R.a[3].latest.research && R.a[3].latest.research.at === R.a[0].latest.research.at && resNotes(R.a[3]).length === 0],
+];
+const RESEARCH_MUTANTS = [
+  ['research: node ids not sorted', 'return [...out].sort((a, b) => a - b);', 'return [...out];'],
+  ['research: node ids not de-duplicated', 'const out = new Set();', 'const out = { a: [], add(n) { this.a.push(n); }, [Symbol.iterator]() { return this.a[Symbol.iterator](); } };'],
+  ['research: nodes of an unread character are [] not null', 'nodes: c ? nodeIds(c.modifiers?.unlockedNodes) : null,', 'nodes: nodeIds(c?.modifiers?.unlockedNodes),'],
+  ['research: nodes read from the wrong field', 'nodeIds(c.modifiers?.unlockedNodes)', 'nodeIds(c.modifiers?.nodeLevels)'],
+  ['research: kit category names kept as they are', 'Object.prototype.hasOwnProperty.call(RESEARCH_TREES, x?.category) ? RESEARCH_TREES[x.category] : null', 'x?.category'],
+  ['research: an unknown category is dropped without a note', 'unknown.add(String(x?.category).slice(0, 40)); continue; }', 'continue; }'],
+  ['research: an unknown category is kept in t', "unknown.add(String(x?.category).slice(0, 40)); continue; }", "unknown.add(String(x?.category).slice(0, 40)); t.push('?'); lv.push(0); continue; }"],
+  ['research: the level per tree is not kept', 'lv.push(Number.isSafeInteger(m) && m >= 0 ? m : 0);', 'lv.push(0);'],
+  ['research: names not cleaned', "r.name.replace(NAME_STRIP, '').replace(", 'r.name.replace('],
+  ['research: names not cut at 80', '.slice(0, RESEARCH_NAME_MAX).join', '.slice(0, 200).join'],
+  ['research: nodes not sorted by id', 'nodes.sort((a, b) => a.id - b.id);', ''],
+  ['research: a repeated id is kept twice', ' || seen.has(id)) continue;', ') continue;'],
+  ['research: an empty catalogue is accepted', 'if (!nodes.length) return null;', ''],
+  ['research: the read time is not the pass time', 'research: { seq: Number.isFinite(seq) ? seq : null, at: nowSec, nodes }', 'research: { seq: Number.isFinite(seq) ? seq : null, at: 0, nodes }'],
+  ['research: a failed read marks the pass partial', 'resNote = `research catalogue read failed:', 'quality.partial = true; resNote = `research catalogue read failed:'],
+  ['research: a failed read drops the previous block', 'const prevRes = db.state.research && typeof', 'const prevRes = null && typeof'],
+  ['research: a failed read adds no note', '(quality.notes ??= []).push(`${resNote} - ', '(quality.notes || []).push(`${resNote} - '],
+  ['research: the block is not stored in db.json', '...(research ? { research } : {}),', ''],
+  ['research: the block is not in latest.json', '      research, // { seq, at, nodes', '      // { seq, at, nodes'],
+  ['research: a fake chain falls through to the real reader', 'deps.chain && !deps.chain.getResearchCatalog ? null : K.getResearchCatalog', 'K.getResearchCatalog'],
+];
+async function researchChecks() {
+  console.log('\n[research] owners[].nodes and latest.research (offline, fake chain)');
+  const run = async (file) => {
+    const R = await researchSuite(file);
+    return RESEARCH_CASES.filter(([, pred]) => { try { return !pred(R); } catch { return true; } }).map(([n]) => n);
+  };
+  const realFailed = await run(COLLECTOR);
+  for (const [n] of RESEARCH_CASES) ok(!realFailed.includes(n), 'research: ' + n);
+  const src = fs.readFileSync(COLLECTOR, 'utf8').replace(/\r\n/g, '\n');
+  for (const [label, from, to] of RESEARCH_MUTANTS) {
+    const at = src.indexOf(from);
+    if (at < 0 || src.indexOf(from, at + 1) >= 0) { ok(false, `mutant "${label}": target text not found exactly once in the collector`); continue; }
+    const mf = path.join(KIT_DIR, `.mutant-research-${process.pid}.mjs`);
+    fs.writeFileSync(mf, src.slice(0, at) + to + src.slice(at + from.length));
+    try { mutantFails(label, await run(mf).catch((e) => ["threw: " + String(e.message).slice(0, 60)])); } finally { fs.unlinkSync(mf); }
+  }
 }
 const DEGRADE_CASES = [
   ['collect() resolves (the pass is not aborted)', (r) => !r.err && (r.code === 0 || r.code === 2)],

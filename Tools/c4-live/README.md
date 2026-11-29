@@ -277,6 +277,21 @@ enabled (`'governance'`), else the constant default (`'default'`). Wherever a hi
 is a stale legacy value (100 / 2500 / 5000 on every system on 2026-11-24) and is never written.
 Check: `node Test/c4-governance-check.js` (`C4_OFFLINE=1` skips the one live read).
 
+### Research nodes (2026-11-28)
+
+- `owners[].nodes`: the player's unlocked research node ids from `character.modifiers.unlockedNodes` (integers, ascending,
+  de-duplicated); `null` when the character was not read; `[]` when it was read and nothing is unlocked. Levels are not
+  stored (every level on 2026-11-28 was 1; the catalogue's maxLevel is 0 or 1).
+- `latest.research` (`null` = never read on this chain version): `{ seq, at, nodes: [{ id, n, t, lv }] }`, sorted by id. `seq` is the
+  catalogue's sequenceId (0 on 2026-11-28), `at` the read time. `t` holds the hub's skill keys (`councilRank`, `pilot`, `dataRunner`,
+  `mining`, `building`, `crafting`, `combat`) for each xp cost of the node and `lv` the minimum level per tree, same order (a node can
+  sit in two trees). `n` is cleaned like owner names (controls and bidi stripped, spaces collapsed) and cut at 80 characters.
+  A category outside the seven keeps the node, leaves that tree out of `t` / `lv` and adds one quality note.
+- Enrichment like governance: a failed or empty catalogue read never fails or marks the pass partial; the previous block is kept with
+  its own `at` (stored in `db.json` `state.research`) and a quality note says so; no previous block = `research: null`. A new chain
+  version starts with none. Size on 2026-11-28 (188 owners, 233 nodes): research 16.2 KB, owner node lists 10.9 KB.
+  Check: `node Test/c4-collector-check.js --offline`, section [research] (20 mutants).
+
 ### Owner identity and wealth (2026-11-07)
 
 - **Names are on chain.** (An earlier version of this README said profiles have no display name; that was wrong.)

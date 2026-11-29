@@ -95,6 +95,10 @@ async function main() {
     const lastIns = page => page.evaluate(() => { const a = window.__ins || []; return a.length ? a[a.length - 1] : null; });
     const mountInfo = page => page.evaluate(() => { const m = document.querySelector('#c4AnMount'); return m ? { cls: m.className, w: m.clientWidth, text: m.innerText.replace(/\s+/g, ' '), ids: [...m.querySelectorAll('.c4an-sec')].map(s => s.id) } : null; });
     const openTab = async (page, tab) => { await page.click('.c4-tab[data-tab="' + tab + '"]'); return settle(page); };
+    // every analytics section starts collapsed (innerText skips hidden grids): the checks that read or measure the charts expand them all first
+    const expandAll = async page => { try { await page.click('#c4AnMount [data-an-foldall]', { timeout: 3000 }); await page.waitForFunction(() => [...document.querySelectorAll('#c4AnMount .c4an-grid')].every(g => !g.hidden), null, { timeout: 3000 }); } catch (e) { /* a page broken on purpose (a negative control) draws no button: the checks that follow fail there, as they must */ } await sleep(350); };
+    // the dot-card scenario expands through the module's API, not a click: its negative controls break the module's click handler, and a click-based expand would then time out instead of failing the named check
+    const expandAllApi = async page => { await page.evaluate(() => { const m = document.querySelector('#c4AnMount'); window.C4Analytics.sections.forEach(id => window.C4Analytics.setFolded(m, id, false)); }); await sleep(350); };
     const paneFits = page => page.evaluate(() => { const m = document.querySelector('#c4Main'); return { sw: m.scrollWidth, cw: m.clientWidth }; });
     // the two dock widths are read from app.js (not typed a second time): the remembered wide size and the Analytics size
     const APPSRC = fs.readFileSync(path.join(ROOT, 'C4Live', 'app.js'), 'utf8');
@@ -111,6 +115,9 @@ async function main() {
         try {
             res['the dock has an Analytics tab (positive control: the Mining tab is there too)'] = await page.evaluate(() => !!document.querySelector('.c4-tab[data-tab="analytics"]') && !!document.querySelector('.c4-tab[data-tab="mining"]'));
             await openTab(page, 'analytics');
+            res['the Analytics tab opens with every chart grid hidden and the top button reading "Expand all"'] = await page.evaluate(() => { const g = [...document.querySelectorAll('#c4AnMount .c4an-grid')], b = document.querySelector('#c4AnMount [data-an-foldall]'); return g.length === 7 && g.every(x => x.hidden) && !!b && b.textContent === 'Expand all' && b.getAttribute('aria-pressed') === 'true'; });
+            await expandAll(page);
+            res['after "Expand all" no chart grid is hidden and the button reads "Collapse all"'] = await page.evaluate(() => { const g = [...document.querySelectorAll('#c4AnMount .c4an-grid')], b = document.querySelector('#c4AnMount [data-an-foldall]'); return g.length === 7 && g.every(x => !x.hidden) && !!b && b.textContent === 'Collapse all'; });
             const mi = await mountInfo(page);
             res['analytics tab shows all seven sections (' + A.sections.join(', ') + ')'] = !!mi && A.sections.length === 7 && A.sections.every(id => mi.ids.includes('c4an-' + id));
             if (!mi || !mi.ids.length) return res;   // nothing drawn: the rest cannot run (a broken page ends here, with the check above FAIL)
@@ -160,7 +167,7 @@ async function main() {
         const res = {};
         const { page, ctx } = await open('');
         try {
-            await openTab(page, 'analytics');
+            await openTab(page, 'analytics'); await expandAll(page);
             const before = await mountInfo(page), nb = A.build(FX.L, FX.B).stakes.n;
             if (!before) return res;
             const L2 = newer(FX.L, 3), n2 = A.build(L2, FX.B).stakes.n;
@@ -317,7 +324,7 @@ async function main() {
         try {
             const d0 = await page.evaluate(() => { const r = document.querySelector('#c4Dock').getBoundingClientRect(); return { w: r.width, h: r.height }; });
             res['phone: the expand button is hidden'] = await page.evaluate(() => document.querySelector('#c4DockWide').offsetParent === null);
-            await openTab(page, 'analytics');
+            await openTab(page, 'analytics'); await expandAll(page);
             const d1 = await page.evaluate(() => { const r = document.querySelector('#c4Dock').getBoundingClientRect(); return { w: r.width, h: r.height }; });
             res['phone: the sheet stays full width and its height does not change (saved wide choice ignored)'] = Math.abs(d1.w - 390) < 2 && Math.abs(d0.h - d1.h) < 2 && Math.abs(d0.w - 390) < 2;
             const mi = await mountInfo(page), f = await paneFits(page);
@@ -333,7 +340,7 @@ async function main() {
         const res = {};
         const { page, ctx, errors } = await open('');
         try {
-            await openTab(page, 'analytics');
+            await openTab(page, 'analytics'); await expandAllApi(page);
             const model = A.build(FX.L, { bodies: FX.B.bodies });
             const rows = model.mining.rows;
             const inPane = () => page.evaluate(() => {

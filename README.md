@@ -707,7 +707,16 @@ the live chain; every other module reads the static uber-export. It has two halv
     module: `C4Analytics.build(latest, bodies)` is pure, `render(el, model, opts)` draws inline SVG styled only by
     classes). Sections: mining rate per ship (by flagship size, by fleet size, base stat against actual, top
     resources); council rank (players per rank, what each rank holds, and the level of all six skills the chain
-    stores - pilot, data runner, mining, building, crafting, combat - per rank and over all ranked players); governance (2026-11-24, from `latest.gov`: systems with governance,
+    stores - pilot, data runner, mining, building, crafting, combat - per rank and over all ranked players; and,
+    since 2026-11-28, **who picked which research node**: the collector keeps each player's unlocked node ids
+    (`owners[].nodes`) and the game's research catalogue (`latest.research`: id, name, tree and minimum level per
+    node), and the section draws "Most picked research nodes" (top 15) plus one window per tree - Council rank,
+    Pilot, Data runner, Mining, Building, Crafting, Combat - a bar per catalogue node with the players holding it
+    (`#` | `%`), nodes nobody holds included. A node that needs council rank and a career sits in the career's
+    window (its tooltip names the rank); a node every player holds (the Starting Node) is left out and named in the
+    caption; a read saved before this shows one "refresh the read" note. Probe: `Tools/c4-live/probe-research.mjs`).
+    **Every section starts collapsed** (2026-11-28); the top button reads "Expand all", a nav jump opens its section.
+    Then governance (2026-11-24, from `latest.gov`: systems with governance,
     modules installed, systems where votes set the fees and voting power allocated; per faction, the systems, modules,
     voting-enabled systems and voting power allocated; a fees table of only the systems whose fees differ from the
     defaults or whose voters ask for something else, or one sentence with the default fees and the allowed range when

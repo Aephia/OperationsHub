@@ -8,7 +8,8 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const SRC_FILE = path.join(ROOT, 'C4Live', 'c4-analytics.js');
-const SRC = fs.readFileSync(SRC_FILE, 'utf8');
+// line ends normalised: the mutants below name multi-line targets with \n, and a CRLF checkout (core.autocrlf) has \r\n
+const SRC = fs.readFileSync(SRC_FILE, 'utf8').replace(/\r\n/g, '\n');
 
 function load(src) {
     const mod = { exports: {} };
@@ -447,22 +448,167 @@ function suite(A, quiet) {
         ok('skills: the summary names the median and the highest level (Combat 4, top 9)', sec.includes('Combat: median level 4, highest 9, 3 players') && sec.includes('>4 (top 9)<'), '');
         ok('skills: no NaN / undefined / Infinity', !/NaN|undefined|Infinity/.test(sec));
     });
+    safe('research', () => {
+        // catalogue given out of id order on purpose; node 1 is held by every counted player, 8 names no known tree, 4 and 7 name two trees
+        const CAT = [
+            { id: 6, n: 'Deep Mining', t: ['mining'], lv: [2] }, { id: 1, n: 'Starting <b>Node', t: ['councilRank'], lv: [0] }, { id: 2, n: 'Fleet Size 1', t: ['councilRank'], lv: [1] },
+            { id: 3, n: 'Fleet Size 2', t: ['councilRank'], lv: [2] }, { id: 4, n: 'Medium Ships', t: ['councilRank', 'pilot'], lv: [2, 1] }, { id: 5, n: 'Light Mining', t: ['mining'], lv: [1] },
+            { id: 7, n: 'Combat Drill', t: ['combat', 'pilot'], lv: [1, 3] }, { id: 8, n: 'Odd One', t: ['zzz'], lv: [1] }, { id: 9, n: 'Crafty', t: ['crafting'], lv: [1] }];
+        const P = (p, rank, nodes) => ({ p, fa: 'mud', rank, nodes });
+        // A holds 6 ids (99 is not in the catalogue), B 4 (5 twice), C 2, G 1; D and E were not read (null / absent) and are not counted
+        const mk = () => ({ owners: [P('a', 0, [1, 2, 4, 5, 7, 99]), P('b', 1, [1, 2, 5, 5, 6]), P('c', 1, [1, 4]), P('g', 2, [1]), P('d', 2, null), { p: 'e', fa: 'oni', rank: 0 }], research: { seq: 7, at: 100, nodes: CAT } });
+        const M = A.build(mk(), null), R = M.council.research;
+        const rowsOf = k => R.wins.find(w => w.key === k).rows.map(e => e.id + ':' + e.n).join();
+        ok('research: 4 players counted (nodes null or absent are not players read)', R.state === 'ok' && R.players === 4, JSON.stringify([R.state, R.players]));
+        ok('research: council rank window holds only the rank-only nodes, 0 included, in id order (2:2,3:0)', rowsOf('councilRank') === '2:2,3:0', rowsOf('councilRank'));
+        ok('research: a node naming rank and a career is in the career window, not the rank window (pilot 4:2,7:1)', rowsOf('pilot') === '4:2,7:1', rowsOf('pilot'));
+        ok('research: a node of two careers is in both (combat 7:1)', rowsOf('combat') === '7:1', rowsOf('combat'));
+        ok('research: mining 5:2 (a node listed twice for one player counts once), 6:1; crafting 9:0', rowsOf('mining') === '5:2,6:1' && rowsOf('crafting') === '9:0', rowsOf('mining') + ' ' + rowsOf('crafting'));
+        ok('research: empty trees stay empty (data runner, building)', rowsOf('dataRunner') === '' && rowsOf('building') === '');
+        ok('research: the node every player holds is left out of the windows and named', !R.wins.some(w => w.rows.some(e => e.id === 1)) && R.left.join() === 'Starting <b>Node' && R.wins[0].left.join() === 'Starting <b>Node');
+        ok('research: an id players hold that the catalogue lacks is counted (1), a node with no known tree is counted (1)', R.unknown === 1 && R.noTree === 1, R.unknown + ' ' + R.noTree);
+        ok('research: median nodes per player over the 4 read is 3 (6,4,2,1), not the mean 3.25', R.median === 3, String(R.median));
+        ok('research: 6 of the 9 catalogue nodes have a player; 9 known', R.picked === 6 && R.known === 9, R.picked + '/' + R.known);
+        ok('research: the most picked list is by players then id, with the unplaced and the everyone node left out (2,4,5,6,7)', R.top.map(e => e.id).join() === '2,4,5,6,7' && R.top.map(e => e.n).join() === '2,2,2,1,1', R.top.map(e => e.id + ':' + e.n).join());
+        ok('research: the windows are in tree order', R.wins.map(w => w.key).join() === 'councilRank,pilot,dataRunner,mining,building,crafting,combat');
+        // reads without research: the note, no throw
+        const none = [['an old read (no research field, no nodes)', { owners: [P('a', 0, undefined)] }], ['a catalogue but nobody read', { owners: [P('a', 0, null)], research: { nodes: CAT } }],
+            ['nodes but no catalogue', { owners: [P('a', 0, [1, 2])], research: null }], ['an empty catalogue', { owners: [P('a', 0, [1])], research: { nodes: [] } }], ['a junk research field', { owners: [P('a', 0, [1])], research: { nodes: 'x' } }]];
+        none.forEach(([name, L]) => {
+            let h = '', thrown = '';
+            try { const e = { innerHTML: '', addEventListener() {} }; A.render(e, A.build(L, null), { width: 900 }); h = e.innerHTML; } catch (x) { thrown = x.message; }
+            const sec = h.slice(h.indexOf('id="c4an-council"'), h.indexOf('id="c4an-governance"'));
+            ok('research: ' + name + ': one plain note, no throw, no empty windows', !thrown && (sec.match(/This read has no research nodes yet - refresh the read\./g) || []).length === 1 && !sec.includes('Most picked research nodes') && !sec.includes('Pilot nodes') && !/NaN|undefined/.test(sec), thrown);
+        });
+        // the page
+        const draw = (w, L) => { const e = { innerHTML: '', addEventListener() {} }; A.render(e, A.build(L || mk(), null), { width: w || 900 }); return e.innerHTML; };
+        const cardsIn = h => { const s0 = h.slice(h.indexOf('id="c4an-council"'), h.indexOf('id="c4an-governance"')); return s0.split('<figure class="c4an-card">').slice(1); };
+        const cardOf = (h, title) => cardsIn(h).find(c => c.includes('<span class="c4an-ctt">' + title + '</span>')) || '';
+        const labs = c => [...c.matchAll(/class="c4an-tx an-lab[^"]*"[^>]*>([^<]*)</g)].map(m => m[1]);
+        const vals = c => [...c.matchAll(/class="c4an-tx an-val"[^>]*>([^<]*)</g)].map(m => m[1]);
+        A.setMode('num');
+        let h = draw();
+        const titles = cardsIn(h).map(c => (/<span class="c4an-ctt">([^<]*)<\/span>|<figcaption class="c4an-ct">([^<]*)<\/figcaption>/.exec(c) || []).slice(1, 3).find(Boolean) || '').filter(Boolean);
+        ok('research: the cards follow the four rank cards, in order (top list, then one window per tree)', titles.slice(0, 4).join() === 'Players per rank,What each rank holds,Skills across all ranks,Skill levels by rank' && titles.slice(4).join() === 'Most picked research nodes,Council rank nodes,Pilot nodes,Data runner nodes,Mining nodes,Building nodes,Crafting nodes,Combat nodes', titles.join());
+        const top = cardOf(h, 'Most picked research nodes'), cr = cardOf(h, 'Council rank nodes'), pl = cardOf(h, 'Pilot nodes'), mi = cardOf(h, 'Mining nodes');
+        ok('research: most picked bars read Fleet Size 1 / Medium Ships / Light Mining / Deep Mining / Combat Drill with 2,2,2,1,1 players', labs(top).join() === 'Fleet Size 1,Medium Ships,Light Mining,Deep Mining,Combat Drill' && vals(top).filter(v => /^\d+/.test(v)).map(v => v.split(' ')[0]).join() === '2,2,2,1,1', labs(top).join() + ' | ' + vals(top).join());
+        ok('research: each most-picked bar names its tree in its TIP only (Medium Ships = Council rank + Pilot, Combat Drill = Combat + Pilot), the value text is the bare count', top.includes('<title>Medium Ships: 2 of 4 players (50%) - Council rank + Pilot</title>') && top.includes('<title>Combat Drill: 1 of 4 players (25%) - Combat + Pilot</title>') && top.includes('<title>Fleet Size 1: 2 of 4 players (50%) - Council rank</title>') && vals(top).every(v => /^\d+$/.test(v)), vals(top).join());
+        ok('research: the council rank window shows Fleet Size 2 with 0 (nobody picked it is information), and no everyone node', labs(cr).join() === 'Fleet Size 1,Fleet Size 2' && vals(cr).join() === '2,0', labs(cr).join() + ' | ' + vals(cr).join());
+        ok('research: the pilot window gives the node that also needs rank its level in the tip, and says so; the value text is the bare count', labs(pl).join() === 'Medium Ships,Combat Drill' && vals(pl).join() === '2,1' && pl.includes('<title>Medium Ships: 2 of 4 players (50%) - also needs rank L2</title>') && !pl.includes('Combat Drill: 1 of 4 players (25%) - ') && pl.includes('says so in its tip') && !mi.includes('says so in its tip'), vals(pl).join());
+        ok('research: Combat Drill is in the pilot window and in the combat window', cardOf(h, 'Combat nodes').includes('>Combat Drill<') && pl.includes('>Combat Drill<'));
+        ok('research: a bar tip says <node>: <n> of <N> players (<pct>)', cr.includes('<title>Fleet Size 1: 2 of 4 players (50%)</title>') && mi.includes('<title>Deep Mining: 1 of 4 players (25%)</title>'), '');
+        ok('research: the window caption gives the node count, how many nobody holds, and N', cr.includes('2 nodes, 1 held by nobody; 4 players read.') && mi.includes('2 nodes, all held by someone; 4 players read.') && cardOf(h, 'Crafting nodes').includes('1 node, 1 held by nobody; 4 players read.') && top.includes('6 of the 9 catalogue nodes are held by someone;'), (/<p class="c4an-cap">[^<]*/.exec(cr) || [''])[0]);
+        ok('research: the caption names what every player holds (escaped), the unlisted id and the node in no tree', cr.includes('Held by every player, so left out: Starting &lt;b&gt;Node.') && top.includes('Not drawn: 1 node id that players hold and the catalogue does not list.') && top.includes('Not drawn: 1 node in no tree.') && !/<b>/.test(h.slice(h.indexOf('id="c4an-council"'), h.indexOf('id="c4an-governance"'))), '');
+        ok('research: the empty tree says so in one note', cardOf(h, 'Data runner nodes').includes('No node of this tree is in the research catalogue.') && cardOf(h, 'Building nodes').includes('c4an-empty'));
+        ok('research: the headline tile reads 3 median nodes per player', /<dd>3<\/dd><dt>median nodes per player<\/dt>/.test(h));
+        { const half = { owners: [P('a', 0, [4, 5, 6]), P('b', 0, [4, 5])], research: { nodes: CAT } }, hh = draw(900, half);
+          ok('research: a median of 2.5 is drawn "2.5" in the tile, not "2.50"', A.build(half, null).council.research.median === 2.5 && /<dd>2\.5<\/dd><dt>median nodes per player<\/dt>/.test(hh) && !/<dd>2\.50<\/dd>/.test(hh), (/<dd>[^<]*<\/dd><dt>median nodes/.exec(hh) || [''])[0]); }
+        ok('research: each card has the # / % pair, counts by default', ['research-top', 'research-councilRank', 'research-pilot', 'research-mining', 'research-crafting', 'research-combat'].every(id => h.includes('data-an-card="' + id + '" data-an-mode="num" aria-pressed="true"')));
+        ok('research: no style attribute, no script, no NaN / undefined in the council section', !/ style=|<script|NaN|undefined|Infinity/.test(h.slice(h.indexOf('id="c4an-council"'), h.indexOf('id="c4an-governance"'))));
+        A.setMode('pct');
+        const hp = draw(), crp = cardOf(hp, 'Council rank nodes'), topp = cardOf(hp, 'Most picked research nodes');
+        ok('research: percent mode shows players over the 4 read: 50%, 0.0% (a window), 50%,50%,50%,25%,25% (top)', vals(crp).join() === '50%,0.0%' && vals(topp).map(v => v.split(' ')[0]).join() === '50%,50%,50%,25%,25%', vals(crp).join() + ' | ' + vals(topp).join());
+        ok('research: percent captions say 100% is the players read (each bar is its own share, they do not add up, no coverage claim)', /Shown as % of 4 players read\./.test(crp) && /Shown as % of 4 players read\./.test(topp) && !/rows shown cover/.test(topp));
+        A.setMode('num');
+        // a list longer than 16 rows scrolls in its card and keeps every row
+        const big = mk(); big.research = { nodes: [] };
+        for (let i = 1; i <= 20; i++) big.research.nodes.push({ id: 100 + i, n: 'Mine ' + i, t: ['mining'], lv: [1] });
+        big.owners[0].nodes = [101, 102]; big.owners[1].nodes = [101];
+        const hb = draw(900, big), mb = cardOf(hb, 'Mining nodes');
+        ok('research: a 20-node window sits in a scroll area and keeps all 20 rows', mb.includes('class="c4an-sc" tabindex="0" role="region"') && labs(mb).length === 20 && vals(mb).length === 20, labs(mb).length + ' rows');
+        ok('research: a window of 16 or fewer rows has no scroll area', !cr.includes('c4an-sc') && !mi.includes('c4an-sc'));
+        const sorted16 = big.research.nodes.slice(0, 16), b16 = JSON.parse(JSON.stringify(big)); b16.research.nodes = sorted16;
+        ok('research: exactly 16 rows has no scroll area, 17 has one', !cardOf(draw(900, b16), 'Mining nodes').includes('c4an-sc') && cardOf(draw(900, Object.assign(JSON.parse(JSON.stringify(big)), { research: { nodes: big.research.nodes.slice(0, 17) } })), 'Mining nodes').includes('c4an-sc'));
+        const lg = mk(); lg.research = { nodes: [1, 2, 3].map(i => ({ id: 10 + i, n: 'Structural Complexity - T' + i, t: ['building'], lv: [1] })) }; lg.owners[0].nodes = [11, 12, 13];
+        ok('research: long names that differ only at the end stay readable at 900 px (not cut to a shared prefix)', labs(cardOf(draw(900, lg), 'Building nodes')).join() === 'Structural Complexity - T1,Structural Complexity - T2,Structural Complexity - T3' && labs(cardOf(draw(900, lg), 'Most picked research nodes')).join() === 'Structural Complexity - T1,Structural Complexity - T2,Structural Complexity - T3', labs(cardOf(draw(900, lg), 'Building nodes')).join());
+        // narrow screen: same cards, no overflow of the value text past the width
+        const hn = draw(360);
+        ok('research: at 360 px the windows are drawn and no bar element is wider than the view', cardOf(hn, 'Mining nodes').includes('viewBox="0 0 ') && ![...cardOf(hn, 'Mining nodes').matchAll(/viewBox="0 0 (\d+)/g)].some(m => Number(m[1]) > 360));
+        ok('research: the build is pure (same input, same model)', JSON.stringify(A.build(mk(), null).council.research) === JSON.stringify(A.build(mk(), null).council.research));
+        ok('research: a model built from the old fixture carries state none', A.build(F.L, F.B).council.research.state === 'none');
+        // ---- F1: the bars SCALE. Real shape: 188 players, the top node held by 84, the next by 42. A long value text (the old tree tag) squeezed
+        // every bar to the 40 px floor, so 84 and 42 drew the same length and the text ran past the card.
+        const bigNodes = [{ id: 1, n: 'Medium Risk Mining', t: ['mining', 'councilRank'], lv: [1, 2] }, { id: 2, n: 'Novice Speed Boost', t: ['mining', 'pilot'], lv: [1, 1] }, { id: 3, n: 'Deep Core Extraction Efficiency', t: ['mining'], lv: [1] }];
+        const real188 = { owners: Array.from({ length: 188 }, (_, i) => P('p' + i, 0, [].concat(i < 84 ? [1] : [], i < 42 ? [2] : [], i < 10 ? [3] : [], [9000 + i]))), research: { nodes: bigNodes } };
+        const geo = (c) => { const W = Number((/viewBox="0 0 (\d+)/.exec(c) || [])[1]);
+            const bars = [...c.matchAll(/<path class="f-s7" d="M[\d.]+ [\d.]+h([\d.]+)/g)].map(m => Number(m[1]) + 4);
+            const vs = [...c.matchAll(/class="c4an-tx an-val" x="([\d.]+)"[^>]*>([^<]*)</g)].map(m => ({ end: Number(m[1]) + m[2].length * 6.2, t: m[2] }));
+            return { W, bars, vs }; };
+        for (const w of [360, 680, 1200]) {
+            const hh = draw(w, real188);
+            for (const [title, what] of [['Most picked research nodes', 'top card'], ['Mining nodes', 'mining window']]) {
+                const g = geo(cardOf(hh, title)), ratio = g.bars[0] / g.bars[1];
+                ok('research: ' + what + ' at ' + w + ' px: the 84-player bar is about twice the 42-player bar (ratio ' + ratio.toFixed(2) + ')', g.bars.length >= 3 && ratio > 1.8 && ratio < 2.2, JSON.stringify(g.bars));
+                ok('research: ' + what + ' at ' + w + ' px: no value text ends past the card edge (' + g.W + ')', g.vs.length >= 3 && g.vs.every(v => v.end <= g.W), JSON.stringify(g.vs.map(v => v.t + '@' + Math.round(v.end))));
+            }
+        }
+        // ---- F2 / F5: the # | % pair counts the research cards; one click changes one card
+        const fakeEl = () => ({ handlers: [], addEventListener(t, f) { if (t === 'click') this.handlers.push(f); } });
+        const press = (e, attrs) => { const btn = { getAttribute: k => (k in attrs ? attrs[k] : null) }; e.handlers.forEach(f => f({ target: { closest: () => btn } })); };
+        const modeOfR = (hh, id) => { const m = new RegExp('data-an-card="' + id + '" data-an-mode="(num|pct)" aria-pressed="true"').exec(hh); return m && m[1]; };
+        A.setMode('num');
+        const ev = fakeEl(); A.render(ev, A.build(mk(), null), { width: 900 });
+        ok('research: positive control, every research card starts on counts and the pair reads num', A.getMode() === 'num' && ['research-top', 'research-pilot', 'research-mining'].every(id => modeOfR(ev.innerHTML, id) === 'num'));
+        press(ev, { 'data-an-mode': 'pct', 'data-an-card': 'research-pilot' });
+        ok('research: a click on one research card\'s % changes that card only (the others, incl. the share cards, stay on counts)', modeOfR(ev.innerHTML, 'research-pilot') === 'pct' && ['research-top', 'research-councilRank', 'research-mining', 'research-combat', 'council-rank', 'stakes-where'].every(id => !modeOfR(ev.innerHTML, id) || modeOfR(ev.innerHTML, id) === 'num') && modeOfR(ev.innerHTML, 'research-top') === 'num' && modeOfR(ev.innerHTML, 'research-mining') === 'num', ['research-top', 'research-pilot', 'research-mining'].map(id => id + ':' + modeOfR(ev.innerHTML, id)).join());
+        ok('research: after % on one research card the "All charts" pair reads mixed', A.getMode() === 'mixed', A.getMode());
+        A.setMode('num');
+        ok('research: setting every chart to counts brings the pair back to num, and to % to pct', A.getMode() === 'num' && (A.setMode('pct'), A.getMode()) === 'pct');
+        A.setMode('num');
+        // ---- F3: "held by every player" is decided over the players who hold at least one node; N stays every player read
+        { const C2 = [{ id: 1, n: 'Node One', t: ['mining'], lv: [1] }, { id: 2, n: 'Node Two', t: ['mining'], lv: [1] }];
+          const r3 = A.build({ owners: [P('a', 0, [1, 2]), P('b', 0, [1]), P('c', 0, [])], research: { nodes: C2 } }, null).council.research;
+          ok('research: a player with an empty node list does not switch the "held by every player" rule off (Node One is left out, N stays 3)', r3.state === 'ok' && r3.players === 3 && r3.left.join() === 'Node One' && r3.top.map(e => e.id + ':' + e.n).join() === '2:1', JSON.stringify([r3.players, r3.left, r3.top.map(e => e.id + ':' + e.n)]));
+          const pc3 = cardOf(draw(900, { owners: [P('a', 0, [1, 2]), P('b', 0, [1]), P('c', 0, [])], research: { nodes: C2 } }), 'Mining nodes');
+          ok('research: that card still reads its bars over all 3 players (Node Two 1 of 3)', pc3.includes('<title>Node Two: 1 of 3 players (33%)</title>') && pc3.includes('Held by every player, so left out: Node One.'), '');
+          const r1 = A.build({ owners: [P('a', 0, [1, 2])], research: { nodes: C2 } }, null).council.research;
+          ok('research: with ONE player read (N = 1) nothing is left out, both nodes are drawn', r1.players === 1 && r1.left.length === 0 && r1.top.length === 2, JSON.stringify([r1.players, r1.left, r1.top.length]));
+          const r2 = A.build({ owners: [P('a', 0, [1]), P('b', 0, [])], research: { nodes: C2 } }, null).council.research;
+          ok('research: one player holding nodes and one holding none: nothing is left out (a single holder is not "every player")', r2.players === 2 && r2.left.length === 0 && r2.top.length === 1, JSON.stringify([r2.players, r2.left, r2.top.length])); }
+        // ---- F5: the top list leaves out a node in no tree even when players hold it; it stops at RES_TOP = 15
+        { const C3 = [{ id: 1, n: 'Odd Held', t: ['zzz'], lv: [1] }, { id: 2, n: 'Real One', t: ['mining'], lv: [1] }];
+          const rt = A.build({ owners: [P('a', 0, [1, 2]), P('b', 0, [1]), P('c', 0, [2])], research: { nodes: C3 } }, null).council.research;
+          ok('research: a node in no tree is held by 2 players yet is not in the top list (it is counted as "in no tree")', rt.top.map(e => e.id).join() === '2' && rt.noTree === 1, JSON.stringify([rt.top.map(e => e.id), rt.noTree]));
+          const nodes16 = Array.from({ length: 16 }, (_, i) => ({ id: 200 + i, n: 'Held ' + i, t: ['mining'], lv: [1] }));
+          const r16 = A.build({ owners: [P('a', 0, nodes16.map(e => e.id)), P('b', 0, [200]), P('c', 0, [201])], research: { nodes: nodes16 } }, null).council.research;
+          ok('research: positive control, 16 nodes are held and the mining window has all 16 rows', r16.picked === 16 && r16.wins.find(w => w.key === 'mining').rows.length === 16);
+          ok('research: the top list stops at 15 (the 16th held node is not in it)', r16.top.length === 15 && !r16.top.some(e => e.id === 215), String(r16.top.length));
+          const E3 = [{ id: 21, n: 'Evil <i>', t: ['building'], lv: [1] }, { id: 22, n: 'Plain', t: ['mining'], lv: [1] }];
+          const he = draw(900, { owners: [P('a', 0, [21, 22]), P('b', 0, [21])], research: { nodes: E3 } }), bn = cardOf(he, 'Building nodes');
+          ok('research: the empty tree\'s "besides ..." note names the node escaped', bn.includes('besides Evil &lt;i&gt;, which every player holds') && !bn.includes('<i>'), (/besides[^<]*/.exec(bn) || [''])[0]); }
+        // ---- F5: setFolded with a fake element keeps the "Expand all / Collapse all" button honest
+        { // no reset of the fold state here: the 'fold' group below reads the never-touched start (every section collapsed)
+          const mkSec = () => ({ cls: new Set(['c4an-fold']), classList: { toggle(c, on) { on ? this.owner.cls.add(c) : this.owner.cls.delete(c); } }, grid: { hidden: true }, btn: { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } },
+              querySelector(q) { return q === '.c4an-grid' ? this.grid : q === '.c4an-fb' ? this.btn : null; } });
+          const sec = mkSec(); sec.classList.owner = sec;
+          const all = { textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+          const fe = { querySelector(q) { return q === '#c4an-economy' ? sec : q === '[data-an-foldall]' ? all : null; } };
+          A.setFolded(fe, 'economy', false);
+          ok('research: opening one section by a fake element: the top button reads "Collapse all", aria-pressed false; the grid shows', all.textContent === 'Collapse all' && all.attrs['aria-pressed'] === 'false' && sec.grid.hidden === false && sec.btn.attrs['aria-expanded'] === 'true', JSON.stringify([all.textContent, all.attrs]));
+          A.setFolded(fe, 'economy', true);
+          ok('research: closing it again: the button reads "Expand all", aria-pressed true; the grid is hidden', all.textContent === 'Expand all' && all.attrs['aria-pressed'] === 'true' && sec.grid.hidden === true && sec.btn.attrs['aria-expanded'] === 'false', JSON.stringify([all.textContent, all.attrs])); }
+    });
     safe('fold', () => {
         const draw = () => { const e = { innerHTML: '', addEventListener() {} }; A.render(e, A.build({}, null), { width: 900 }); return e.innerHTML; };
         const part = (h, id) => { const a = h.indexOf('id="c4an-' + id + '"'), b = h.indexOf('<section', a + 1); return h.slice(h.lastIndexOf('<section', a), b < 0 ? h.length : b); };
         let h = draw();
-        ok('fold: every section starts open, with a chevron button that says so', A.sections.every(id => !A.isFolded(id) && part(h, id).includes('data-an-fold="' + id + '" aria-expanded="true" aria-controls="c4an-grid-' + id + '"') && !/c4an-grid" id="c4an-grid-[a-z]+" hidden/.test(part(h, id))) && h.includes('>Collapse all</button>'));
+        ok('fold: every section starts collapsed: folded class, chevron says collapsed, charts hidden', A.sections.every(id => A.isFolded(id) && part(h, id).includes('class="c4an-sec c4an-fold"') && part(h, id).includes('data-an-fold="' + id + '" aria-expanded="false" aria-controls="c4an-grid-' + id + '"') && part(h, id).includes('id="c4an-grid-' + id + '" hidden')));
+        ok('fold: a collapsed section still shows its header, and its charts are drawn (hidden, not missing)', A.sections.every(id => part(h, id).includes('class="c4an-hero"')) && (() => { const e = { innerHTML: '', addEventListener() {} }; A.render(e, A.build(F.L, F.B), { width: 900 }); return part(e.innerHTML, 'council').includes('Players per rank') && /id="c4an-grid-council" hidden/.test(e.innerHTML); })());
+        ok('fold: with every section collapsed the top button starts as Expand all', h.includes('aria-pressed="true">Expand all</button>') && !h.includes('>Collapse all</button>'));
         try {
-            A.setFolded(null, 'economy', true);
+            A.setFolded(null, 'economy', false);
             h = draw();
-            ok('fold: a collapsed section keeps its header and hides its charts, across a redraw', A.isFolded('economy') && part(h, 'economy').includes('class="c4an-sec c4an-fold"') && part(h, 'economy').includes('aria-expanded="false"') && part(h, 'economy').includes('id="c4an-grid-economy" hidden') && part(h, 'economy').includes('class="c4an-hero"'));
-            ok('fold: the other sections stay open', A.sections.filter(id => id !== 'economy').every(id => !part(h, id).includes('c4an-fold"') && part(h, id).includes('aria-expanded="true"')));
+            ok('fold: an opened section shows its charts, across a redraw', !A.isFolded('economy') && !part(h, 'economy').includes('c4an-fold"') && part(h, 'economy').includes('aria-expanded="true"') && !/id="c4an-grid-economy" hidden/.test(part(h, 'economy')));
+            ok('fold: the other sections stay collapsed', A.sections.filter(id => id !== 'economy').every(id => A.isFolded(id) && part(h, id).includes('class="c4an-sec c4an-fold"') && part(h, id).includes('aria-expanded="false"')));
+            ok('fold: with one section open the top button offers Collapse all', h.includes('aria-pressed="false">Collapse all</button>'));
             A.sections.forEach(id => A.setFolded(null, id, true));
-            ok('fold: with every section collapsed the top button offers to expand all', draw().includes('aria-pressed="true">Expand all</button>'));
-            A.setFolded(null, 'nonsense', true);
-            ok('fold: an unknown section id is ignored', !A.isFolded('nonsense'));
-        } finally { A.sections.forEach(id => A.setFolded(null, id, false)); }
-        ok('fold: expanding restores the charts', !A.isFolded('economy') && !part(draw(), 'economy').includes(' hidden'));
+            ok('fold: collapsing an opened section sticks across a redraw, the top button offers to expand all', A.isFolded('economy') && part(draw(), 'economy').includes('id="c4an-grid-economy" hidden') && draw().includes('aria-pressed="true">Expand all</button>'));
+            A.setFolded(null, 'nonsense', false); A.setFolded(null, 'nonsense', true);
+            ok('fold: an unknown section id is ignored (it reads as not folded)', !A.isFolded('nonsense'));
+        } finally { A.sections.forEach(id => A.setFolded(null, id, true)); }
+        A.sections.forEach(id => A.setFolded(null, id, false));
+        ok('fold: expanding every section restores the charts', A.sections.every(id => !A.isFolded(id) && !new RegExp('id="c4an-grid-' + id + '" hidden').test(part(draw(), id))));
+        A.sections.forEach(id => A.setFolded(null, id, true));
     });
     safe('contract', () => {
         ok('version 1', A.version === '1');
@@ -627,7 +773,7 @@ function suite(A, quiet) {
         const h0 = el.innerHTML, on = (h, v) => new RegExp('data-an-stat="' + v + '" aria-pressed="true"').test(h);
         ok('stat: default is median (pair in the top bar, Median pressed)', A.getStat() === 'med' && on(h0, 'med') && !on(h0, 'day') && h0.indexOf('data-an-stat') < h0.indexOf('<section'));
         // the same pair sits on the banner of each section that has a chart with a total, and nowhere else
-        const pairIn = (h, id) => { const i = h.indexOf('<section class="c4an-sec" id="c4an-' + id + '"'), j = h.indexOf('<div class="c4an-grid"', i); return i < 0 ? null : [...h.slice(i, j).matchAll(/data-an-stat="(med|day)" aria-pressed="(true|false)"[^>]*data-an-at="([a-z]+)"/g)].map(x => x[1] + ':' + x[2] + ':' + x[3]).join(); };
+        const pairIn = (h, id) => { const i = h.indexOf(' id="c4an-' + id + '"'), j = h.indexOf('<div class="c4an-grid"', i); return i < 0 ? null : [...h.slice(i, j).matchAll(/data-an-stat="(med|day)" aria-pressed="(true|false)"[^>]*data-an-at="([a-z]+)"/g)].map(x => x[1] + ':' + x[2] + ':' + x[3]).join(); };
         ok('stat: the pair is also on the Mining, Council rank and Ships against claim stakes banners, Median pressed', ['mining', 'council', 'compare'].every(id => pairIn(h0, id) === 'med:true:' + id + ',day:false:' + id), ['mining', 'council', 'compare'].map(id => pairIn(h0, id)).join(' | '));
         ok('stat: sections without a chart that has a total carry no pair', A.sections.filter(id => !['mining', 'council', 'compare'].includes(id)).every(id => pairIn(h0, id) === '') && A.sections.length === 7, A.sections.map(id => id + '=' + pairIn(h0, id)).join(' | '));
         ok('stat: the banner pair stands before the fold button, inside the banner', /<span class="c4an-hc"><span class="c4an-tg"[^>]*>(<button[^>]*data-an-at="mining">[^<]*<\/button>){2}<\/span><\/span><button type="button" class="c4an-fb" data-an-fold="mining"/.test(h0));
@@ -844,7 +990,7 @@ function suite(A, quiet) {
         const sumRule = (tag, h) => {
             let n = 0, bad = [];
             cardsOf(h).forEach(card => chartsOf(card).forEach(ch => {
-                if (!/Shown as % of/.test(ch) || /rows shown cover/.test(ch)) return;
+                if (!/Shown as % of/.test(ch) || /rows shown cover/.test(ch) || /Shown as % of [\d,]+ players read/.test(ch)) return;   // research node bars are each a share of the players read, not parts of one whole
                 const v = valsOf(ch).map(pvOf);
                 if (!v.length) return;
                 n++;
@@ -1160,10 +1306,46 @@ function suite(A, quiet) {
 
 // ---------------------------------------------------------------- mutants
 const MUTANTS = [
+    ["research: a rank-and-career node also sits in the rank window","wins: careers.length ? careers : trees };","wins: trees };"],
+    ["research: the node every player holds is drawn","var placed = nodes.filter(function (e) { return !(H >= 2 && e.n === H); });","var placed = nodes.slice();"],
+    ["research: a player whose nodes were not read is counted","if (!Array.isArray(o.nodes)) return;\n            N++;","N++;\n            if (!Array.isArray(o.nodes)) return;"],
+    ["research: a node listed twice counts twice","if (isId(id) && !seen[id]) {","if (isId(id)) {"],
+    ["research: an id missing from the catalogue is dropped silently","return !byId[k]; }).length;","return false; }).length;"],
+    ["research: the catalogue is taken in the order read","ids.sort(function (a, b) { return a - b; });\n        var held","var held"],
+    ["research: the most picked list is least first","return b.n - a.n || a.id - b.id; })","return a.n - b.n || a.id - b.id; })"],
+    ["research: a node nobody picked is left out of its window","var rows = placed.filter(function (e) { return e.wins.indexOf(t[0]) >= 0; });","var rows = placed.filter(function (e) { return e.wins.indexOf(t[0]) >= 0 && e.n > 0; });"],
+    ["research: names are cut at the usual label width","labFrac: 0.62, label: 'Most picked research nodes'","label: 'Most picked research nodes'"],
+    ["research: window names are cut at the usual label width","scroll: true, labFrac: 0.62, label:","scroll: true, label:"],
+    ["research: the rank level is dropped from the tip","? ' - also needs rank L' + e.rank","? ''"],
+    ["research: the headline is the mean, not the median","median: median(sizes), top: top","median: sum(sizes) / sizes.length, top: top"],
+    ["research: no note when nothing was read","if (!ids.length || !N) return { state: 'none', players: N };","if (!ids.length && !N) return { state: 'none', players: N };"],
+    ["research: percent of a total one too big","cap, N, un, false), id));","cap, N + 1, un, false), id));"],
+    ["research: a long list has no scroll area","return o.scroll && rows.length > SCROLL_ROWS ?","return false && o.scroll && rows.length > SCROLL_ROWS ?"],
+    ["research: the scroll area starts one row late","rows.length > SCROLL_ROWS ?","rows.length > SCROLL_ROWS + 1 ?"],
+    ["research: a node name in the caption is not escaped","R.left.map(function (x) { return ctx.esc(x); }).join(', ') + '.' : '';\n        var unk","R.left.join(', ') + '.' : '';\n        var unk"],
+    ["research: the tip drops the player count","e.name + ': ' + e.n + ' of ' + N + ' players (' + pct + ')'","e.name + ': ' + e.n + ' players (' + pct + ')'"],
+    ["research F1: the tree tag is back in the value text (the bars fall to the floor)","' players (' + pct + ')' + more };","' players (' + pct + ')' + more, tag: tagTrees ? more.slice(3) : '' };"],
+    ["research F1: the rank tag is back in a window's value text","' players (' + pct + ')' + more };","' players (' + pct + ')' + more, tag: !tagTrees && more ? more.slice(3) : '' };"],
+    ["research F1: the tree is dropped from the top tip","e.trees.map(function (k) { return TREE_NAME[k]; }).join(' + ') : e.rank","'' : e.rank"],
+    ["research F2: the all-charts pair does not count the research cards","var all = SHARE_CARDS.concat(RESEARCH_CARDS), p =","var all = SHARE_CARDS, p ="],
+    ["research F3: the left-out rule counts every player read, not those holding a node","H = sizes.filter(function (k) { return k > 0; }).length;","H = N;"],
+    ["research F3: the left-out rule has no two-holder guard","H >= 2 && e.n === H","H >= 1 && e.n === H"],
+    ["research F3: the bars are over the players who hold a node, not all read","var N = R.players, un =","var N = R.players - (R.players > 2 ? 1 : 0), un ="],
+    ["research F4: the median tile is padded to two decimals","kp.push([medTxt(rs.median), 'median nodes per player']","kp.push([fnum(rs.median), 'median nodes per player']"],
+    ["research F5: the top list keeps a node in no tree","e.n > 0 && e.trees.length; })","e.n > 0; })"],
+    ["research F5: the top list stops at 16","var RES_TOP = 15;","var RES_TOP = 16;"],
+    ["research F5: the top list is not cut","slice(0, RES_TOP);","slice(0, 999);"],
+    ["research F5: a research card click changes every research card","if (id) { if (SHARE_CARDS.indexOf(id) < 0 && RESEARCH_CARDS.indexOf(id) < 0) return; modes[id] = m; }","if (id) { if (SHARE_CARDS.indexOf(id) < 0 && RESEARCH_CARDS.indexOf(id) < 0) return; if (RESEARCH_CARDS.indexOf(id) >= 0) RESEARCH_CARDS.forEach(function (x) { modes[x] = m; }); else modes[id] = m; }"],
+    ["research F5: the empty tree note does not escape the name","w.left.map(function (x) { return ctx.esc(x); }).join(', ') + ', which every player holds'","w.left.join(', ') + ', which every player holds'"],
+    ["research F5: the top button text is swapped","all.textContent = any ? 'Collapse all' : 'Expand all';","all.textContent = any ? 'Expand all' : 'Collapse all';"],
+    ["research F5: the top button aria-pressed is swapped","all.setAttribute('aria-pressed', any ? 'false' : 'true');","all.setAttribute('aria-pressed', any ? 'true' : 'false');"],
+    ["research: the all-charts pair skips the research cards","SHARE_CARDS.concat(RESEARCH_CARDS).forEach(function (id) { modes[id] = m; }); }","SHARE_CARDS.forEach(function (id) { modes[id] = m; }); }"],
+    ["research: the cards are dropped from the section","if (rs.state === 'ok') { cards = cards.concat(researchCards(ctx, rs));","if (rs.state === 'ok') { cards = cards.concat([]);"],
     ["fold: a collapsed section still shows its charts","'\"' + (f ? ' hidden' : '') + '>' + cards.join('')","'\">' + cards.join('')"],
     ["fold: the chevron always says expanded","aria-expanded=\"' + (f ? 'false' : 'true') + '\" aria-controls","aria-expanded=\"true\" aria-controls"],
     ["fold: collapsing is forgotten on a redraw","folded[id] = !!on;","folded[id] = false;"],
-    ["fold: any id can be collapsed","if (SECTIONS.indexOf(id) < 0) return;\n        folded[id] = !!on;","folded[id] = !!on;"],
+    ["fold: every section starts open","return SECTIONS.indexOf(id) >= 0 && folded[id] !== false;","return SECTIONS.indexOf(id) >= 0 && folded[id] === true;"],
+    ["fold: an unknown id reads as folded","return SECTIONS.indexOf(id) >= 0 && folded[id] !== false;","return folded[id] !== false;"],
     ["skills: every skill reads the mining level","var x = obj(o.xp), m = x && obj(x[sk[0]]); return m ? m.lvl : NaN; }).filter(","var x = obj(o.xp), m = x && obj(x.mining); return m ? m.lvl : NaN; }).filter("],
     ["skills: the highest level is the lowest","max: l.length ? l[l.length - 1] : null","max: l.length ? l[0] : null"],
     ["skills: a malformed level kept","return m ? m.lvl : NaN; }).filter(function (v) { return fin(v) && v >= 0; })","return m ? m.lvl : NaN; })"],
@@ -1273,9 +1455,9 @@ const MUTANTS = [
     ["pct: caption without what 100% is","cap + ' Shown as % of ' + unit","cap + ' Shown as % ' "],
     ["pct: top-N coverage sentence dropped","(top ? '; the '","(false ? '; the '"],
     ["pct: zero total not guarded","if (!(total > 0)) return chart(","if (false) return chart("],
-    ["pct: per-card click leaks to every card","if (SHARE_CARDS.indexOf(id) < 0) return; modes[id] = m; }","if (SHARE_CARDS.indexOf(id) < 0) return; setMode(m); }"],
+    ["pct: per-card click leaks to every card","RESEARCH_CARDS.indexOf(id) < 0) return; modes[id] = m; }","RESEARCH_CARDS.indexOf(id) < 0) return; setMode(m); }"],
     ["pct: listener attached on every render","if (!el._c4anBound && typeof el.addEventListener","if (typeof el.addEventListener"],
-    ["pct: All charts skips the first card","SHARE_CARDS.forEach(function (id) { modes[id] = m; });","SHARE_CARDS.slice(1).forEach(function (id) { modes[id] = m; });"],
+    ["pct: All charts skips the first card","SHARE_CARDS.concat(RESEARCH_CARDS).forEach(function (id) { modes[id] = m; });","SHARE_CARDS.slice(1).concat(RESEARCH_CARDS).forEach(function (id) { modes[id] = m; });"],
     ["pct: mode forgotten on render","function isPct(id) { return modes[id] === 'pct'; }","function isPct(id) { return false; }"],
     ["pct: decimal rule dropped (always whole)","(p < 10 ? (Math.round(p * 10) / 10).toFixed(1) : String(Math.round(p)))","String(Math.round(p))"],
     ["pct: top-N share taken of the rows shown","T.prod, fnum(T.prod)","s.prod.slice(0, 10).reduce(function (t, e) { return t + e.uph; }, 0), fnum(T.prod)"],

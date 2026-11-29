@@ -219,3 +219,6 @@
 .c4an-fa:hover { color: #fff; background: rgba(160, 190, 255, 0.12); }
 .c4an-fa:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 @media (max-width: 480px) { .c4an-tbl.c4an-fit { font-size: 0.78rem; } .c4an-tbl.c4an-fit th, .c4an-tbl.c4an-fit td { padding: 4px 3px; } }
+/* a long bar list (research nodes: 28 to 43 rows) keeps a fixed height and scrolls inside the card; the card does not grow with it */
+.c4an-card .c4an-sc { max-height: 372px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+.c4an-card .c4an-sc:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
