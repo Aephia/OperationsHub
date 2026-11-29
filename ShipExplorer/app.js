@@ -1277,13 +1277,32 @@ class ShipExplorer {
         const container = document.getElementById('analyticsContent');
         if (!container) return;
 
-        const resourcesSection = this.buildConfigResourceAnalyticsSection();
+        // two views inside Analytics: the fleet simulator (fleet-sim.js) and the hull + configuration tables
+        const hasFleetSim = typeof this.renderFleetSimulator === 'function';
+        if (!hasFleetSim) this.analyticsView = 'hulls';
+        const view = this.analyticsView === 'hulls' ? 'hulls' : 'fleet';
+        const tabs = hasFleetSim ? `
+            <div class="analytics-subtabs" role="tablist" aria-label="Analytics views">
+                <button type="button" role="tab" class="analytics-subtab${view === 'fleet' ? ' active' : ''}" aria-selected="${view === 'fleet'}" data-analytics-view="fleet">Fleet simulator</button>
+                <button type="button" role="tab" class="analytics-subtab${view === 'hulls' ? ' active' : ''}" aria-selected="${view === 'hulls'}" data-analytics-view="hulls">Hulls and configuration costs</button>
+            </div>` : '';
 
-        container.innerHTML = (typeof this.renderFleetOverview === 'function' ? this.renderFleetOverview() : '') + resourcesSection;
-
-        // Attach event listeners to filter inputs and pagination
-        this.attachAnalyticsFilterListeners();
-        this.attachPaginationListeners();
+        if (view === 'fleet') {
+            if (typeof this.fleetSimCommit === 'function') this.fleetSimCommit();
+            container.innerHTML = tabs + this.renderFleetSimulator();
+        } else {
+            const resourcesSection = this.buildConfigResourceAnalyticsSection();
+            container.innerHTML = tabs + (typeof this.renderFleetOverview === 'function' ? this.renderFleetOverview() : '') + resourcesSection;
+            // Attach event listeners to filter inputs and pagination
+            this.attachAnalyticsFilterListeners();
+            this.attachPaginationListeners();
+        }
+        container.querySelectorAll('[data-analytics-view]').forEach(btn => btn.addEventListener('click', () => {
+            if (this.analyticsView === btn.dataset.analyticsView) return;
+            this.analyticsView = btn.dataset.analyticsView;
+            if (window.spaceSounds) window.spaceSounds.tabSwitch();
+            this.renderAnalytics();
+        }));
     }
 
     attachAnalyticsFilterListeners() {

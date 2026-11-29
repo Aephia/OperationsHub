@@ -419,6 +419,29 @@ Command Deck's Loadouts and Ships vs Stakes tabs, so they follow.
   must fail, `--mutants` must catch all fifteen; it takes a few minutes). The two Command Deck suites do not load the
   table: they test the raw formula path and say so in their headers.
 
+**Fleet simulator (Analytics tab, 2026-11-29).** The Analytics tab has two views: **Fleet simulator** (the default)
+and **Hulls and configuration costs** (the charts and the cost table that were there before). In the simulator you add
+rows of ship + configuration + how many, and read the fleet's stats: the fleet value, the change against the same
+ships with nothing fitted, how the stat combines, and each row's share, with the ship that sets a speed or a cool-down
+highlighted. The fleet is kept in the browser (`localStorage`, key `opsHub.shipExplorer.fleetSim.v1`).
+
+- **How a fleet combines its ships is read from the chain**, not assumed (`ShipExplorer/fleet-sim.js`, `RULES`):
+  holds, tanks, mining and loading rates, fuel use, scan power and cost, crew and passengers **add up**; warp, subwarp
+  and warp-lane speed are the **slowest ship**; warp cool-down, warp spool and scan cool-down are the **longest**; and
+  max warp distance is the **longest-range ship**, not the shortest (all 390 mixed fleets on chain whose ships
+  differ in range). Warp speed rests on little evidence: nearly every hull warps at the same speed, so only a handful
+  of fleets can tell slowest from fastest.
+- **Only 20 stats are shown, the ones the hub states as the chain has them.** For all 1,524 fleets of the
+  2026-11-29 read, the hub's ship values combined by these rules give the chain's fleet value, to within half a
+  percent or one storage step (1/16384) per ship. Left out on purpose:
+  combat stats and ammo capacity (the hub's ship records do not match the chain there: an IMP Tap + Compakt Hero fleet
+  has 3,933 hit points on chain, the export's rows add to 18,630), and crit multiplier, repair cost and repair
+  efficiency (the chain combines them in a way the three rules do not explain). Bringing the combat stats of ships
+  from the chain's ship table is the next step before they can be simulated.
+- Check: `node Test/fleet-sim-check.js` (23 checks; `--show` prints the fit per stat; `--mutants` must catch all
+  ten; it tests the model and the data, the page itself was checked by hand in a browser; exit 3 = no chain read on this machine, the model checks alone passed). It reads
+  `Data/c4-live/latest.json`, which is local.
+
 #### On chain is always right (owner rule, 2026-11-29)
 
 The uber export is the game team's authoring source; the chain is what the game runs. Where the chain states a fact, the

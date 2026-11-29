@@ -1,0 +1,55 @@
+/* fleet-sim.css - Fleet simulator and the Analytics view switch (Ship Explorer), 2026-11-29 */
+.analytics-subtabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.analytics-subtab { font-family: 'Orbitron', sans-serif; font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; padding: 0.6rem 1.1rem; border-radius: 10px; border: 1px solid var(--line-strong, rgba(120, 200, 255, 0.35)); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.analytics-subtab:hover { color: #fff; border-color: var(--cyan, #4fd8ff); }
+.analytics-subtab.active { background: var(--cyan, #4fd8ff); border-color: var(--cyan, #4fd8ff); color: #04060f; font-weight: 700; }
+.analytics-subtab:focus-visible, .fs-btn:focus-visible, .fs-input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.fleet-sim .section-note { margin-bottom: 1rem; }
+.fs-builder { margin-bottom: 1.2rem; }
+.fs-rows { border-collapse: collapse; width: 100%; max-width: 860px; }
+.fs-rows th { text-align: left; font-family: 'Orbitron', sans-serif; font-size: 0.62rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-muted); padding: 0 0.5rem 0.4rem 0; font-weight: 500; }
+.fs-rows td { padding: 0.25rem 0.5rem 0.25rem 0; vertical-align: middle; }
+.fs-num { width: 1.6rem; color: var(--text-muted); font-family: 'Orbitron', sans-serif; font-size: 0.7rem; }
+.fs-input { width: 100%; min-width: 0; background: rgba(4, 6, 15, 0.9); color: #fff; border: 1px solid var(--line-strong, rgba(120, 200, 255, 0.35)); border-radius: 8px; padding: 0.45rem 0.6rem; font-family: 'Exo 2', sans-serif; font-size: 0.92rem; }
+.fs-input option, .fs-input optgroup { background: #060a18; color: #fff; }
+.fs-qty { width: 5.5rem; }
+.fs-actions { display: flex; gap: 0.6rem; margin-top: 0.7rem; }
+.fs-btn { font-family: 'Exo 2', sans-serif; font-size: 0.9rem; padding: 0.45rem 0.9rem; border-radius: 8px; border: 1px solid var(--line-strong, rgba(120, 200, 255, 0.35)); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.fs-btn:hover:not(:disabled) { color: #fff; border-color: var(--cyan, #4fd8ff); }
+.fs-btn:disabled { opacity: 0.4; cursor: default; }
+.fs-add { background: var(--cyan, #4fd8ff); border-color: var(--cyan, #4fd8ff); color: #04060f; font-weight: 600; }
+.fs-add:hover:not(:disabled) { color: #04060f; filter: brightness(1.1); }
+.fs-remove { padding: 0.35rem 0.6rem; }
+.fs-empty { color: var(--text-secondary); margin: 0 0 0.4rem; }
+
+.fs-summary { display: flex; flex-wrap: wrap; gap: 1.2rem; align-items: baseline; margin: 0.4rem 0 0.7rem; color: var(--text-secondary); font-size: 0.92rem; }
+.fs-summary b { font-family: 'Orbitron', sans-serif; color: #fff; font-size: 1.05rem; }
+.fs-loading { color: var(--accent-gold); }
+.fs-table-wrap { overflow-x: auto; border: 1px solid var(--line, rgba(120, 200, 255, 0.14)); border-radius: 10px; }
+.fs-table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+.fs-table th, .fs-table td { padding: 0.45rem 0.75rem; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line, rgba(120, 200, 255, 0.14)); }
+.fs-table thead th { font-family: 'Orbitron', sans-serif; font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-secondary); font-weight: 500; vertical-align: bottom; background: rgba(4, 6, 15, 0.95); }
+.fs-table thead th:first-child, .fs-table .fs-stat { text-align: left; }
+.fs-member { text-transform: none !important; letter-spacing: 0.02em !important; font-family: 'Exo 2', sans-serif !important; font-size: 0.82rem !important; color: #fff !important; }
+.fs-member small { display: block; color: var(--text-secondary); font-size: 0.74rem; font-weight: 400; }
+.fs-member-n { font-family: 'Orbitron', sans-serif; font-size: 0.62rem; color: var(--text-muted); }
+.fs-group th { text-align: left; font-family: 'Orbitron', sans-serif; font-size: 0.64rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--cyan, #4fd8ff); background: rgba(79, 216, 255, 0.06); padding-top: 0.55rem; }
+.fs-stat { color: var(--text-secondary); }
+.fs-fleet { font-family: 'Orbitron', sans-serif; font-size: 0.82rem; color: #fff; font-weight: 600; }
+.fs-delta { font-size: 0.84rem; }
+.fs-up, .fs-down { color: #fff; }
+.fs-same { color: var(--text-secondary); opacity: 0.75; }
+.fs-rule { color: var(--text-secondary); font-size: 0.8rem; }
+.fs-cell { color: var(--text-secondary); }
+.fs-cell small { display: block; color: var(--text-secondary); opacity: 0.8; font-size: 0.72rem; }
+.fs-cell.fs-sets { color: #fff; font-weight: 600; background: rgba(79, 216, 255, 0.14); box-shadow: inset 2px 0 0 var(--cyan, #4fd8ff); }
+.fs-none { color: var(--text-dim); }
+.fs-foot { color: var(--text-muted); font-size: 0.84rem; line-height: 1.5; margin: 0.7rem 0 0; max-width: 900px; }
+@media (max-width: 700px) {
+    .fs-rows thead { display: none; }
+    .fs-rows tr { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 4.6rem 2.4rem; gap: 0.3rem 0.4rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line, rgba(120, 200, 255, 0.14)); }
+    .fs-rows td { padding: 0; }
+    .fs-rows td:nth-child(3) { grid-column: 2 / 3; grid-row: 2; }
+    .fs-qty { width: 100%; }
+}
