@@ -438,8 +438,30 @@ highlighted. The fleet is kept in the browser (`localStorage`, key `opsHub.shipE
   has 3,933 hit points on chain, the export's rows add to 18,630), and crit multiplier, repair cost and repair
   efficiency (the chain combines them in a way the three rules do not explain). Bringing the combat stats of ships
   from the chain's ship table is the next step before they can be simulated.
-- Check: `node Test/fleet-sim-check.js` (23 checks; `--show` prints the fit per stat; `--mutants` must catch all
-  ten; it tests the model and the data, the page itself was checked by hand in a browser; exit 3 = no chain read on this machine, the model checks alone passed). It reads
+- **Fleet points and research (C4 rules)**, shown right under the ship rows (`FleetSim.C4`, `FleetSim.requirements`).
+  Each hull costs points by size (XXS 1, XS 4, Small 9, Medium 16, Large 25, Capital 36, Commander 49, Titan 128) and
+  one fleet may not pass its owner's cap: 9 for a new player, raised by the Council Rank nodes Fleet Size - Tier 1..8
+  to 13 / 26 / 49 / 82 / 125 / 177 / 239 / 312 (312 is also the chain's `maxFleetSize`). The cap is per fleet. A new
+  player flies hulls up to Small; Medium, Large, Capital, Commander and Titan each need a Pilot node that also asks for
+  a Council Rank level (2 / 3 / 4 / 5 / 6) and a Pilot level (3 / 6 / 10 / 15 / 22); Titan Ships also needs Fleet Size
+  Tier 6. The panel says whether the fleet fits, which tier it needs, how far over 312 it is, and lists every node on
+  the path with its level, points and ATLAS. All of it is the chain's research table (unchanged between the reads of
+  2026-11-23 and 2026-11-29). Checked against the players: none of the 1,041 player fleets on chain needs a node its
+  owner lacks, 331 sit exactly on their owner's cap, and one point more on XXS, XS, Small, Medium or Large would put
+  real fleets over. **Not confirmed by the chain:** the points of Capital, Commander and Titan hulls (from the
+  export; no fleet is near its cap with one), and the panel says so when such a hull is in the fleet.
+- **A configuration asks for research of its own.** On chain every saved ship configuration names the research
+  nodes it needs (weapons, components, countermeasures): 1,832 of 2,928 name at least one, 1,693 more than the
+  hull-size node (IMP Tap / Mining Min: Mining Rig I and Tractor Beam I, Mining level 3; Busan Thrill of Life / Tier
+  One: Energy Weapons I, Council Rank 2 and Combat 1). No Default configuration asks for more than its hull size. The
+  panel lists them with the nodes they need first, and gives one card per track (Council Rank, Pilot, Combat, Mining,
+  Data Runner): the highest level asked and the points to spend. Data: `Data/ship-config-research-data.js` (58 KB,
+  65 nodes), built by `node RefreshData/ship-config-research.mjs` from the local chain tables (`--check` compares
+  without writing; run it after `config-snapshot.mjs` when the game redeploys). Without that file the panel says
+  its answer is not complete instead of "no research needed". Checked against the players: every node and every
+  level the panel would name for a fleet on chain, that fleet's owner has (34 fleets carry a fitted ship).
+- Check: `node Test/fleet-sim-check.js` (57 checks; `--show` prints the fit per stat; `--mutants` must catch all
+  twenty-seven; it tests the model and the data, the page itself was checked by hand in a browser; exit 3 = no chain read on this machine, the model checks alone passed). It reads
   `Data/c4-live/latest.json`, which is local.
 
 #### On chain is always right (owner rule, 2026-11-29)

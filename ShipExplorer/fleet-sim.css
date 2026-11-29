@@ -46,6 +46,41 @@
 .fs-cell.fs-sets { color: #fff; font-weight: 600; background: rgba(79, 216, 255, 0.14); box-shadow: inset 2px 0 0 var(--cyan, #4fd8ff); }
 .fs-none { color: var(--text-dim); }
 .fs-foot { color: var(--text-muted); font-size: 0.84rem; line-height: 1.5; margin: 0.7rem 0 0; max-width: 900px; }
+
+/* fleet points and research */
+.fs-needs { margin: 0.4rem 0 1.6rem; padding: 1rem 1.1rem 1.1rem; border: 1px solid var(--line-strong, rgba(120, 200, 255, 0.35)); border-radius: 12px; background: rgba(4, 6, 15, 0.55); }
+.fs-needs h4, .fs-h4 { font-family: 'Orbitron', sans-serif; font-size: 0.74rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--cyan, #4fd8ff); margin: 0 0 0.7rem; font-weight: 600; }
+.fs-verdict { margin: 0 0 0.7rem; font-size: 0.98rem; line-height: 1.5; color: var(--text-secondary); padding: 0.6rem 0.8rem; border-radius: 8px; border-left: 3px solid; }
+.fs-verdict b { color: #fff; }
+.fs-verdict.fs-ok { border-color: var(--accent-green); background: rgba(16, 185, 129, 0.1); }
+.fs-verdict.fs-need { border-color: var(--cyan, #4fd8ff); background: rgba(79, 216, 255, 0.08); }
+.fs-verdict.fs-bad { border-color: var(--accent-red); background: rgba(239, 68, 68, 0.14); color: #fff; }
+.fs-meter { height: 8px; border-radius: 4px; background: rgba(120, 200, 255, 0.14); overflow: hidden; }
+.fs-meter i { display: block; height: 100%; border-radius: 4px; }
+.fs-meter i.fs-ok { background: var(--accent-green); }
+.fs-meter i.fs-need { background: var(--cyan, #4fd8ff); }
+.fs-meter i.fs-bad { background: var(--accent-red); }
+.fs-ladder { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.6rem 0 0.9rem; }
+.fs-step { flex: 1 1 4.2rem; text-align: center; padding: 0.3rem 0.3rem 0.35rem; border-radius: 7px; border: 1px solid var(--line, rgba(120, 200, 255, 0.14)); font-family: 'Orbitron', sans-serif; font-size: 0.8rem; color: var(--text-secondary); }
+.fs-step small { display: block; font-family: 'Exo 2', sans-serif; font-size: 0.68rem; color: var(--text-muted); letter-spacing: 0.04em; }
+.fs-step-short { opacity: 0.45; }
+.fs-step-on { border-color: var(--cyan, #4fd8ff); background: rgba(79, 216, 255, 0.16); color: #fff; }
+.fs-step-on small { color: var(--text-secondary); }
+.fs-points-wrap { max-width: 720px; }
+.fs-points td, .fs-points th, .fs-nodes td, .fs-nodes th { text-align: left; }
+.fs-points .fs-r, .fs-points th:nth-child(n+4), .fs-nodes .fs-r, .fs-nodes th:last-child { text-align: right; }
+.fs-points td, .fs-nodes td { color: var(--text-secondary); }
+.fs-points td b, .fs-nodes td:first-child { color: #fff; }
+.fs-nodes td { white-space: normal; }
+.fs-total td { border-top: 1px solid var(--line-strong, rgba(120, 200, 255, 0.35)); color: #fff; }
+.fs-need-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; margin: 1rem 0 0.8rem; }
+.fs-card { border: 1px solid var(--line, rgba(120, 200, 255, 0.14)); border-radius: 9px; padding: 0.55rem 0.7rem; background: rgba(79, 216, 255, 0.05); }
+.fs-card small { display: block; color: var(--text-secondary); font-size: 0.76rem; }
+.fs-card b { display: block; font-family: 'Orbitron', sans-serif; font-size: 1.1rem; color: #fff; }
+.fs-card span { display: block; color: var(--text-secondary); font-size: 0.78rem; }
+.fs-h4-gap { margin-top: 1.2rem !important; }
+.fs-nodes small { color: var(--text-secondary); }
+.fs-none-needed { color: var(--text-secondary); margin: 0.9rem 0 0; }
 @media (max-width: 700px) {
     .fs-rows thead { display: none; }
     .fs-rows tr { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) 4.6rem 2.4rem; gap: 0.3rem 0.4rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line, rgba(120, 200, 255, 0.14)); }
