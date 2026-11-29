@@ -128,11 +128,13 @@
         // ---- 1. which tier to buy
         tierFacts(type, tier) {
             const b = k => this.byId.get(`${CAT_SLUG[type]}-${k}-t${tier}`);
-            const central = b('central-hub'), hubs = { extraction: b('extraction-hub'), processing: b('processing-hub'), storage: b('storage-hub'), farm: b('farm-hub'), power: b('power-plant'), crew: b('crew-quarters'), module: b('storage-module') };
+            const central = b('central-hub'), hubs = { extraction: b('extraction-hub'), processing: b('processing-hub'), storage: b('storage-hub'), power: b('power-plant'), crew: b('crew-quarters'), module: b('storage-module') };
             const ex = this.byId.get(`copper-ore-extractor-t${tier}`), pr = this.byId.get(`copper-processor-t${tier}`);
             if (!central || !ex || !pr || Object.values(hubs).some(h => !h)) return null;
             const slots = this.SD.slots.standard[tier];
-            const set = [hubs.extraction, hubs.processing, hubs.storage, hubs.farm, hubs.power];
+            // a standard stake's hub set has no farm hub: on chain (2026-11-29 read) a farm hub stands only on a
+            // cultivation stake, and no building requires one
+            const set = [hubs.extraction, hubs.processing, hubs.storage, hubs.power];
             const sum = (list, f) => list.reduce((a, x) => a + (f(x) || 0), 0);
             const full = { slots: sum(set, x => x.slots), power: central.power + sum(set, x => x.power), housed: central.crewSlots + sum(set, x => x.crewSlots), needed: central.neededCrew + sum(set, x => x.neededCrew), storage: central.storage + sum(set, x => x.storage), time: sum(set, x => x.constructionTime), units: sum(set, x => Object.values(x.constructionCost || {}).reduce((a, v) => a + v, 0)) };
             // best mix on a lean stake (central + extraction hub + power plant + k crew quarters): most extractors that fit slots, crew and power
@@ -166,7 +168,7 @@
                     <tbody>
                         ${row('Stake slots', x => `<b>${x.slots.toLocaleString()}</b>`, 'hl')}
                         ${row('Central hub power / crew housed / storage', x => `${sign(x.central.power)} / ${x.central.crewSlots} / ${x.central.storage.toLocaleString()}`)}
-                        <tr class="sub"><th colspan="6">Full hub set: extraction, processing, storage, farm hubs + power plant</th></tr>
+                        <tr class="sub"><th colspan="6">Full hub set: extraction, processing and storage hubs + power plant</th></tr>
                         ${row('Slots used by the set', x => `${x.full.slots.toLocaleString()} <small>${Math.round(100 * x.full.slots / x.slots)}% of the stake</small>`)}
                         ${row('Net power with central hub', x => sign(x.full.power))}
                         ${row('Crew housed / needed by the set', x => `${x.full.housed} / ${x.full.needed}`)}

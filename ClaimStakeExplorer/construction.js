@@ -37,6 +37,14 @@
         farm_hub: ['enables-organic-extractors', 'enables-biomass-extractor', 'enables-food-processor', 'enables-plant-extractors']
     };
     const PARENT_HUB = { extractor: 'extraction_hub', processor: 'processing_hub', storage_module: 'storage_hub', farm: 'farm_hub' };
+    // THE CHAIN DECIDES WHICH HUB A BUILDING NEEDS (2026-11-29, owner rule: on chain is always right). HUB_FOR above
+    // reads the export's descriptive tags and is wrong for 200 of 1,625 buildings (a farm hub for the Food Processor,
+    // the Biomass Extractor and Farm and every cultivation plant building; a storage hub for a Storage Module). The
+    // runtime tags the chain enforces are in c4_runtime.required_tags (identical to the on-chain table for all 1,625:
+    // Test/stake-chain-parity-check.js): 20-24 extraction hub, 30-34 processing hub, 40-44 farm hub (no building asks
+    // for one), 50-54 storage hub. null = no runtime block on this building: the descriptive tags decide, as before.
+    const RT_HUB = id => (id >= 20 && id <= 24 ? 'extraction_hub' : id >= 30 && id <= 34 ? 'processing_hub' : id >= 40 && id <= 44 ? 'farm_hub' : id >= 50 && id <= 54 ? 'storage_hub' : null);
+    const hubsNeeded = b => (b && b.c4_runtime ? Array.from(new Set((b.c4_runtime.required_tags || []).map(RT_HUB).filter(Boolean))) : null);
     const HUB_CELL = { extraction_hub: [1, -1], processing_hub: [-1, 1], storage_hub: [1, 0], farm_hub: [-1, 0], power_plant: [0, -1], crew_quarters: [0, 1] };
     const GROUPS = [['all', 'All'], ['hubs', 'Hubs'], ['extractors', 'Extractors'], ['processors', 'Processors'], ['farms', 'Farms'], ['support', 'Support']];
     const BUILD_RANK = { central_hub: 0, cultivation_hub: 0, power_plant: 1, crew_quarters: 1, extraction_hub: 2, processing_hub: 2, storage_hub: 2, farm_hub: 2 };
@@ -462,12 +470,16 @@
         ctx() {
             const grants = new Set(), produced = new Set();
             this.plan.items.forEach(i => { (i.b.addedTags || []).forEach(t => grants.add(t)); (KIND_GRANTS[kindOf(i.b)] || []).forEach(t => grants.add(t)); this.outputsOf(i.b).forEach(o => produced.add(o)); });
-            return { pg: this.planetGrants(), sg: this.stakeGrants(), grants, produced, deposits: this.deposits() };
+            return { pg: this.planetGrants(), sg: this.stakeGrants(), grants, produced, deposits: this.deposits(), kinds: new Set(this.plan.items.map(i => kindOf(i.b))) };
         }
         status(b, ctx) {
             const missing = []; let chain = false;
+            // hubs: from the chain's runtime tags when the building has them; the descriptive hub tags are then skipped
+            const rtHubs = hubsNeeded(b);
+            if (rtHubs) rtHubs.forEach(h => { if (!(ctx.kinds || new Set()).has(h)) missing.push({ tag: h, hub: h, text: 'needs a ' + KIND_LABEL[h] }); });
             for (const t of b.requiredTags || []) {
                 if (/-t\d$/.test(t)) continue;
+                if (rtHubs && (HUB_FOR[t] || t === 'tier-3-plus')) continue;   // tier-3-plus is not a chain rule: Fuel Processor T1 has minimum tier one on chain
                 if (ctx.pg.has(t) || ctx.sg.has(t) || ctx.grants.has(t)) continue;
                 let m;
                 if ((m = /^enables-(.+)-processing$/.exec(t))) {
@@ -605,6 +617,14 @@
                 if (ringsOf(s) > RINGS) this.plan.rings = ringsOf(s);   // a saved plan keeps the pad it had; an old save has none
                 this.addStakeBuildings();
                 (s.ids || []).forEach(id => { if (this.byId(id)) this.addBuilding(id, false); });
+                // a plan saved under older rules can come back different (2026-11-29: hubs follow the chain - a Food
+                // Processor brings a processing hub, a farm hub no longer stands on a standard stake). Say what changed.
+                const count = list => list.reduce((m, id) => m.set(id, (m.get(id) || 0) + 1), new Map());
+                const was = count((s.ids || []).filter(id => this.byId(id))), now = count(this.plan.items.filter(i => !i.b.comesWithStake).map(i => i.b.id));
+                const diff = (a, b) => { const out = []; a.forEach((n, id) => { if (n > (b.get(id) || 0)) out.push(this.byId(id).name); }); return [...new Set(out)]; };
+                const added = diff(now, was), removed = diff(was, now);
+                this.restoreNote = added.length || removed.length ? 'Your saved plan was updated to the game\'s on-chain building rules' + (added.length ? ': added ' + added.join(', ') : '') + (removed.length ? (added.length ? '; ' : ': ') + 'removed ' + removed.join(', ') : '') + '.' : '';
+                if (this.restoreNote) this.toast(this.restoreNote);
                 this.renderPlanetList();
             } catch (e) { /* ignore a bad save */ }
         }

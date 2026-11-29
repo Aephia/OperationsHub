@@ -27,6 +27,19 @@
         'enables-storage-modules': 'storage-hub', 'enables-organic-extractors': 'farm-hub', 'enables-plant-extractors': 'farm-hub',
         'enables-biomass-extractor': 'farm-hub', 'enables-food-processor': 'farm-hub'
     };
+    // THE CHAIN DECIDES WHICH HUB A BUILDING NEEDS (2026-11-29, owner rule: on chain is always right). HUB_FOR reads the
+    // export's descriptive tags and is wrong for 200 of 1,625 buildings: it asks for a farm hub for the Food Processor
+    // (chain: processing hub), the Biomass Extractor and Farm (chain: extraction hub) and every cultivation plant
+    // extractor and farm (chain: no hub, the cultivation hub alone), and for a storage hub for a Storage Module
+    // (chain: none). No building on chain requires a farm hub at all. The runtime tags the chain enforces are in
+    // c4_runtime.required_tags (identical to the on-chain table for all 1,625: Test/stake-chain-parity-check.js):
+    // 20-24 extraction hub, 30-34 processing hub, 40-44 farm hub, 50-54 storage hub. HUB_FOR is the fallback for a
+    // building with no runtime block.
+    const RT_HUB = id => (id >= 20 && id <= 24 ? 'extraction-hub' : id >= 30 && id <= 34 ? 'processing-hub' : id >= 40 && id <= 44 ? 'farm-hub' : id >= 50 && id <= 54 ? 'storage-hub' : null);
+    const hubsNeeded = b => {
+        if (b && b.c4_runtime) return Array.from(new Set((b.c4_runtime.required_tags || []).map(RT_HUB).filter(Boolean)));
+        return Array.from(new Set(((b && b.requiredTags) || []).map(t => HUB_FOR[t]).filter(Boolean)));
+    };
     const HUB_LABEL = { 'extraction-hub': 'Extraction Hub', 'processing-hub': 'Processing Hub', 'storage-hub': 'Storage Hub', 'farm-hub': 'Farm Hub' };
     // research: the keys node costs and level requirements use -> track label (the node "tag") and thresholds key
     const TRACKS = [
@@ -465,7 +478,7 @@
                 if (t.endsWith('-planet') || t === 'asteroid-belt') return t === PT_TAG[planet.cat];
                 if (FACTION.includes(t)) return t === planet.faction;
                 if (t.endsWith('-stake-only') || t === 'organic-focused') return true;   // the stake kind: kindOf / layout
-                if (t === 'tier-3-plus') return tier >= 3;
+                if (t === 'tier-3-plus') return b.c4_runtime ? true : tier >= 3;   // not a chain rule: on chain Fuel Processor T1 has minimum tier one and no such tag (2026-11-29)
                 let m;
                 if ((m = /^enables-(.+)-(extraction|farming)$/.exec(t))) return planet.deposits.has(m[1]);
                 if (/^enables-(.+)-processing$/.test(t)) return this.inputs(b).every(([k]) => planet.deposits.has(k));   // first-stage only
@@ -478,7 +491,7 @@
         hubsFor(b) {
             const pt = (b.requiredTags || []).find(t => t.endsWith('-planet'));
             const planet = this.planets.find(p => p.stakeable && (!pt || PT_TAG[p.cat] === pt)); if (!planet) return [];
-            const kinds = new Set(['storage-hub']); (b.requiredTags || []).forEach(t => { if (HUB_FOR[t]) kinds.add(HUB_FOR[t]); });
+            const kinds = new Set(['storage-hub']); hubsNeeded(b).forEach(k => kinds.add(k));
             return Array.from(kinds).map(k => this.infra(planet, k, b.tier)).filter(Boolean);
         }
         extractorFor(planet, raw, tier) { return (this.extractors.get(raw + '|' + tier) || []).find(b => this.usable(b, planet, tier)) || null; }
@@ -521,7 +534,7 @@
             const S = this.slotsOf(tier, kind), central = this.infra(planet, kind === 'cultivation' ? 'cultivation-hub' : 'central-hub', tier);
             if (!central || !planet.stakeable) return { ok: false, reason: 'no stake can stand here', kind, S, used: 0, items: [], extractors: 0, processors: 0, hubs: [], ncq: 0, npp: 0, crewNeed: 0, crewCap: 0, power: 0, storage: 0 };
             const hubs = new Set(); if (o.storage) hubs.add('storage-hub');
-            items.forEach(it => (it.b.requiredTags || []).forEach(t => { if (HUB_FOR[t]) hubs.add(HUB_FOR[t]); }));
+            items.forEach(it => hubsNeeded(it.b).forEach(k => hubs.add(k)));
             const fixed = Array.from(hubs).map(k => this.infra(planet, k, tier)).filter(Boolean);
             const cq = this.infra(planet, 'crew-quarters', tier), pp = this.infra(planet, 'power-plant', tier);
             const sum = f => fixed.reduce((a, b) => a + (f(b) || 0), 0) + items.reduce((a, it) => a + (f(it.b) || 0) * it.n, 0);
@@ -1006,5 +1019,5 @@
         measuredTick(rate, richness, unitsPerHour) { return unitsPerHour > 0 ? 3600 * rate * richness / unitsPerHour : null; }
     };
 
-    window.CommandDeck = { ResearchModel, StakeEngine, Empire, Galaxy, Calc, slug, PT_NAME, PT_SLUG, FACTION, TRACKS, ATLAS_DECIMALS };
+    window.CommandDeck = { ResearchModel, StakeEngine, Empire, Galaxy, Calc, slug, PT_NAME, PT_SLUG, FACTION, TRACKS, ATLAS_DECIMALS, hubsNeeded };
 })();

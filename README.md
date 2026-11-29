@@ -418,10 +418,43 @@ Command Deck's Loadouts and Ships vs Stakes tabs, so they follow.
   chain disagree on any of the 20,496 shared values. Check: `node Test/ship-config-finals-check.js` (`--no-finals`
   must fail, `--mutants` must catch all fifteen; it takes a few minutes). The two Command Deck suites do not load the
   table: they test the raw formula path and say so in their headers.
-- **Open question in the 2026-11-29 export:** the 35 farm hubs became `cultivation-stake-only`, while Food Processor,
-  Biomass Extractor and Biomass Farm (T1-T5) stay `standard-stake-only` and need a tag only a farm hub grants. Read
-  literally they can stand nowhere. The hub has not picked a reading: the Command Deck still puts a farm hub on a
-  standard stake, the Stake Builder hides it.
+
+#### On chain is always right (owner rule, 2026-11-29)
+
+The uber export is the game team's authoring source; the chain is what the game runs. Where the chain states a fact, the
+hub shows the chain's and the export-derived code is tested against it. The dependence on the export comes down one
+fact family at a time. The chain tables are read by `node Tools/c4-live/config-snapshot.mjs` into `Data/c4-live/config`
+(local, not in the repo); every figure taken from one carries the read date.
+
+**Claim stake buildings: which hub, which stake, which tier (2026-11-29).** The Command Deck's Stake Engine and the
+ClaimStake Explorer's Stake Builder read these from the export's descriptive tags (`requiredTags`). The chain enforces
+the runtime tags (`c4_runtime.required_tags` in the export, identical to the on-chain table for all 1,625 buildings),
+and the two disagree for 200 buildings:
+- **Food Processor** needs a **processing hub** and Biomass on the planet, not a farm hub. **Biomass Extractor and
+  Biomass Farm** need an **extraction hub**. Cultivation plant extractors and farms (150 buildings) need only the
+  cultivation hub and their plant on the body. A Storage Module needs no hub. **No building on chain requires a farm
+  hub**, and since the 2026-11-29 deploy a farm hub stands only on a cultivation stake.
+- **`tier-3-plus` is not a chain rule:** Fuel Processor T1 has minimum tier one on chain. It needs a processing hub and
+  **Hydrogen on the planet**.
+- Both pages now take the hubs from the runtime tags (`hubsNeeded`), ignore `tier-3-plus` when a building has them, and
+  the "which tier to buy" table's hub set has no farm hub. Stake kind (standard / cultivation) already matched.
+- **Check:** `node Test/stake-chain-parity-check.js` (22 checks; `--descriptive` is the negative run and must fail;
+  exit 3 when the chain table is not on the machine, which is not a pass) and
+  `node Test/stake-builder-chain-rules-check.js` (9 checks on the real Stake Builder code: 8,708 verdicts against the
+  chain's tags, one hub per kind however many buildings need it, a saved plan restored; `--mutants` must catch six).
+- **A saved Stake Builder plan can come back different**, and says so: a plan saved with a farm hub and a Food Processor
+  on a standard stake restores with a processing hub in place of the farm hub, with a note naming what was added and
+  removed. Command Deck stakes store no hubs, so they simply recompute (slots, power and crew move without a note).
+- **Known gaps the same check pins by count** (export value the hub still shows against the chain's, of 1,590 buildings
+  that join one to one): extraction rates 520, power 521, processor rates 155, storage 105, construction cost 37,
+  slots 28. A gap that grows, shrinks or closes fails the run. They are the work list for moving the building data
+  onto the chain; until then every stake output, power and storage figure in the hub is the export's. The extraction
+  gap is not a unit: chain over export is 14.99, 16.00, 12.66, 9.85 and 7.72 at tiers 1 to 5, for every extractor.
+- **Two more rules the hub applies that the chain's tags do not carry (found in review, NOT changed, owner to decide):**
+  (1) a processor: the hub wants every input as a deposit on the planet (or made on the stake); the chain tags a
+  processor with at most one resource, its first input, and 360 second-stage processors with none. (2) faction: 150
+  buildings carry `oni` / `mud` / `ustur` in the export; the chain's building tags have no faction at all (it may be
+  enforced elsewhere in the game; not checked).
 
 **Visual upgrade (2026-09-30):** the comparison pane opens as a **hull gallery** (one card per ship with its
 Cycles render, size chip, role, class and four key stats; size chips, manufacturer and role filters; a card
@@ -646,7 +679,8 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
 - **Two stake kinds (2026-11-11, export of 2026-11-12):** the export locks the extractors of 15 organic raws
   (Magmaroot, Tidal Kelp, Shadowmoss ...) to **cultivation stakes** and 1,195 other buildings to standard ones. The
   Stake Engine reads the kind from what stands on the stake (`kindOf`, `layout().kind`): a cultivation stake stands on
-  the planet type's cultivation hub in place of the central hub and adds the farm hub; a stake never mixes the two
+  the planet type's cultivation hub in place of the central hub (no farm hub since 2026-11-29: the chain asks for none,
+  see "On chain is always right"); a stake never mixes the two
   kinds (`layout().ok` is false and says why), so a planet with both needs two stakes. Ships vs Stakes names the kind
   on the stake card; in Empire the + of a raw of the other kind is off with the reason in its tooltip, and auto-fill
   keeps to the stake's kind (an emptied stake may become either). **Saved stakes are cleaned at load**

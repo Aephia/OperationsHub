@@ -167,7 +167,10 @@ check('  strontium-crystals T5 stake burns fuel', safe(() => ct.stakeFuel(se.ful
 // ---- cultivation stakes (2026-11-11, export 2026-11-12): the extractors of the organic raws carry
 // `cultivation-stake-only`, so they stand on a cultivation stake (cultivation hub in place of the central hub).
 // Expected values are derived here from the raw building rows by exhaustive search, not through the Stake Engine.
-// The cultivation hub, farm hub and organic extractors carry the same stats as the central hub, extraction hub and
+// 2026-11-29 (owner rule: on chain is always right): a cultivation stake carries NO farm hub - on chain a cultivation
+// extractor requires the cultivation hub and its plant on the body, nothing else, and no building requires a farm hub
+// (Test/stake-chain-parity-check.js). The by-hand model below follows the chain: cultivation hub + storage hub.
+// The cultivation hub and organic extractors carry the same stats as the central hub and
 // a standard extractor, so the NUMBERS cannot tell the two branches apart: the hub-id, kind and refusal checks do.
 console.log('-- cultivation stakes');
 const BY = new Map(D.buildings.buildings.map(b => [b.id, b]));
@@ -176,13 +179,13 @@ const CULT_RAWS = Array.from(new Set(D.buildings.buildings.filter(b => isExt(b) 
 const STD_RAWS = Array.from(new Set(D.buildings.buildings.filter(b => isExt(b) && !cultOnly(b)).flatMap(b => Object.keys(b.resourceExtractionRate || {})))).sort();
 const handStake = (raw, tier, cult) => {
     const g = k => BY.get(`terrestrial-${k}-t${tier}`), ext = BY.get(`${raw}-extractor-t${tier}`);
-    const central = g(cult ? 'cultivation-hub' : 'central-hub'), hubs = [g('storage-hub'), g(cult ? 'farm-hub' : 'extraction-hub')], cq = g('crew-quarters'), pp = g('power-plant');
+    const central = g(cult ? 'cultivation-hub' : 'central-hub'), hubs = [g('storage-hub'), cult ? null : g('extraction-hub')], cq = g('crew-quarters'), pp = g('power-plant');
     const S = D.buildings.claimStakeDefinitions.find(d => d.id === `${cult ? 'cultivation' : 'claim'}-stake-tier-${tier}`).slots;
     let best = null;
     for (let n = 1; n < 60; n++) {
         let fit = null;
         for (let a = 0; a <= 60; a++) for (let p = 0; p <= 6; p++) {
-            const all = [[central, 1], [hubs[0], 1], [hubs[1], 1], [cq, a], [pp, p], [ext, n]], sum = f => all.reduce((x, [b, k]) => x + (b[f] || 0) * k, 0);
+            const all = [[central, 1], [hubs[0], 1], [hubs[1], 1], [cq, a], [pp, p], [ext, n]].filter(x => x[0]), sum = f => all.reduce((x, [b, k]) => x + (b[f] || 0) * k, 0);
             if (sum('crewSlots') < sum('neededCrew') || sum('power') < 0 || sum('slots') > S) continue;
             const fuel = all.reduce((x, [b, k]) => x + Math.max(0, -((b.resourceRate || {}).fuel || 0)) * k, 0);
             if (!fit || sum('slots') < fit.used) fit = { n, used: sum('slots'), crew: sum('neededCrew'), fuel };
@@ -208,7 +211,7 @@ const mixP = se.planets.filter(p => p.stakeable && rawsOn(p, true).length && raw
 const mixC = rawsOn(mixP, true)[0], mixS = rawsOn(mixP, false)[0];
 check('  a planet with a raw of each kind exists (precondition of the checks below)', [!!mixP, slugOf(mixC) === mixC, CULT_RAWS.includes(mixC), STD_RAWS.includes(mixS)], [true, true, true, true]);
 check('  one stake, one kind: a cultivation and a standard extractor together are refused with a reason, each alone stands', safe(() => { const m = se.layout(mixP, 1, { [mixC]: 1, [mixS]: 1 }, []); return [m.ok, m.mixed, /separate stakes/.test(m.reason || ''), se.layout(mixP, 1, { [mixC]: 1 }, []).ok, se.layout(mixP, 1, { [mixS]: 1 }, []).ok]; }), [false, true, true, true, true]);
-check('  the cultivation stake stands on the cultivation hub and adds the farm hub; the standard one on the central hub', safe(() => [se.layout(mixP, 1, { [mixC]: 1 }, []).items[0].b.id, se.layout(mixP, 1, { [mixC]: 1 }, []).hubs.includes('farm-hub'), se.layout(mixP, 1, { [mixS]: 1 }, []).items[0].b.id]), [`${mixP.slug}-cultivation-hub-t1`, true, `${mixP.slug}-central-hub-t1`]);
+check('  the cultivation stake stands on the cultivation hub with no farm hub (the chain asks for none); the standard one on the central hub', safe(() => [se.layout(mixP, 1, { [mixC]: 1 }, []).items[0].b.id, se.layout(mixP, 1, { [mixC]: 1 }, []).hubs.includes('farm-hub'), se.layout(mixP, 1, { [mixS]: 1 }, []).items[0].b.id]), [`${mixP.slug}-cultivation-hub-t1`, false, `${mixP.slug}-central-hub-t1`]);
 check('  auto-fill keeps to the kind of the first raw asked for AND fills the stake (counts = the by-hand maximum)', safe(() => [se.autoAlloc(mixP, 1, [mixC, mixS], []), se.autoAlloc(mixP, 1, [mixS, mixC], [])]), [{ [mixC]: handStake(mixC, 1, true).n }, { [mixS]: handStake(mixS, 1, false).n }]);
 // a processor is a standard-stake building: with one on the stake, auto-fill never adds a cultivation extractor
 const procP = se.planets.filter(p => p.stakeable && rawsOn(p, true).length && rawsOn(p, false).length && se.processable(p, 1).length).sort((a, b) => a.key.localeCompare(b.key))[0];
