@@ -419,7 +419,12 @@ main { overflow-x: clip; }                                   /* a hover tooltip 
 .cd-map .rt.haul, .cd-map .ar.haul { stroke: #2a9fcf; fill: #2a9fcf; }
 .cd-map .rt.supply, .cd-map .ar.supply { stroke: #7ee8a4; fill: #7ee8a4; }
 .cd-map .ar { stroke: none; }
-.cd-map .fm { fill: #dd7429; stroke: #000; stroke-width: 1; }
+/* a mining fleet (2026-11-28): the pink of "yours" on C4 Live (#ff5cf0), ringed and named, so it reads on every faction's dots */
+.cd-map .fm { fill: #ff5cf0; stroke: #fff; stroke-width: 1.4; }
+.cd-map .fring { fill: rgba(255, 92, 240, 0.16); stroke: #ff5cf0; stroke-width: 1.6; }
+.cd-map .fnew { fill: none; stroke: #ff5cf0; stroke-width: 1.4; stroke-dasharray: 4 3; opacity: 0.85; }
+.cd-map .fl { font: 700 11px 'Rajdhani', sans-serif; fill: #ffc4f8; paint-order: stroke; stroke: #000; stroke-width: 3px; pointer-events: none; }
+.cd-map-key i.fmkey { width: 9px; height: 9px; background: #ff5cf0; border: 1.5px solid #fff; border-radius: 0; transform: rotate(45deg); }
 .cd-map .pin circle { stroke: #000; stroke-width: 1.5; }
 .cd-map .pt { font: 700 9px 'Orbitron', sans-serif; fill: #000; pointer-events: none; }
 .cd-map .pl { font: 700 11px 'Rajdhani', sans-serif; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 3px; pointer-events: none; }

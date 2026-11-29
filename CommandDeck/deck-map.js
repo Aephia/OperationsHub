@@ -87,7 +87,7 @@
                 <div class="rx-panel-head"><h3>Empire map</h3><span>what steps 1-3 add up to · hover for names · drag to pan, wheel to zoom</span><button type="button" class="sb-btn ghost" data-m-fit>Fit</button></div>
                 <div class="cd-map-box">
                     <svg class="cd-map" id="cdmSvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Galaxy map with your stakes and fleet routes">${this.svgInner()}</svg>
-                    <div class="cd-map-key"><span><i style="background:${FAC_COLOR.mud}"></i>MUD</span><span><i style="background:${FAC_COLOR.oni}"></i>ONI</span><span><i style="background:${FAC_COLOR.ustur}"></i>USTUR</span><span><i class="ring"></i>starbase (size = level)</span><span><i class="star"></i>CSS - the market</span><span><i class="pinkey"></i>your stake (tier)</span><span><i class="ln mine"></i>mining run</span><span><i class="ln haul"></i>haul</span><span><i class="ln supply"></i>R4 supply</span>${own ? `<span class="sb-muted">your CSS: ${esc(own.name)}</span>` : ''}</div>
+                    <div class="cd-map-key"><span><i style="background:${FAC_COLOR.mud}"></i>MUD</span><span><i style="background:${FAC_COLOR.oni}"></i>ONI</span><span><i style="background:${FAC_COLOR.ustur}"></i>USTUR</span><span><i class="ring"></i>starbase (size = level)</span><span><i class="star"></i>CSS - the market</span><span><i class="pinkey"></i>your stake (tier)</span><span><i class="fmkey"></i>your mining fleet</span><span><i class="ln mine"></i>mining run</span><span><i class="ln haul"></i>haul</span><span><i class="ln supply"></i>R4 supply</span>${own ? `<span class="sb-muted">your CSS: ${esc(own.name)}</span>` : ''}</div>
                 </div>
             </section>`;
         }
@@ -167,15 +167,24 @@
                 const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], ang = Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI;
                 routes += `<path class="ar ${f.task}" d="M-5,-4 L4,0 L-5,4 z" transform="translate(${m[0].toFixed(1)},${m[1].toFixed(1)}) rotate(${ang.toFixed(0)})"></path>`;
             });
-            // mining fleets: a diamond on the body's system
+            const bySys = new Map(); tab.stakes.forEach(s => { const pl = this.se.planetByKey.get(s.key); if (pl) (bySys.get(pl.sysKey) || bySys.set(pl.sysKey, []).get(pl.sysKey)).push({ s, pl }); });
+            // mining fleets (2026-11-28, owner: a suggested fleet "is not showing up in the map"): a 10 px orange diamond
+            // with no name was lost among the USTUR dots. Now one pink ringed diamond per spot - the body once its system
+            // is open, else the system - with a name beside it; fleets on the same spot share one mark and are counted.
+            // Left of the system when a stake pin sits on it.
             let fleets = '';
-            ops.fleets.filter(f => f.task === 'mine' && f.body).forEach(f => {
-                const b = this.bodyXY.get(f.body.key), p = b ? [b[0] - b[2] - 6, b[1]] : this.P(G.byKey.get(f.body.sysKey).xy); if (!inView(p, 10)) return;
-                fleets += `<path class="fm" d="M${p[0].toFixed(1)},${(p[1] - 6).toFixed(1)} l5,6 l-5,6 l-5,-6 z"><title>${esc(f.label)} mining ${esc(f.raw)} at ${esc(f.body.name)}</title></path>`;
+            const spots = new Map();
+            ops.fleets.filter(f => f.task === 'mine' && f.body).forEach(f => { const k = open.has(f.body.sysKey) && this.bodyXY.has(f.body.key) ? f.body.key : f.body.sysKey; (spots.get(k) || spots.set(k, []).get(k)).push(f); });
+            spots.forEach(list => {
+                const f0 = list[0], b = open.has(f0.body.sysKey) ? this.bodyXY.get(f0.body.key) : null, c = b ? null : this.P(G.byKey.get(f0.body.sysKey).xy);
+                const p = b ? [b[0] - b[2] - 10, b[1]] : [c[0] - (bySys.has(f0.body.sysKey) ? 20 : 0), c[1]]; if (!inView(p, 14)) return;
+                const x = p[0].toFixed(1), y = p[1].toFixed(1), fresh = list.some(f => f.id === tab.lastFleet);
+                const tip = list.map(f => `${f.label} mining ${f.raw || '?'} at ${f.body.name} (${f.body.system})`).join('\n');
+                const text = list.length > 1 ? `${list.length} mining fleets · ${b ? f0.body.name : f0.body.system}` : `${f0.label} · ${f0.raw || '?'}${b ? '' : ' · ' + f0.body.name}`;
+                fleets += `<g class="fmk${fresh ? ' new' : ''}">${fresh ? `<circle class="fnew" cx="${x}" cy="${y}" r="19"></circle>` : ''}<circle class="fring" cx="${x}" cy="${y}" r="12"></circle><path class="fm" d="M${x},${(p[1] - 8).toFixed(1)} l7,8 l-7,8 l-7,-8 z"></path><text class="fl" x="${(p[0] - 16).toFixed(1)}" y="${(p[1] + 4).toFixed(1)}" text-anchor="end">${esc(text)}</text><title>${esc(tip)}</title></g>`;
             });
             // stakes: a pin per stake, fanned out when a system holds several
             let pins = '';
-            const bySys = new Map(); tab.stakes.forEach(s => { const pl = this.se.planetByKey.get(s.key); if (pl) (bySys.get(pl.sysKey) || bySys.set(pl.sysKey, []).get(pl.sysKey)).push({ s, pl }); });
             bySys.forEach((list, key) => {
                 const c = this.P(G.byKey.get(key).xy); if (!inView(c, open.has(key) ? this.sysR(G.byKey.get(key)) * v.s : 40)) return;
                 // zoomed into the orrery: each pin sits on its own planet

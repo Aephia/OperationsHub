@@ -419,7 +419,7 @@
         const mine = S.all.owners.filter(o => S.mine.has(o.p) && !o.npc);
         const stakes = (S.latest.stakes || []).filter(k => S.mine.has(k.o)).length;
         const chips = mine.map(o => `<button class="c4-chip c4-mechip" data-owner="${esc(o.p)}" title="Open your player">${esc(ownerPlain(o.p))} · ${o.fleets} fleet${o.fleets === 1 ? '' : 's'}</button>`).join('');
-        return `<div class="c4-glass c4-box c4-mebox"><h4><span class="dot" style="background:var(--me)"></span>You</h4><div class="c4-chips">${chips || '<span class="c4-menone">No fleet of yours in this read.</span>'}</div>${stakes ? `<p class="c4-menote">${stakes} claim stake${stakes === 1 ? '' : 's'} of yours, in this colour too.</p>` : ''}</div>`;
+        return `<div class="c4-glass c4-box c4-mebox"><h4><span class="dot" style="background:var(--me)"></span>You</h4><div class="c4-chips">${chips || '<span class="c4-menone">No fleet of yours in this read.</span>'}</div>${stakes ? `<p class="c4-menote">${stakes} claim stake${stakes === 1 ? '' : 's'} of yours, in this colour too.</p>` : ''}<p class="c4-menote">A ring in this colour marks every system where you mine or hold a claim stake.</p></div>`;
     }
     function renderControls() {
         const el = $('#c4Controls');
@@ -1745,7 +1745,7 @@
     // ================================================================== scene
     function loadScene() {
         const s = document.createElement('script');
-        s.src = 'c4-scene.js?v=fe4cb31661';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
+        s.src = 'c4-scene.js?v=60c55c5fd6';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
         s.onload = () => mountScene();
         s.onerror = () => noMap('The 3D map is not built yet (<b>C4Live/c4-scene.js</b> is missing). Everything below still works.');
         document.body.appendChild(s);

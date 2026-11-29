@@ -260,7 +260,7 @@
         }
         addFleet() {
             const raw = this.defaultRaw(), body = this.bodies(raw)[0];
-            this.fleets.push(Object.assign({ id: uid('f'), task: 'mine', count: 1, from: '' }, this.miningDefaults(raw, body ? body.key : '')));
+            this.fleets.push(Object.assign({ id: uid('f'), task: 'mine', count: 1, from: '' }, this.miningDefaults(raw, body ? body.key : ''))); this.lastFleet = this.fleets[this.fleets.length - 1].id;
             snd('success'); this.save(); this.render();
         }
         // a mining fleet: the strongest miner not yet in a fleet, the body's richness, a drop-off at its nearest starbase
@@ -274,7 +274,7 @@
         addMiningFleet(raw, bodyKey, more) {
             if (!this.se.planetByKey.has(bodyKey)) return;
             const f = Object.assign({ id: uid('f'), task: 'mine', count: 1, from: '' }, this.miningDefaults(raw, bodyKey), { more: Array.isArray(more) ? more.slice() : [] });
-            this.fixFleet(f); this.fleets.push(f);
+            this.fixFleet(f); this.fleets.push(f); this.lastFleet = f.id;   // the map rings the fleet just added
             snd('success'); this.save(); this.render();
         }
         // a mining fleet after any change: the extra raws must be other raws of its body (at most seven), and its

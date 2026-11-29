@@ -33,6 +33,8 @@
 //     canvas-relative boxes of floating HUD (no framing change; callouts never overlap them; covered() true inside, #38)
 //   2026-11-26 my profile: setMine([profile, ...]) -> count; those players' fleets and claim stakes are drawn in
 //     MINE_COLOR (model.js) instead of their faction colour, with or without the conquest lens. [] clears it.
+//     2026-11-28: plus one MINE_COLOR ring of fixed screen size on every system where they mine or hold a claim stake
+//     (M.mineMarks), a galaxy-level marker (fades with galaxyFade); getStats().mine = {profiles, marks, drawn, px}.
 //   2026-11-13 Resource tab: setStatResource(name) -> true picks the resource the 'resource' stat layer draws: one flat
 //     RING on the plane per system holding it (no column), radius + brightness from the sum of its bodies' richness
 //     (M.resourceSystems -> M.resourceRing); colour M.RES_HEX. Needs the bodies (setData's 3rd argument): until they
@@ -637,6 +639,36 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
+// "Yours is here" (2026-11-28, owner: "my mining fleet location and claim stake location should also show up as pink,
+// not very visible on the main map"): one ring in MINE_COLOR per system of M.mineMarks, facing the screen at a FIXED
+// size (MINE_MARK.r CSS px radius), so it reads at the home view where a stake is under a pixel and a fleet dot is 8 px.
+// A galaxy-level marker: it fades by camera distance (uFade = galaxyFade) as the real hulls and stakes take over.
+// iS = (x, y, seed, kind) - kind 0 stakes only, 1 mining only, 2 both (kept for probes; one look for all three).
+const MINE_MARK = {r: 13, pad: 9};
+const MINEMARK_VS = /* glsl */`
+uniform float uViewH;
+attribute vec4 iS;
+varying vec2 vQ; varying float vSeed;
+void main() {
+  vec4 vc = viewMatrix * vec4(iS.x, 0.0, -iS.y, 1.0);
+  float ppu = projectionMatrix[1][1] * 0.5 * uViewH / max(-vc.z, 1e-6);
+  vQ = position.xy * 2.0 * ${(MINE_MARK.r + MINE_MARK.pad).toFixed(1)}; vSeed = iS.z;   // px from the system's centre
+  vc.xy += vQ / max(ppu, 1e-6);
+  gl_Position = projectionMatrix * vc;
+}`;
+const MINEMARK_FS = /* glsl */`
+uniform vec3 uCol; uniform float uAnim;
+varying vec2 vQ; varying float vSeed;
+void main() {
+  float d = length(vQ), e = d - ${MINE_MARK.r.toFixed(1)};
+  float throb = 0.84 + 0.16 * sin(uAnim * 2.2 + vSeed * 6.2831853);
+  float ring = 1.0 - smoothstep(1.0, 2.0, abs(e));               // a ~3 px stroke
+  float glow = exp(-e * e / 22.0) * 0.38;                         // a soft halo on both sides of it
+  float fill = (1.0 - smoothstep(-1.0, 0.0, e)) * 0.10;           // a faint tint inside: the system glyph stays readable
+  float a = clamp(ring + glow + fill, 0.0, 1.0) * throb;
+  gl_FragColor = vec4(uCol * a, a * 0.85);
+}`;
+
 const PULSE_VS = FLAT + /* glsl */`
 uniform float uTime;
 attribute vec4 iS; attribute vec3 iC; attribute float iK;
@@ -1112,6 +1144,11 @@ function mount(container, opts = {}) {
   const gateU = {uAnim: U.uAnim, uViewH: U.uViewH, uGain: {value: M.GATE.gain}, uCol: {value: new THREE.Vector3(...M.hexToLinear(M.GATE.hex))}};
   const gatesMesh = mesh(gateGeo, additive(GATE_VS, GATE_FS, gateU, null), 1.5);
   scene.add(gatesMesh);
+  // the visitor's own systems (api.setMine): over the glyphs and the resource rings, under the fleet dots
+  const mineGeo = quadGeometry();
+  const mineMarksMesh = mesh(mineGeo, shaderMat(MINEMARK_VS, MINEMARK_FS, {uViewH: U.uViewH, uAnim: reduced ? {value: 0} : U.uAnim, uCol: {value: new THREE.Vector3(...M.MINE_COLOR)}}, U.uGal, 'premult'), 4.4);
+  mineMarksMesh.visible = false;
+  scene.add(mineMarksMesh);
   scene.add(routes, hots, trails, systemsMesh, beams, fleetDots, fleetsMesh, pulses, tracers, statDisc, statCols);
   const tracerA = instanceAttrs(tracerGeo, [['iE', 4], ['iC', 3], ['iC2', 3], ['iS', 2]], TRACER_POOL);
   for (let i = 0; i < TRACER_POOL; i++) tracerA.iS.array[i * 2] = -1e9;
@@ -1166,6 +1203,15 @@ function mount(container, opts = {}) {
   // the visitor's own player fleets keep their own colour, lens or not (api.setMine)
   const mine = new Set();
   const fleetTint = (f) => (!f.npc && mine.has(f.o) ? M.MINE_COLOR : tint(f.fa));
+  // one ring per system where the visitor mines or holds a claim stake (M.mineMarks); after setData and setMine
+  let mineRows = [];
+  const writeMineMarks = () => {
+    mineRows = D && mine.size ? M.mineMarks(D.latest, mine) : [];
+    const a = instanceAttrs(mineGeo, [['iS', 4]], mineRows.length).iS;
+    mineRows.forEach((r, i) => a.array.set([r.x, r.y, M.seedOf(r.a), r.mining ? (r.stakes ? 2 : 1) : 0], i * 4));
+    a.needsUpdate = true;
+    mineMarksMesh.visible = mineRows.length > 0;
+  };
   const tintHex = (fa) => (dacState.lens.on ? CONQ_NEUTRAL : M.FACTION_HEX[M.factionKey(fa)]);
   // the column top's world height: the SAME formula as STATCOL_VS (min on-screen height, then the rise)
   const statTopH = (c) => Math.max(c.h * statU.uStatH.value, statU.uMinH.value) * statU.uGrow.value;
@@ -1429,6 +1475,7 @@ function mount(container, opts = {}) {
       });
     }
     writeFleets();
+    writeMineMarks();
 
     const S = D.systems, sA = instanceAttrs(sysGeo, [['iS', 4], ['iC', 3], ['iM', 4]], S.length), WI = world.world.infos;
     for (let i = 0; i < S.length; i++) {
@@ -2209,7 +2256,7 @@ function mount(container, opts = {}) {
     setMine(list) {
       mine.clear();
       for (const p of Array.isArray(list) ? list : []) if (typeof p === 'string' && p) mine.add(p);
-      if (D) { writeFleets(); world.paintStakes(mine); lastCam[0] = NaN; }   // colour + the per-fleet flag; redraw
+      if (D) { writeFleets(); world.paintStakes(mine); writeMineMarks(); lastCam[0] = NaN; }   // colour + the per-fleet flag + the rings; redraw
       return mine.size;
     },
     setFilter(f = {}) {
@@ -2525,6 +2572,8 @@ function mount(container, opts = {}) {
           return {pulses: p, tracers: t};
         })(), running, layers: {...layers}, filter: {...filter}, flying: fly.on, autoRotating: controls.autoRotate,
         cpuMs: Math.round(stats.cpuMs * 100) / 100, // mean JS time inside one frame callback (incl. render submit), last second
+        // the visitor's own (setMine): profiles marked, and the "yours is here" rings (one per system of M.mineMarks)
+        mine: {profiles: mine.size, marks: mineRows.map((r) => ({sys: r.a, name: r.n, mining: r.mining, stakes: r.stakes})), drawn: mineMarksMesh.visible, px: MINE_MARK.r},
         statLayer: {name: statState.name, res: statState.res, growing: !!statState.growAt,
           // the resource layer draws rings (columns 0); every other layer columns (rings 0). Counts of what is drawn.
           columns: statCols.visible ? statState.cols.length : 0, rings: statState.rings || 0,

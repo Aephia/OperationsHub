@@ -664,6 +664,24 @@ function memberSystemOf(f, systems, astSys, settledBy) {
   for (const s of systems) { const d = (s.x - rp[0]) ** 2 + (s.y - rp[1]) ** 2; if (d < bd) { bd = d; best = s.a; } }
   return best;
 }
+// The visitor's own places (2026-11-28, owner: "my mining fleet location and claim stake location should also show up
+// as pink, not very visible on the main map"): one row per system where a player in `mine` (a Set of profiles) has a
+// MINING fleet - the system of the asteroid it mines - or a claim stake. NPC fleets never count; a fleet or stake whose
+// system is not on the map gives no row. -> [{a, n, x, y, mining, stakes}] sorted by address.
+export function mineMarks(latest, mine) {
+  latest = latest || {};
+  const has = (p) => typeof p === 'string' && !!p && !!mine && typeof mine.has === 'function' && mine.has(p);
+  const sysBy = new Map((latest.systems || []).filter((s) => s && s.a && num(s.x) && num(s.y)).map((s) => [s.a, s]));
+  const astSys = new Map(); for (const a of latest.asteroids || []) if (a && a.a && a.sys) astSys.set(a.a, a.sys);
+  const rows = new Map();
+  const row = (a) => { const s = sysBy.get(a); if (!s) return null; let r = rows.get(a); if (!r) rows.set(a, r = {a, n: s.n || null, x: s.x, y: s.y, mining: 0, stakes: 0}); return r; };
+  for (const f of latest.fleets || []) {
+    if (!f || f.npc || !f.s || f.s.kind !== 'mining' || !has(f.o)) continue;
+    const r = row(astSys.get(f.s.asteroid)); if (r) r.mining++;
+  }
+  for (const k of latest.stakes || []) { if (!k || !k.sys || !has(k.o)) continue; const r = row(k.sys); if (r) r.stakes++; }
+  return [...rows.values()].sort((p, q) => (p.a < q.a ? -1 : p.a > q.a ? 1 : 0));
+}
 export const DAC_GREY = '#8a94a6';
 const DAC_HEX = /^#[0-9a-fA-F]{6}$/;
 export const dacHex = (c) => (typeof c === 'string' && DAC_HEX.test(c) ? c.toLowerCase() : DAC_GREY); // never raw input into CSS

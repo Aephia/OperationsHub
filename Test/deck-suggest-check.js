@@ -11,7 +11,7 @@ global.window = global;
 const load = f => require(path.join(ROOT, f));
 const D = { buildings: load('Data/buildings-data.js'), ships: load('Data/ships-data.js'), recipes: load('Data/recipes-data.js'), resources: load('Data/resources-data.js'), planets: load('Data/planet-data.js') };
 load('ResourcesExplorer/resource-model.js'); load('RecipeExplorer/recipe-model.js'); load('CommandDeck/deck-model.js');
-const MODEL_SRC = fs.readFileSync(path.join(ROOT, 'CommandDeck/deck-model.js'), 'utf8');
+const MODEL_SRC = fs.readFileSync(path.join(ROOT, 'CommandDeck/deck-model.js'), 'utf8').replace(/\r\n/g, '\n');   // a CRLF checkout silenced a multi-line mutant target
 const slug = window.CommandDeck.slug;
 
 function models(src) {

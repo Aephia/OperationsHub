@@ -98,9 +98,9 @@ call to the public crew feed. Only values that are valid addresses are ever stor
 |---|---|
 | Landing page | The form, a Forget button, and three cards saying what each module does with it. With C4 Live data in reach it names your C4 player and counts your fleets and claim stakes. |
 | Crew Explorer | Its two fields arrive filled from the profile; a roster that loads writes its addresses back to the profile. **SAGE crew on Solana only, for now** (said above the form): C4 crew on z.ink is not read. |
-| C4 Live | Your fleets are drawn in their own colour (`--me`, `#ff5cf0`) as larger ringed dots and ringed hulls, your claim stakes in the same colour, your name carries a **You** tag in every list, and a **You** box in the map controls opens your player. The fleet view (owner page and single fleet) and the Analytics tab (governance player tables, producer bars, drill-down cards) carry the same mark. Every claim stake's view has **Open in the Stake Builder**. |
+| C4 Live | Your fleets are drawn in their own colour (`--me`, `#ff5cf0`) as larger ringed dots and ringed hulls, your claim stakes in the same colour, **a ring of that colour, a fixed 13 px on screen, marks every system where you mine or hold a claim stake** (it fades as you zoom in and the hulls and stakes themselves take over), your name carries a **You** tag in every list, and a **You** box in the map controls opens your player. The fleet view (owner page and single fleet) and the Analytics tab (governance player tables, producer bars, drill-down cards) carry the same mark. Every claim stake's view has **Open in the Stake Builder**. |
 | Recipe Explorer | The planner counts what you hold in C4 against the plan (below). The finder has a **Craftable now** chip and marks each recipe row your cargo can craft ("can craft ×N"). |
-| Command Deck | The Empire tab's step 1 gives **suggestions from your inventory**: what you already hold or produce, then where to place a claim stake or send a mining fleet for the rest (below). |
+| Command Deck | The Empire tab's step 1 gives **suggestions from your inventory**: what you already hold or produce, then where to place a claim stake or send a mining fleet for the rest (below). On the Empire map a mining fleet is a pink ringed diamond with its name (hull, raw, body); fleets on one spot share a mark, and the fleet just added carries a dashed ring. |
 | ClaimStake Explorer | The Stake Builder lists **My claim stakes** (your C4 stakes: planet, system, tier, buildings). A click puts one on the pad as it stands on chain; from there it is a plan like any other. |
 
 **Who is "you" in C4.** The C4 game runs on another chain (z.ink), so its player profile address is not the SAGE one.
@@ -135,7 +135,7 @@ whole output is its rate × the mean richness, and each raw's share is its richn
 (`Empire.fleetRaws` / `fleetShares` / `fleetRichness`); coverage and the ledger book each raw its share. A saved fleet
 with one raw works as before. Only the bill's own lines are netted: a crafted good you hold is not taken off its ingredients here (the
 planner below does that). A suggestion says the deposit and the extractor kit exist; it is not a yield forecast.
-Check: `node Test/deck-suggest-check.js`.
+Check: `node Test/deck-suggest-check.js`; the map marks (the mining fleet on the Empire map, the "yours is here" rings on C4 Live): `node Test/my-marks-check.mjs`.
 
 **Planning against what you hold** (Recipe Explorer, Planner tab, "My C4 resources"). With the box ticked, the plan is
 counted against the cargo holds of your C4 fleets and the inventory of your C4 claim stakes:
