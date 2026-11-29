@@ -88,7 +88,70 @@ class ShipConfigCalculator {
         this.multiplierStackingMode = mode === 'compound' ? 'compound' : 'linear';
     }
 
-    calculateModifiedStats(shipEntry, config) {
+    // FINAL VALUES (2026-11-29). The formulas below give the "raw" composition of a configuration. The game does not use
+    // that: it uses approved fixed values per saved configuration (Data/ship-config-finals-data.js, built by
+    // RefreshData/ship-config-finals.mjs from the SAGE Editor Suite and the on-chain ship table). Armstrong IMP Tip,
+    // Mining Min: formula 6.388/s, game 8.905/s. So for a SAVED configuration (matched by hull name and configuration
+    // name) the game's value replaces the formula's for every stat the table states; the formula's own result is kept
+    // as details[stat].formulaValue. opts.raw = true skips this - for a configuration that has been changed in memory
+    // (the Ship view's "without this part group" comparison), where only the formula can answer.
+    // BARE HULLS. The game also rates 50 of 61 hulls with NOTHING fitted differently from the export's base for the
+    // three mining stats (Busan Thrill of Life: export 0.0776/s, game 0.1531/s; the IMP hulls agree). table.bare holds
+    // those; this writes them over the export's base in the hub's ship objects (nested stats.mining) and in the flat
+    // stat rows, once, keeping the export's figure as stats.mining.exportValues / row.export_values. Call it right
+    // after the ship data is loaded, before anything reads a mining rate. Returns the number of hulls changed.
+    static applyBareHull(ships, flatRows, table) {
+        const t = table || (typeof window !== 'undefined' ? window.shipConfigFinals : null);
+        if (!t || !t.bare) return 0;
+        const NESTED = { asteroid_mining_rate: 'asteroidMiningRate', asteroid_mining_food_rate: 'asteroidMiningFoodRate', asteroid_mining_ammo_rate: 'asteroidMiningAmmoRate' };
+        const done = new Set();
+        (ships || []).forEach(s => {
+            const b = s && t.bare[s.name], m = s && s.stats && s.stats.mining;
+            if (!b || !m || m.exportValues) return;
+            m.exportValues = {};
+            Object.entries(b).forEach(([k, v]) => { const n = NESTED[k]; if (!n || typeof m[n] !== 'number') return; m.exportValues[n] = m[n]; m[n] = v; done.add(s.name); });
+        });
+        (flatRows || []).forEach(r => {
+            const b = r && t.bare[r['Ship Name']];
+            if (!b || r.export_values) return;
+            r.export_values = {};
+            Object.entries(b).forEach(([k, v]) => { if (typeof r[k] !== 'number') return; r.export_values[k] = r[k]; r[k] = v; done.add(r['Ship Name']); });
+        });
+        return done.size;
+    }
+
+    setFinals(table) {
+        this.finals = table && table.ships && Array.isArray(table.keys) ? table : null;
+        this.finalsSet = true;
+    }
+
+    finalsFor(shipEntry, config) {
+        if (!this.finalsSet && typeof window !== 'undefined' && window.shipConfigFinals) this.setFinals(window.shipConfigFinals);
+        if (!this.finals || !shipEntry || !config || !config.name) return null;
+        const hull = this.finals.ships[shipEntry['Ship Name'] || shipEntry.name];
+        const row = hull && hull[config.name];
+        return Array.isArray(row) ? row : null;
+    }
+
+    calculateModifiedStats(shipEntry, config, opts) {
+        const result = this.composeFromFormulas(shipEntry, config);
+        const row = opts && opts.raw ? null : this.finalsFor(shipEntry, config);
+        if (!row) return result;
+        result.final = true;
+        this.finals.keys.forEach((statKey, i) => {
+            const v = row[i];
+            if (v === 'f' || v === undefined || !this.statKeys.has(statKey)) return;      // not stated for this hull: the formula stays
+            const baseValue = this.getBaseStat(shipEntry, statKey);
+            if (baseValue === null || baseValue === undefined) return;
+            const finalValue = v === null ? baseValue : v;                              // null = the game keeps the hull's base
+            const d = result.details[statKey] || { baseValue, modifiedValue: baseValue, totalAdditive: 0, totalMultiplier: 1, contributions: [], rawEffects: [] };
+            result.details[statKey] = Object.assign({}, d, { formulaValue: d.modifiedValue, modifiedValue: finalValue, final: true });
+            result.values[statKey] = finalValue;
+        });
+        return result;
+    }
+
+    composeFromFormulas(shipEntry, config) {
         if (!shipEntry) {
             return { values: {}, details: {} };
         }

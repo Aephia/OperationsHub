@@ -170,6 +170,8 @@ class ShipExplorer {
             const data = await DataLoader.loadExplorerData('ship');
             this.shipData = data;
             this.ships = data?.ships || [];
+            // the game's own mining figures for hulls with nothing fitted, where the export's base differs (50 of 61)
+            if (window.ShipConfigCalculator && ShipConfigCalculator.applyBareHull) ShipConfigCalculator.applyBareHull(this.ships, null);
             this.shipMap = new Map();
             this.ships.forEach(ship => {
                 if (ship && ship.id !== undefined && ship.id !== null) {
@@ -2239,10 +2241,11 @@ class ShipExplorer {
                 </div>
                 <div class="stat-detail-metrics">
                     <div><span class="metric-label">Base:</span> ${this.formatStatValue(baseValue)}</div>
-                    <div><span class="metric-label">Modified:</span> ${this.formatStatValue(modifiedValue)}</div>
+                    <div><span class="metric-label">${detail?.final ? 'In game:' : 'Modified:'}</span> ${this.formatStatValue(modifiedValue)}</div>
                     <div><span class="metric-label">Delta:</span> ${this.formatSignedValue(deltaValue)}</div>
                     <div><span class="metric-label">Change:</span> ${this.formatSignedPercent(deltaPercent)}</div>
                 </div>
+                ${detail?.final ? `<p class="stat-detail-note">The <strong>In game</strong> value is the approved figure the game uses for this saved configuration (SAGE Editor Suite and the on-chain ship table). The component formulas below give ${this.formatStatValue(detail.formulaValue)}; they show which parts act on the stat, not the final number.</p>` : ''}
                 <div class="stat-detail-metrics secondary">
                     <div><span class="metric-label">Total Additive:</span> ${this.formatStatValue(detail?.totalAdditive || 0)}</div>
                     <div><span class="metric-label">Total Multiplier:</span> ${this.formatPercentage((detail?.totalMultiplier || 1) - 1)}</div>
@@ -2266,8 +2269,8 @@ class ShipExplorer {
                                         <td>${this.escapeHtml(entry.componentName || entry.groupName || 'Component')}</td>
                                         <td>${this.escapeHtml(entry.category || entry.componentType || '')}</td>
                                         <td>${entry.count}</td>
-                                        <td>${entry.additiveTotal ? this.formatSignedValue(entry.additiveTotal) : '�'}</td>
-                                        <td>${entry.multiplierBonus ? this.formatPercentage(entry.multiplierBonus) : '�'}</td>
+                                        <td>${entry.additiveTotal ? this.formatSignedValue(entry.additiveTotal) : '–'}</td>
+                                        <td>${entry.multiplierBonus ? this.formatPercentage(entry.multiplierBonus) : '–'}</td>
                                     </tr>
                                 `).join('')}
                             </tbody>

@@ -393,6 +393,36 @@ costs in raws
 ### 6. 🚢 **Ship Explorer**
 Compare ships, analyze configurations, and plan fleets
 
+**A configuration shows the game's stats, not a formula result (2026-11-29).** The hub used to work a saved
+configuration's stats out from the export's component formulas. The game does not use that result: it uses approved
+fixed values per configuration (Armstrong IMP Tip, Mining Min: formula 6.388/s, game 8.905/s; of the seven stats below,
+15,279 of 20,496 formula values missed the on-chain figure). `Data/ship-config-finals-data.js` now holds the game's
+value for 61 hulls x 48 configurations and `config-calculator.js` returns it for a saved configuration (matched by hull
+and configuration name), keeping the formula result as `details[stat].formulaValue`. The same calculator feeds the
+Command Deck's Loadouts and Ships vs Stakes tabs, so they follow.
+- **From the SAGE Editor Suite** (`https://ses.staratlas.com/SAGE Editor Suite/Mining/`, its "approved fixed V7
+  outcomes"): mining rate, food and ammo while mining, hold, tank, loading rate, crew.
+- **From the on-chain ship table** (`Data/c4-live/config`, local): warp speed, range, fuel, cooldown, spool and lane
+  speed, subwarp speed and fuel, planet-exit fuel, scan power, cooldown and cost, passengers. Each is used only because
+  the bare hull reads the same on the chain as in the export, for every hull.
+- **Still formula results:** combat stats (hull, shields, damage, counters, repair), which the two sides do not state
+  in the same unit, and the Ship view's per-part callouts (what one part group adds can only be read off the formula).
+- **Bare hulls too:** the game rates 50 of 61 hulls with nothing fitted differently from the export's base for the
+  three mining stats (Busan Thrill of Life 0.0776 in the export, 0.1531 in game; the three IMP hulls agree). The table's
+  `bare` block holds those, and `ShipConfigCalculator.applyBareHull` writes them over the export's base when the Ship
+  Explorer and the Command Deck load their ships (cards, Ship view, Empire planner, Loadouts base), keeping the export's
+  figure as `stats.mining.exportValues`. Other pages that read `Data/ships-data.js` directly still see the export's.
+- **Rebuild** after a game redeploy: `node Tools/c4-live/config-snapshot.mjs`, then
+  `node RefreshData/ship-config-finals.mjs` (fetches the two SES files; `--ses <dir>` reads local copies; `--check`
+  compares without writing). It refuses to write when a hull or configuration cannot be matched or when SES and the
+  chain disagree on any of the 20,496 shared values. Check: `node Test/ship-config-finals-check.js` (`--no-finals`
+  must fail, `--mutants` must catch all fifteen; it takes a few minutes). The two Command Deck suites do not load the
+  table: they test the raw formula path and say so in their headers.
+- **Open question in the 2026-11-29 export:** the 35 farm hubs became `cultivation-stake-only`, while Food Processor,
+  Biomass Extractor and Biomass Farm (T1-T5) stay `standard-stake-only` and need a tag only a farm hub grants. Read
+  literally they can stand nowhere. The hub has not picked a reading: the Command Deck still puts a farm hub on a
+  standard stake, the Stake Builder hides it.
+
 **Visual upgrade (2026-09-30):** the comparison pane opens as a **hull gallery** (one card per ship with its
 Cycles render, size chip, role, class and four key stats; size chips, manufacturer and role filters; a card
 adds the ship to the comparison). Selected ships show as a strip above the comparison table. **Ship view**
@@ -1215,7 +1245,7 @@ node Test/hub-profile-check.js
 - Canvas support (for 3D viewer)
 
 ### Data Sources
-- Star Atlas game data: the SAGE uber-export (2026-11-19; `Data/REFRESH-REPORT.json` records the last refresh) - recipes, buildings, planets with lore names, ship components
+- Star Atlas game data: the SAGE uber-export (2026-11-29; `Data/REFRESH-REPORT.json` records the last refresh) - recipes, buildings, planets with lore names, ship components
 - Legacy SAGE system codes (`004-MUD-KING-01`) recovered from the May 2026 export, keyed by system key
 - Manually curated component formulas
 - Community-validated recipes
@@ -1322,7 +1352,7 @@ MIT License - see [LICENSE](LICENSE) file for details
 
 ---
 
-**Last Updated:** November 19, 2026 (data from the 2026-11-19 SAGE uber-export)
+**Last Updated:** November 29, 2026 (data from the 2026-11-29 SAGE uber-export)
 **Version:** 2.1
 **Status:** Production Ready 🚀
 

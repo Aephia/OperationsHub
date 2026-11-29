@@ -215,7 +215,9 @@
         if (this._calloutCache.has(cacheKey)) return this._calloutCache.get(cacheKey);
         const rows = [];
         GROUPS.forEach(([, list]) => list.forEach(([label, path]) => { const key = this._keyByPath.get(path.join('.')); if (key) rows.push({ label, path, key }); }));
-        const full = this.configCalculator.calculateModifiedStats(ship, config).values;
+        // both sides from the formulas (raw): the game's final values exist for the whole configuration only, so what
+        // one part group contributes can only be read off the formula
+        const full = this.configCalculator.calculateModifiedStats(ship, config, { raw: true }).values;
         const out = {};
         [...new Set(fit.fitOf(config).entries.map(e => e.group))].forEach(group => {
             const components = {};
@@ -223,7 +225,7 @@
                 components[cat] = {};
                 Object.keys(config.components[cat] || {}).forEach(type => { if (fit.groupOfType(cat, type) !== group) components[cat][type] = config.components[cat][type]; });
             });
-            const without = this.configCalculator.calculateModifiedStats(ship, Object.assign({}, config, { components })).values;
+            const without = this.configCalculator.calculateModifiedStats(ship, Object.assign({}, config, { components }), { raw: true }).values;
             out[group] = rows.map(r => {
                 const base = this.getPath(ship, r.path), a = full[r.key], b = without[r.key];
                 if (typeof base !== 'number' || !base || typeof a !== 'number' || typeof b !== 'number') return null;

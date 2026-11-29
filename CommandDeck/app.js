@@ -14,7 +14,10 @@ class CommandDeckApp extends BaseApp {
         const recipes = (window.rawRecipeData && window.rawRecipeData.recipes) || [];
         const buildings = window.rawBuildingData || { buildings: [], claimStakeDefinitions: [] };
         this.ships = (window.rawShipData && window.rawShipData.ships) || [];
-        this.rm = new ResourceModel(resources, recipes, window.planetData, buildings.buildings);
+        // the game's own mining figures for hulls with nothing fitted, where the export's base differs (50 of 61) -
+        // before the Empire planner and the Loadout engine read a rate
+        if (window.ShipConfigCalculator && window.ShipConfigCalculator.applyBareHull) window.ShipConfigCalculator.applyBareHull(this.ships, window.combatData && window.combatData.allShips);
+        this.rm =new ResourceModel(resources, recipes, window.planetData, buildings.buildings);
         this.rc = new RecipeModel(this.rm);
         this.research = new D.ResearchModel(window.researchData, this.rc, this.ships);
         this.se = new D.StakeEngine(buildings, this.rm, window.planetData);

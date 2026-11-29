@@ -1356,7 +1356,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "oceanic-planet"
+        "oceanic-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -1384,7 +1385,8 @@
         "research_requirements": [],
         "required_tags": [
           7,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -1407,7 +1409,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "oceanic-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -1435,7 +1438,8 @@
         "research_requirements": [],
         "required_tags": [
           7,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -1459,7 +1463,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "oceanic-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -1489,7 +1494,8 @@
         "research_requirements": [],
         "required_tags": [
           7,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -1514,7 +1520,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "oceanic-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -1548,7 +1555,8 @@
         "research_requirements": [],
         "required_tags": [
           7,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -1574,7 +1582,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "oceanic-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -1610,7 +1619,8 @@
         "research_requirements": [],
         "required_tags": [
           7,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,
@@ -69361,7 +69371,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "volcanic-planet"
+        "volcanic-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -69389,7 +69400,8 @@
         "research_requirements": [],
         "required_tags": [
           1,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -69412,7 +69424,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "volcanic-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -69442,7 +69455,8 @@
         "research_requirements": [],
         "required_tags": [
           1,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -69466,7 +69480,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "volcanic-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -69498,7 +69513,8 @@
         "research_requirements": [],
         "required_tags": [
           1,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -69523,7 +69539,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "volcanic-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -69557,7 +69574,8 @@
         "research_requirements": [],
         "required_tags": [
           1,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -69583,7 +69601,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "volcanic-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -69619,7 +69638,8 @@
         "research_requirements": [],
         "required_tags": [
           1,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,
@@ -71683,7 +71703,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "terrestrial-planet"
+        "terrestrial-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -71711,7 +71732,8 @@
         "research_requirements": [],
         "required_tags": [
           0,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -71734,7 +71756,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "terrestrial-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -71760,7 +71783,8 @@
         "research_requirements": [],
         "required_tags": [
           0,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -71784,7 +71808,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "terrestrial-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -71812,7 +71837,8 @@
         "research_requirements": [],
         "required_tags": [
           0,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -71837,7 +71863,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "terrestrial-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -71869,7 +71896,8 @@
         "research_requirements": [],
         "required_tags": [
           0,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -71895,7 +71923,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "terrestrial-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -71929,7 +71958,8 @@
         "research_requirements": [],
         "required_tags": [
           0,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,
@@ -73997,7 +74027,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "barren-planet"
+        "barren-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -74025,7 +74056,8 @@
         "research_requirements": [],
         "required_tags": [
           2,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -74048,7 +74080,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "barren-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -74078,7 +74111,8 @@
         "research_requirements": [],
         "required_tags": [
           2,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -74102,7 +74136,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "barren-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -74134,7 +74169,8 @@
         "research_requirements": [],
         "required_tags": [
           2,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -74159,7 +74195,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "barren-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -74193,7 +74230,8 @@
         "research_requirements": [],
         "required_tags": [
           2,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -74219,7 +74257,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "barren-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -74255,7 +74294,8 @@
         "research_requirements": [],
         "required_tags": [
           2,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,
@@ -76345,7 +76385,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "dark-planet"
+        "dark-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -76373,7 +76414,8 @@
         "research_requirements": [],
         "required_tags": [
           6,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -76396,7 +76438,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "dark-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -76426,7 +76469,8 @@
         "research_requirements": [],
         "required_tags": [
           6,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -76450,7 +76494,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "dark-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -76482,7 +76527,8 @@
         "research_requirements": [],
         "required_tags": [
           6,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -76507,7 +76553,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "dark-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -76539,7 +76586,8 @@
         "research_requirements": [],
         "required_tags": [
           6,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -76565,7 +76613,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "dark-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -76599,7 +76648,8 @@
         "research_requirements": [],
         "required_tags": [
           6,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,
@@ -78705,7 +78755,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "ice-giant-planet"
+        "ice-giant-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -78733,7 +78784,8 @@
         "research_requirements": [],
         "required_tags": [
           5,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -78756,7 +78808,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "ice-giant-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -78786,7 +78839,8 @@
         "research_requirements": [],
         "required_tags": [
           5,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -78810,7 +78864,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "ice-giant-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -78842,7 +78897,8 @@
         "research_requirements": [],
         "required_tags": [
           5,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -78867,7 +78923,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "ice-giant-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -78901,7 +78958,8 @@
         "research_requirements": [],
         "required_tags": [
           5,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -78927,7 +78985,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "ice-giant-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -78963,7 +79022,8 @@
         "research_requirements": [],
         "required_tags": [
           5,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,
@@ -81024,7 +81084,8 @@
       "cannotRemove": false,
       "requiredTags": [
         "enables-farm-hub",
-        "gas-giant-planet"
+        "gas-giant-planet",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -81052,7 +81113,8 @@
         "research_requirements": [],
         "required_tags": [
           4,
-          10
+          10,
+          9
         ],
         "added_tags": [
           40
@@ -81075,7 +81137,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "gas-giant-planet",
-        "farm-hub-t1"
+        "farm-hub-t1",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -81105,7 +81168,8 @@
         "research_requirements": [],
         "required_tags": [
           4,
-          11
+          11,
+          9
         ],
         "added_tags": [
           40,
@@ -81129,7 +81193,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "gas-giant-planet",
-        "farm-hub-t2"
+        "farm-hub-t2",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -81161,7 +81226,8 @@
         "research_requirements": [],
         "required_tags": [
           4,
-          12
+          12,
+          9
         ],
         "added_tags": [
           40,
@@ -81186,7 +81252,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "gas-giant-planet",
-        "farm-hub-t3"
+        "farm-hub-t3",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -81220,7 +81287,8 @@
         "research_requirements": [],
         "required_tags": [
           4,
-          13
+          13,
+          9
         ],
         "added_tags": [
           40,
@@ -81246,7 +81314,8 @@
       "requiredTags": [
         "enables-farm-hub",
         "gas-giant-planet",
-        "farm-hub-t4"
+        "farm-hub-t4",
+        "cultivation-stake-only"
       ],
       "addedTags": [
         "farm-hub",
@@ -81280,7 +81349,8 @@
         "research_requirements": [],
         "required_tags": [
           4,
-          14
+          14,
+          9
         ],
         "added_tags": [
           40,

@@ -7,6 +7,11 @@
 // The tabs are driven headless: window.DeckUI / window.DeckStore are small stubs, the tab root is a plain object, and
 // the HTML the tab builds is read back as a string.
 //
+// SCOPE (2026-11-29): this suite does NOT load Data/ship-config-finals-data.js, so every fitted figure here is the RAW
+// formula path of the calculator. The pages show the game's approved values instead (IMP Tip Mining Min 8.905, not
+// 6.388); those are checked in Test/ship-config-finals-check.js. A pass here says the formula path and the tab logic
+// are intact, not that a fitted number matches the game.
+//
 //   node Test/command-deck-loadout-check.js < /dev/null      exit 0 = all PASS
 //   node Test/command-deck-loadout-check.js --old=<dir>      load deck-calc/deck-vs/deck-loadout from <dir> instead
 //                                                           (the pre-fix copies: the NEGATIVE run, which must FAIL)

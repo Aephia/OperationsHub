@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// SCOPE (2026-11-29): this suite does NOT load Data/ship-config-finals-data.js, so every fitted figure below (sections
+// 9-10) is the RAW formula path of the calculator. The pages show the game's approved values instead, and with the
+// table loaded five of these pins move (Cargo Boost Max warp x1.2 -> x1.753, Mining Max 27.54 -> 33.71 ...). Those
+// values are checked against the on-chain table in Test/ship-config-finals-check.js. The drone question below is
+// settled the same way: the game's figure is in the table.
 // command-deck-check.js - Node check of the Command Deck model (CommandDeck/deck-model.js) against figures that
 // were derived independently, by other code, in the SAGE research reports:
 //   MINING-VS-STAKES-2026-10-04 (231-check second pass)  - full-stake layouts, ship rates, break-even ticks, fair prices
