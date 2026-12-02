@@ -91,7 +91,12 @@ check('positive control: the page loads its scripts and styles with stamps (' + 
 const st = [...staleStamps(html, realHash), ...staleStamps(app, realHash)];
 check('every stamp in index.html and app.js equals the hash of the file it names (else: node Tools/c4-live/stamp.mjs)', st.length === 0, st.join('; '));
 check('index.html loads no local script or style without a 10-character stamp', unstampedTags(html).length === 0, unstampedTags(html).join(', '));
-check('app.js builds every script URL with a literal stamp (2 loads: the map and the collector)', dynamicLoads(app).length === 2 && badDynamic(app).length === 0, dynamicLoads(app).join(' | '));
+// A load from outside C4Live/ (the hub catalog, since 2026-11-28) has no month-long rule in _headers: it is asked for again
+// on every load, so it needs no stamp. It must be a literal path under ../Data/ and no header rule may keep it.
+const outside = e => /^'\.\.\/Data\/[A-Za-z0-9_\-.]+\.js'$/.test(e);
+const own = dynamicLoads(app).filter(e => !outside(e)), out = dynamicLoads(app).filter(outside);
+check('app.js builds every C4Live script URL with a literal stamp (2 loads: the map and the collector)', own.length === 2 && badDynamic(app).filter(e => !outside(e)).length === 0, dynamicLoads(app).join(' | '));
+check('a script app.js loads from outside C4Live/ is a literal ../Data/ path that no header rule keeps (' + out.length + ')', !/^\/Data\//m.test(fs.readFileSync(path.join(ROOT, '_headers'), 'utf8')) && !outside("'../Data/x.js?v=' + t") && !outside("'../C4Live/x.js'"), out.join(' | '));
 
 const bundle = fs.readFileSync(path.join(PAGE, 'c4-collect.js'), 'utf8'), readSrc = f => lf(path.join(ROOT, f));
 check('the browser collector was built from the sources as they are now', bundleProblem(bundle, readSrc) === null, bundleProblem(bundle, readSrc));

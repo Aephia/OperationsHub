@@ -773,9 +773,9 @@ the live chain; every other module reads the static uber-export. It has two halv
   (`Tools/c4-live/governance.mjs`). Like names and prices it never fails a read: if it fails, the last good governance
   of the same chain version is kept with its own time and a note. Check: `node Test/c4-governance-check.js`.
 - **Collector** (`Tools/c4-live/`, Node, for local copies): reads every fleet, star system, asteroid being mined, claim stake
-  and player owner through Aephia's [Atlas Kit](https://docs.atlaskit.dev/) (`@aephia/atlas-kit`, since
-  2026-11-22 a vendored build of the kit's SAGE C4 3.2 support branch in `Tools/c4-live/vendor/`, until a kit
-  release ships the dev-sage 0.56 bindings; pinned by lockfile, own folder, `npm ci --ignore-scripts`). It runs **once an hour**: `npm run collect`
+  and player owner through Aephia's [Atlas Kit](https://docs.atlaskit.dev/) (`@aephia/atlas-kit`
+  0.8.0-next.18 from the registry since 2026-12-01, on `@staratlas/dev-sage` 0.57.0; pinned by lockfile, own folder,
+  `npm ci --ignore-scripts`). It runs **once an hour**: `npm run collect`
   loops, or `install-schedule.ps1` registers a Windows task. It writes `Data/c4-live/` (git-ignored). The
   data contract, the safety rules (single atomic commit file, lock, partial-pass and suspect-discovery
   gates, corrupt-file abort) and what is measured versus derived are in
@@ -867,8 +867,14 @@ the live chain; every other module reads the static uber-export. It has two halv
     per stake). A day is the rate in the read times 86,400 seconds. The totals are
     summed once in `build()`; the choice lives in memory only (`C4Analytics.setStat/getStat`), nothing is stored.
     In the daily view the *Ship models against stake tiers* card carries a **Sort: total / Sort: median** pair
-    (2026-11-25): *median* orders the rows largest median per ship or per stake first, bars still daily totals;
-    a tier keeps its extractor rows under it, fewest extractors first (`C4Analytics.setRateSort/getRateSort`).
+    (2026-11-25): *median* orders the rows largest median per ship or per stake first, bars still daily totals
+    (`C4Analytics.setRateSort/getRateSort`).
+    **By median, one line per tier and extractor count** (2026-12-01, owner rule): wherever the rows run by median
+    (the Median view, and Daily total with *Sort: median*) the chart draws one line per ship model and one per
+    stake tier and number of extractors ("tier 2, 4 extractors"), each placed by its OWN median. The tier's median
+    over all its stakes is not drawn there; a tier whose stakes carry no building list keeps its single line, and
+    stakes without a building list inside a split tier are counted in the caption. *Sort: total* keeps the tier row
+    with its extractor rows indented under it, fewest extractors first.
 
 The chain keeps **no combat log and no mining history**; both are derived by diffing hourly reads.
 - **Combat**: a combat stamp means a fleet *took part*; both sides share the second.
@@ -918,16 +924,19 @@ that cannot be decoded is not logged as gone; its last saved entry is kept. The 
 while many accounts are skipped. Remove nothing when new bindings arrive: with none undecodable the path does nothing.
 Check: `node Test/c4-collector-check.js --offline`, section [unread].
 
-**Temporary: two new account forms are rewritten for the kit** (2026-11-26). Leaving accounts out hid more every
-hour: by 2026-11-26 the kit refused 208 of 1,152 fleets (every fleet that started mining since the update: the game
-added a new mining state) and 139 of 270 claim stakes (a 24-byte block the game now appends). No kit or bindings
-release reads them yet. `Tools/c4-live/compat.mjs` rewrites those two forms into the forms the kit knows before the
-kit sees them, so the page shows every fleet and stake again and still reads everything through the kit. **This is a
-stopgap: it is removed as soon as a kit release reads these accounts, and the page then uses the kit alone.**
-`node Tools/c4-live/probe-compat.mjs` says whether it is still needed; `Tools/c4-live/README.md` ("The compat step")
-has what it does, what it does not carry over, and the removal steps. The leave-out path above stays behind it for
-anything that does not fit. Check: `node Test/c4-collector-check.js --offline`, section [compat] (real accounts as a
-fixture, every rule with a mutant); the live part reads z.ink through the step and expects nothing refused.
+**The kit alone again** (2026-12-01). From 2026-11-26 a stopgap (`compat.mjs`) rewrote two account forms the game
+added on 2026-11-25 (a new mining state for fleets, a 24-byte block at the end of claim stakes) into forms the kit
+knew. `@aephia/atlas-kit` 0.8.0-next.18 (`@staratlas/dev-sage` 0.57.0) reads both itself, so the step, its probe and
+the vendored kit build are gone and every account is read by the kit. The new mining state comes back from the kit as
+an ordinary mining fleet. The leave-out path above stays for any future form the kit does not know, in both shapes
+that can take: an account the kit refuses, and (since 0.8.0-next.18, which no longer refuses a fleet in an unknown
+state) a fleet the kit returns with state `unrecognized`. `leaveOutUnrecognized` in the collector takes such fleets
+out before the decode-sanity check and handles them exactly like refused ones: counted in `quality.unreadFleets` (the
+same page notice), saved entry kept, no `gone` event, and refused plus unrecognized together capped by `MAX_UNREAD`
+(over it the pass fails and writes nothing). Without it, more than 5 % of fleets in a new state would refuse the
+whole pass and fewer would be drawn at a stale place. Checks: `node Test/c4-collector-check.js --offline`, section
+[unrecognized] (with mutants); and `node Test/c4-collector-check.js`, section [kit-live]: the installed kit reads
+every fleet and claim stake on z.ink, refuses none, and every fleet is in a state the collector knows.
 
 **Profitability against origination price** (2026-11-25): a sortable table in the Ships against claim stakes section.
 One row per ship model (mining fleets made only of that model, per ship) and per claim stake tier (per stake): what it

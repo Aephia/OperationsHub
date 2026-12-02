@@ -56,9 +56,9 @@ async function main() {
         if (!p.startsWith(ROOT)) { r.writeHead(403); r.end(); return; }
         fs.readFile(p, (e, b) => {
             if (e) { r.writeHead(404); r.end(); return; }
-            if (state.mut && u === '/C4Live/app.js') { const t = b.toString('utf8'), t2 = state.mut(t); if (t2 === t) process.stderr.write('  MUTATION APPLIED NOTHING (app.js)\n'); b = Buffer.from(t2); }
-            if (state.mutAn && u === '/C4Live/c4-analytics.js') { const t = b.toString('utf8'), t2 = state.mutAn(t); if (t2 === t) process.stderr.write('  MUTATION APPLIED NOTHING (c4-analytics.js)\n'); b = Buffer.from(t2); }
-            if (state.mutCss && u === '/C4Live/c4.css') { const t = b.toString('utf8'), t2 = state.mutCss(t); if (t2 === t) process.stderr.write('  MUTATION APPLIED NOTHING (c4.css)\n'); b = Buffer.from(t2); }
+            if (state.mut && u === '/C4Live/app.js') { const t = b.toString('utf8').replace(/\r\n/g, '\n'), t2 = state.mut(t); if (t2 === t) process.stderr.write('  MUTATION APPLIED NOTHING (app.js)\n'); b = Buffer.from(t2); }
+            if (state.mutAn && u === '/C4Live/c4-analytics.js') { const t = b.toString('utf8').replace(/\r\n/g, '\n'), t2 = state.mutAn(t); if (t2 === t) process.stderr.write('  MUTATION APPLIED NOTHING (c4-analytics.js)\n'); b = Buffer.from(t2); }
+            if (state.mutCss && u === '/C4Live/c4.css') { const t = b.toString('utf8').replace(/\r\n/g, '\n'), t2 = state.mutCss(t); if (t2 === t) process.stderr.write('  MUTATION APPLIED NOTHING (c4.css)\n'); b = Buffer.from(t2); }
             r.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' }); r.end(b);
         });
     });

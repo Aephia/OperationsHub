@@ -475,7 +475,8 @@
             l.forEach(function (e) { if (e.ext == null) return; var key = e.ext; (byN[key] = byN[key] || []).push(e); });
             Object.keys(byN).map(Number).sort(function (a, b) { return a - b; }).forEach(function (n) {
                 var sub = byN[n];
-                it.ext.push({ kind: 'ext', ext: n, label: n === 0 ? 'no extractor' : n === 1 ? '1 extractor' : n + ' extractors', v: median(sub.map(function (e) { return e.v; })), n: sub.length, day: sum(sub.map(function (e) { return e.v; })) * DAY, list: sub });
+                var el = n === 0 ? 'no extractor' : n === 1 ? '1 extractor' : n + ' extractors';
+                it.ext.push({ kind: 'ext', tier: it.tier, ext: n, label: el, full: 'tier ' + k + ', ' + el, v: median(sub.map(function (e) { return e.v; })), n: sub.length, day: sum(sub.map(function (e) { return e.v; })) * DAY, list: sub });
             });
             items.push(it);
         });
@@ -483,6 +484,9 @@
         items.forEach(function (it) { R.rows.push(it); (it.ext || []).forEach(function (x) { R.rows.push(x); }); });
         R.rows.forEach(function (r, i) { r.k = 'r' + i; });
         Object.keys(tiers).forEach(function (k) { tiers[k].forEach(function (e) { if (e.ext === 0) R.noExtractor++; }); });
+        // stakes with no extractor count in a tier that has extractor rows: on no line of the chart when it runs by median
+        R.uncounted = 0;
+        items.forEach(function (it) { if (it.kind === 'tier' && it.ext.length) it.list.forEach(function (e) { if (e.ext == null) R.uncounted++; }); });
         return R;
     }
 
@@ -967,9 +971,18 @@
     // ship models and stake tiers on one linear axis from zero. rows: model.compare.rate.rows. Every row is one hit area keyed to its card.
     function rateBars(ctx, rows, day) {
         var W = ctx.W, IND = 14, rowH = 22, H = rows.length * rowH + 4, b = '';
-        var labW = maxLabelPx(rows.map(function (r) { return { label: r.label + (r.kind === 'ext' ? '    ' : '') }; }), W, day ? 0.36 : 0.5), valW = 6, max = 0;   // daily rows carry longer text: the names give way
+        // by median (owner rule 2026-12-01): one line per ship model and one per tier and extractor count, each placed by its
+        // OWN median; the tier's median over all its stakes is not drawn (a tier with no extractor rows keeps its line)
+        var flat = !day || rateSort === 'med';
+        var lab = function (r) { return flat && r.kind === 'ext' ? r.full : r.label; };
         var val = function (r) { return day ? r.day : r.v; };
-        if (day && rateSort !== 'med') {   // largest daily total first; a tier keeps its extractor rows under it (the rows arrive largest median first)
+        if (flat) {
+            var split = {};
+            rows.forEach(function (r) { if (r.kind === 'ext') split[r.tier] = 1; });
+            rows = rows.filter(function (r) { return !(r.kind === 'tier' && split[r.tier]); }).sort(function (a, b) { return b.v - a.v || (lab(a) < lab(b) ? -1 : lab(a) > lab(b) ? 1 : 0); });
+        }
+        var labW = maxLabelPx(rows.map(function (r) { return { label: lab(r) + (r.kind === 'ext' && !flat ? '    ' : '') }; }), W, day ? (flat ? 0.42 : 0.36) : 0.5), valW = 6, max = 0;   // daily rows carry longer text: the names give way (less so on the one-line-per-tier layout, whose stake labels are longer)
+        if (!flat) {   // largest daily total first; a tier keeps its extractor rows under it (the rows arrive largest median first)
             var groups = [];
             rows.forEach(function (r) { if (r.kind === 'ext' && groups.length) groups[groups.length - 1].push(r); else groups.push([r]); });
             groups.sort(function (a, b) { return b[0].day - a[0].day || (a[0].label < b[0].label ? -1 : a[0].label > b[0].label ? 1 : 0); });
@@ -979,9 +992,9 @@
         rows.forEach(function (r) { valW = Math.max(valW, vt(r).length * (day ? DAYCW : 6.2) + 8); max = Math.max(max, val(r)); });
         var plotW = Math.max(40, W - labW - valW);
         rows.forEach(function (r, i) {
-            var y = 2 + i * rowH, len = max > 0 ? val(r) / max * plotW : 0, ind = r.kind === 'ext' ? IND : 0;
-            var tip = (r.kind === 'model' ? r.model : r.label) + ': ' + (day ? fnum(r.day) + ' a day in total, median ' + fnum(r.v * DAY) + ' a day per ' : 'median ' + fnum(r.v) + ' per second per ') + (r.kind === 'model' ? 'ship' : 'stake') + ', ' + plural(r.n, r.kind === 'model' ? 'fleet' : 'stake');
-            b += tx(2 + ind, y + 14, clip(r.label, labW - 8 - ind), 'an-lab', 'start', ctx);
+            var y = 2 + i * rowH, len = max > 0 ? val(r) / max * plotW : 0, ind = r.kind === 'ext' && !flat ? IND : 0;
+            var tip = (r.kind === 'model' ? r.model : r.kind === 'ext' ? r.full : r.label) + ': ' + (day ? fnum(r.day) + ' a day in total, median ' + fnum(r.v * DAY) + ' a day per ' : 'median ' + fnum(r.v) + ' per second per ') + (r.kind === 'model' ? 'ship' : 'stake') + ', ' + plural(r.n, r.kind === 'model' ? 'fleet' : 'stake');
+            b += tx(2 + ind, y + 14, clip(lab(r), labW - 8 - ind), 'an-lab', 'start', ctx);
             b += hbar(labW, y + 3, Math.max(len, val(r) > 0 ? 2 : 0), 14, 1, r.kind === 'model' ? 'f-s1' : 'f-s2', '', ctx);
             b += tx(labW + Math.max(len, 0) + 6, y + 14, vt(r), 'an-val', 'start', ctx);
             b += '<rect class="an-hit" data-an-k="' + r.k + '" tabindex="0" role="button" aria-label="' + ctx.esc(tip) + '" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"><title>' + ctx.esc(tip) + '</title></rect>';
@@ -1043,7 +1056,7 @@
             var who = e.owner || (e.o ? shortAddr(e.o) : '');
             return '<li' + (mineOf(o, e.o) ? ' class="c4-me"' : '') + '>' + pickBtn(o, e.kind, e.id, e.name || shortAddr(e.id)) + youTag(o, e.o) + (e.kind === 'stake' ? ' tier ' + e.tier : '') + (who ? ' <span class="c4an-cdw">' + E(who) + '</span>' : '') + ' <span class="c4an-cdv">' + fnum(e.v) + '</span></li>';
         }).join('');
-        return '<div class="c4an-cdh"><b' + (isShip ? ' title="' + E(row.model) + '"' : '') + '>' + E(row.label) + '</b></div>' +
+        return '<div class="c4an-cdh"><b' + (isShip ? ' title="' + E(row.model) + '"' : '') + '>' + E(row.full || row.label) + '</b></div>' +
             '<p class="c4an-cdn">Median ' + fnum(row.v) + ' units per second per ' + (isShip ? 'ship over ' + plural(row.n, 'fleet') + ' of this model only' : 'stake over ' + plural(row.n, 'stake') + ' with production') + '. ' +
             (list.length > LIST_MAX ? 'Showing ' + LIST_MAX + ' of ' + list.length + ', highest first.' : (isShip ? 'Fleets' : 'Stakes') + ' counted, highest first.') + '</p><ul class="c4an-cdu">' + li + '</ul>' +
             (list.length > LIST_MAX ? '<p class="c4an-cdn">+' + (list.length - LIST_MAX) + ' more</p>' : '');
@@ -1437,14 +1450,15 @@
         if (!R.rows.length) rc = chart('', note('No mining fleet made of one ship model and no claim stake with production in this read.'), base + ' read.');
         else {
             var tail = R.noStakes ? ' No claim stakes in this read, so only ship rows are drawn.' : R.noOut ? ' Stake output ' + FRESH + ', so no stake rows are drawn.' : '';
+            var unc = R.uncounted ? ' ' + plural(R.uncounted, 'stake') + ' with no building list ' + (R.uncounted === 1 ? 'is' : 'are') + ' not drawn.' : '';
             var extNote = !R.noStakes && !R.noOut && R.noBl ? ' The extractor rows need the building list (' + FRESH + ').' : '';
             if (isDay()) rc = chart('', legend([['f-s1', 'Ship models, fleets made only of the model'], ['f-s2', 'Claim stake tiers, all stakes of the tier']]) + rateBars(ctx, R.rows, true),
                 'Ship row: total units per day from the mining fleets made only of that model (n = fleets); ' + plural(R.mixed, 'mining fleet') + ' with more than one model or no composition read ' + (R.mixed === 1 ? 'is' : 'are') + ' counted, not drawn. ' +
-                'Stake row: total units per day from the stakes of that tier with any production (n = stakes); indented rows split a tier by the extractors installed. med = the median per ship or per stake a day. Rows run largest ' + (rateSort === 'med' ? 'median' : 'total') + ' first. One linear axis from zero; ' + DAYNOTE + '.' +
+                'Stake row: total units per day from the stakes of that tier with any production (n = stakes); ' + (rateSort === 'med' ? 'one row per tier and number of extractors installed, each placed by its own median.' + unc : 'indented rows split a tier by the extractors installed.') + ' med = the median per ship or per stake a day. Rows run largest ' + (rateSort === 'med' ? 'median' : 'total') + ' first. One linear axis from zero; ' + DAYNOTE + '.' +
                 like + tail + extNote + ' ' + base + ' read.');
             else rc = chart('', legend([['f-s1', 'Ship models, per ship'], ['f-s2', 'Claim stake tiers, per stake']]) + rateBars(ctx, R.rows),
                 'Ship row: median units per second per ship over the mining fleets made only of that model (n = fleets); ' + plural(R.mixed, 'mining fleet') + ' with more than one model or no composition read ' + (R.mixed === 1 ? 'is' : 'are') + ' counted, not drawn. ' +
-                'Stake row: median units per second per stake over the stakes with any production (n = stakes), the production rate the chain stores for each stake; indented rows split a tier by the extractors installed. One linear axis from zero.' +
+                'Stake row: median units per second per stake over the stakes with any production (n = stakes), the production rate the chain stores for each stake; one row per tier and number of extractors installed, each placed by its own median, largest first.' + unc + ' One linear axis from zero.' +
                 like + tail + extNote + ' ' + base + ' read.');
         }
         cards.push(card('Ship models against stake tiers', rc, null, R.rows.length && isDay() ? sortToggle() : ''));

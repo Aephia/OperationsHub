@@ -8,7 +8,7 @@ when the cached prices are 55+ minutes old); a whole pass took 28.5 s.
 
 ```
 cd Tools/c4-live
-npm ci --ignore-scripts      # pinned: @aephia/atlas-kit (vendored build, see below), @solana/kit 6.10.0
+npm ci --ignore-scripts      # pinned: @aephia/atlas-kit 0.8.0-next.18 (see below), @solana/kit 6.10.0
 npm run collect              # loops: one pass now, then every C4_INTERVAL_MIN (default 60, minimum 5)
 npm run collect:once         # one pass; exit 0 = full, 2 = partial (written, marked), 1 = failed (nothing written)
 powershell -ExecutionPolicy Bypass -File install-schedule.ps1          # hourly Windows task (-Remove to undo); logs to collector.log (rotated at 5 MB via --log)
@@ -23,54 +23,32 @@ written out).
 Check: `node Test/c4-collector-check.js` (from the repo root; `--offline` for the unit part only). It runs
 the real `collect()` three times against z.ink in temp dirs, never touching `Data/c4-live/`.
 
-## The vendored kit (2026-11-22, temporary)
+## The kit (registry again since 2026-12-01)
 
-The game moved to SAGE C4 3.2 on 2026-11-21 and the galaxy was reset. The released kit (0.7.0) ships the
-dev-sage 0.55.0 bindings, which cannot read it: zero fleets, an invalid game account, and
-`claimStakeInstance ... could not be decoded` on the public page. Forcing dev-sage 0.56.0 under 0.7.0 does not
-work either (the kit refuses the new fixed-point combat stats).
+`@aephia/atlas-kit` 0.8.0-next.18 from the npm registry (published 2026-11-30, on `@staratlas/dev-sage` 0.57.0, no
+install scripts; the 7-day age rule was overridden by the owner on 2026-12-01, see `//override` in `package.json`).
+Lockfile integrity `sha512-apUA55OrA/6sUYYKhMIeyeXLG+cjEWN4tsOfgMOQFm/NB0zjripKGDB8BbWgeNn3RaIzB6BH2lugGYNhoGW7gA==`.
+Only reads are used.
 
-So the dependency is `vendor/aephia-atlas-kit-0.7.0-pr1156-6011d71f.tgz`: a local build of the kit's
-**unreleased draft** PR [Aephia/atlas-kit#1156](https://github.com/Aephia/atlas-kit/pull/1156), commit
-`6011d71fb2b0e33cbd1fd47e5fbd0ff113fb1eb9`, on `@staratlas/dev-sage` 0.56.0. Owner-approved; only reads are
-used. sha256 `a0bcfacb3149829a1820ceafd62226332c9c52f708b0a3c770ffc007100e601a`. To rebuild it:
+History, so the old notes still make sense: from 2026-11-22 to 2026-12-01 the dependency was a local build of the
+kit's unreleased SAGE C4 3.2 branch (draft PR Aephia/atlas-kit#1156, dev-sage 0.56.0) kept in `vendor/`, because
+the released kit could not read the reset galaxy. From 2026-11-26 to 2026-12-01 a stopgap, `compat.mjs`, rewrote
+two account forms the game added on 2026-11-25 (fleet state variant 8, a new mining state; a 24-byte `SAGEMXP`
+block at the end of claim stakes) into forms that build knew. 0.8.0-next.18 reads both itself, so `vendor/`,
+`compat.mjs`, `probe-compat.mjs`, `quality.compatFleets` / `compatStakes` / `compatLossy` and their checks are
+gone. The new mining state comes back from the kit as an ordinary `mining` fleet (the kit's `MiningSession`), with
+extra fields the collector does not keep yet (`carries`: prepaid ammo and food, per-resource production and
+legacy XP carries).
 
-```
-git clone --depth 1 --branch feat/sage-3.2-support https://github.com/Aephia/atlas-kit.git   # check the commit
-corepack pnpm install --frozen-lockfile --ignore-scripts --filter @aephia/atlas-kit...
-cd packages/sage && corepack pnpm exec tsc -p tsconfig.json --types node && corepack pnpm pack
-```
-
-**Go back to a registry version** as soon as a kit release ships the 0.56 bindings: pin it in `package.json`,
-delete `vendor/`, `npm install --ignore-scripts`, rebuild `C4Live/c4-collect.js`, rerun both checks.
-
-## The compat step (2026-11-26, temporary - remove when the kit reads these accounts)
-
-**We read the game through the kit and will go back to only the kit.** `compat.mjs` is a stopgap, not a second
-reader. On 2026-11-25 the game added a fleet state (variant 8, a new mining state) and a 24-byte block
-(`SAGEMXP`) at the end of claim stakes. No release knows them yet (checked 2026-11-25: `@staratlas/dev-sage`
-latest 0.56.0; `@aephia/atlas-kit` up to 0.8.0-next.7 is built on it and refuses the same accounts), and the
-kit's readers are all-or-nothing. On 2026-11-26 the kit refused 208 of 1,152 fleets, exactly the fleets mining
-since the update, and 139 of 270 claim stakes.
-
-`compatTransport()` sits innermost in the pass's RPC and rewrites those two forms into the forms the kit knows
-before the kit sees the bytes: the new mining state becomes the known `MineAsteroid` state with the same
-asteroid, numbers and resource ids; the claim stake loses the trailing block. Everything shown still comes out
-of the kit. An account that does not fit exactly is passed on untouched and is then left out as before
-(`skipTransport` / `discoverReadable`). What is not carried over, and how the layouts were established, is in
-the header of `compat.mjs`. `quality.compatFleets` / `compatStakes` in `latest.json` say how many accounts a pass
-rewrote; `quality.compatLossy` appears when a rewritten account carries new fields that are no longer zero.
-
-**Is it still needed?** `node Tools/c4-live/probe-compat.mjs` reads the chain through the installed kit with and
-without the step (about 3 minutes while many accounts are refused) and ends with `STILL NEEDED` or
-`NOT NEEDED ANY MORE`. Run it after every kit update.
-
-**To remove it** (the header of `compat.mjs` has the same list): update the kit, delete `compat.mjs`,
-`probe-compat.mjs` and the lines marked `COMPAT` in `collector.mjs`, delete the `[compat]` sections of
-`Test/c4-collector-check.js` and `Test/fixtures/c4-compat-accounts.json`, then build, stamp and run the checks.
-
-Measured with the step, 2026-11-26: 1,155 fleets read (209 rewritten), 277 mining states of 277, 270 claim
-stakes (139 rewritten), none left out, pass 41 s.
+The leave-out path stays: an account the kit cannot decode is left out of the pass (`skipTransport` /
+`discoverReadable`) and counted in `quality.unreadFleets` / `unreadStakes`. Since 0.8.0-next.18 the kit no longer
+refuses a fleet in an unknown state; it returns it with `state.kind === 'unrecognized'` (and the `variant` number).
+`leaveOutUnrecognized` takes those fleets out before the decode-sanity check and treats them as refused: counted in
+`unreadFleets`, saved entry carried, no `gone`, capped by `MAX_UNREAD` together with the refused accounts (over it
+the pass fails), with one WARN line naming the count and the variants. Offline check: section [unrecognized]. The live part of
+`Test/c4-collector-check.js` (section [kit-live]) reads every fleet and claim stake on z.ink through the installed
+kit and fails if any is refused or any fleet is in a state the collector does not know: run it after every kit
+update.
 
 Measured on the vendored build, 2026-11-22: 217 fleets, 63 owners, 945 systems, 16 claim stakes, 10 stake
 definitions, 3,901 bodies; a pass took 13 s. The pre-reset local copy (2026-11-08, 1,614 fleets) is kept in

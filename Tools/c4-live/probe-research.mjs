@@ -24,7 +24,7 @@ for (const n of cat.nodes) for (const [k, v] of Object.entries(n)) {
 for (const [k, s] of Object.entries(fieldVals)) console.log('field', k, s.size >= 40 ? '(40+ values)' : [...s].join(' | ').slice(0, 400));
 
 t = Date.now();
-// owners come from the hub's saved read: the kit alone refuses some fleet accounts (see compat.mjs)
+// owners come from the hub's saved read (the collector's last pass), so this probe needs no fleet discovery of its own
 const latest = JSON.parse(readFileSync(new URL('../../Data/c4-live/latest.json', import.meta.url), 'utf8'));
 const owners = (Array.isArray(latest.owners) ? latest.owners : Object.values(latest.owners)).map((o) => o.p).slice(0, max);
 console.log('owners', owners.length, 'ms', Date.now() - t);

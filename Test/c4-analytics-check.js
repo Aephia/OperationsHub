@@ -828,9 +828,21 @@ function suite(A, quiet) {
         ok('sort: the pair is on the daily card only, total pressed by default', A.getRateSort() === 'day' && sOn(h1, 'day') && !sOn(h1, 'med') && !h0.includes('data-an-rsort') && /Rows run largest total first/.test(h1));
         pressSort(el, 'med');
         const h1m = el.innerHTML;
-        ok('sort: a press on Sort: median redraws largest median first', A.getRateSort() === 'med' && sOn(h1m, 'med') && orderOf(h1m).join('|') === medOrder.join('|') && /Rows run largest median first/.test(h1m), orderOf(h1m).join('|') + ' vs ' + medOrder.join('|'));
+        // by median (owner rule 2026-12-01): one line per ship model and one per tier and extractor count, each placed by its own
+        // median; a tier split into extractor rows has no line of its own. Expected order re-derived here from each row's list.
+        const lineMed = r => q7(r.list.map(e => e.v), 0.5);
+        const flatWant = rows.filter(r => r.kind !== 'tier' || !r.ext.length).slice().sort((a, b) => lineMed(b) - lineMed(a));
+        const medModels = flatWant.filter(r => r.kind === 'model').map(r => r.model);
+        ok('sort: a press on Sort: median redraws largest median first', A.getRateSort() === 'med' && sOn(h1m, 'med') && orderOf(h1m).filter(l => medModels.includes(l)).join('|') === medModels.join('|') && /Rows run largest median first/.test(h1m) && /one row per tier and number of extractors installed, each placed by its own median/.test(h1m), orderOf(h1m).join('|') + ' vs ' + medModels.join('|'));
         const drawnM = [...h1m.slice(h1m.indexOf('aria-label="Total units per day: ship models and claim stake tiers"')).split('</svg>')[0].matchAll(/data-an-k="(r\d+)"/g)].map(x => x[1]);
-        ok('sort: by median the rows are the model order (extractor rows under their tier), still daily totals on the bars', drawnM.join() === rows.map(r => r.k).join() && h1m.includes(topTxt), drawnM.join());
+        const strict = flatWant.every((r, i) => i === 0 || lineMed(flatWant[i - 1]) > lineMed(r));
+        ok('sort: positive control, no two lines of the fixture share a median (the expected order is unique)', strict, flatWant.map(r => r.k + '=' + lineMed(r)).join());
+        ok('sort: by median every ship model and every tier and extractor count is one line, placed by its own median, still daily totals on the bars', drawnM.join() === flatWant.map(r => r.k).join(), drawnM.join() + ' vs ' + flatWant.map(r => r.k).join());
+        const splitTiers = rows.filter(r => r.kind === 'tier' && r.ext.length);
+        ok('sort: by median a tier split by extractors has no line of its own (its median over all stakes is not drawn)', splitTiers.length > 0 && splitTiers.every(t => !drawnM.includes(t.k)) && splitTiers.every(t => t.ext.every(x => drawnM.includes(x.k))));
+        const posOf = r => drawnM.indexOf(r.k);
+        ok('sort: positive control, another line sits between two extractor lines of one tier (they are not kept together)', splitTiers.some(t => { const p = t.ext.map(posOf).sort((a, b) => a - b); return p.length > 1 && p[p.length - 1] - p[0] >= p.length; }), drawnM.join());
+        ok('sort: by median an extractor line names its tier', splitTiers.every(t => t.ext.every(x => h1m.includes('aria-label="tier ' + t.tier + ', ' + x.label + ': '))) && !/aria-label="(no extractor|\d+ extractors?): /.test(h1m));
         pressSort(el, 'bogus'); A.setRateSort('bogus');
         ok('sort: an unknown value is ignored', A.getRateSort() === 'med');
         pressSort(el, 'day');
@@ -1154,7 +1166,18 @@ function suite(A, quiet) {
         // ---- the chart markup
         const e = {}; A.render(e, m, { width: 1200 }); const h = e.innerHTML;
         const hits = (h.match(/class="an-hit" data-an-k="r\d+" tabindex="0" role="button" aria-label="[^"]+"/g) || []).length;
-        ok('chart: one focusable hit area per row, each with an aria label', hits === R.rows.length && hits > 8, hits + ' vs ' + R.rows.length);
+        // the median view draws one line per ship model and per tier and extractor count, each by its own median (owner rule 2026-12-01)
+        const lines = R.rows.filter(r => r.kind !== 'tier' || !r.ext.length).slice().sort((a, b) => med(b.list.map(x => x.v)) - med(a.list.map(x => x.v)));
+        ok('chart: one focusable hit area per line, each with an aria label', hits === lines.length && hits > 8, hits + ' vs ' + lines.length);
+        const hsvg = h.slice(h.indexOf('aria-label="Median units per second: ship models and claim stake tiers"')).split('</svg>')[0];
+        const hk = [...hsvg.matchAll(/data-an-k="(r\d+)"/g)].map(x => x[1]);
+        ok('chart: median view, lines run by their own median, high to low; no line for a tier split by extractors', hk.join() === lines.map(r => r.k).join() && !hk.includes(tr(1).k) && !hk.includes(tr(2).k), hk.join() + ' vs ' + lines.map(r => r.k).join());
+        ok('chart: median view, literal order of the stake lines: tier 2 with 4 (0.9) and 3 (0.5) extractors, then tier 1 with 2 (0.4), none (0.2), 1 (0.1)',
+            [...hsvg.matchAll(/aria-label="(tier \d, [^:"]+): median/g)].map(x => x[1]).join('|') === 'tier 2, 4 extractors|tier 2, 3 extractors|tier 1, 2 extractors|tier 1, no extractor|tier 1, 1 extractor', [...hsvg.matchAll(/aria-label="(tier \d[^:"]*): median/g)].map(x => x[1]).join('|'));
+        ok('chart: median view, positive control, a ship line (Pearce, 0.3) sits between two extractor lines of tier 1 (0.4 and 0.2)', (() => { const a = hk.indexOf(xr('2 extractors').k), b = hk.indexOf(xr('no extractor').k), c = hk.indexOf(byLabel['model:' + PX].k); return a >= 0 && a < c && c < b; })(), hk.join());
+        ok('chart: median view, the text drawn on an extractor line names its tier (not only the hover text)', />tier 2, 4 extractors<\/text>/.test(hsvg) && />tier 1, no extractor<\/text>/.test(hsvg) && !/>(no extractor|\d extractors?)<\/text>/.test(hsvg), (hsvg.match(/>[^<]*extractor[^<]*<\/text>/g) || []).join(' '));
+        ok('chart: median view, the caption says one row per tier and number of extractors', /one row per tier and number of extractors installed, each placed by its own median, largest first/.test(h) && !/indented rows split a tier/.test(h));
+        ok('chart: a stake with no building list in a tier that has extractor rows is counted in the caption, not lost in silence', (() => { const d = JSON.parse(JSON.stringify(L)); const s = d.stakes.find(x => Array.isArray(x.bl) && Array.isArray(x.out)); if (!s) return false; delete s.bl; const mm = A.build(d, B), ee = {}; A.render(ee, mm, { width: 900 }); return mm.compare.rate.uncounted === 1 && /1 stake with no building list is not drawn/.test(ee.innerHTML) && !/with no building list (is|are) not drawn/.test(h); })());
         ok('chart: the caption says what a ship row and a stake row count, the like-with-like rule, and uses no verdict word', /median units per second per ship over the mining fleets made only of that model/.test(h) && /median units per second per stake over the stakes with any production/.test(h) && /Stake output is counted only for resources that ships also mine/.test(h) && !/\bcapped\b|level off|\bcap\b/i.test(h.replace(/class="[^"]*"/g, '')));
         ok('chart: ship rows wear the ship colour and stake rows the stake colour (f-s1 / f-s2 bars)', /Ship models, per ship/.test(h) && /Claim stake tiers, per stake/.test(h));
         ok('chart: no style attribute, no inline handler (attribute values stripped first: a dot label may hold the text onerror=), no <script, evil names escaped (positive control: the name is drawn)', !/\sstyle\s*=/i.test(h.replace(/"[^"]*"/g, '""')) && !(h.match(/<[a-zA-Z][^>]*>/g) || []).some(t => /\son[a-z]+\s*=/i.test(t.replace(/"[^"]*"/g, '""'))) && !/<script/i.test(h) && !/<img src/.test(h) && h.includes('Evil&quot;&gt;&lt;script') && h.includes('onerror=1'));
@@ -1183,6 +1206,19 @@ function suite(A, quiet) {
         // a ship-model row and a stake row: the fleets / stakes counted, up to 8 then "+N more"
         const tipRow = R.rows.findIndex(r => r.kind === 'model' && r.model === TIP), ct = decode(A.card(m, 'r' + tipRow, optsP));
         ok('row card (ship model): lists the 3 fleets counted, highest first, and names the model in full', ct.includes('Tip C') && ct.includes('Tip B') && ct.includes('Tip A') && ct.indexOf('Tip C') < ct.indexOf('Tip B') && ct.indexOf('Tip B') < ct.indexOf('Tip A') && ct.includes(TIP) && !/more</.test(ct) && !ct.includes('Mixed One'));
+        // review 2026-12-01: the extractor line's card names its tier; ties; the uncounted note; no indent; label width
+        const x2 = R.rows.findIndex(r => r.kind === 'ext' && r.tier === 1 && r.ext === 2), cx2 = A.card(m, 'r' + x2, optsP);
+        ok('row card (extractor line): the heading names the tier ("tier 1, 2 extractors"), not the bare count', x2 >= 0 && /<div class="c4an-cdh"><b>tier 1, 2 extractors<\/b>/.test(cx2), cx2 && cx2.slice(0, 120));
+        const TIE = JSON.parse(JSON.stringify(L)); TIE.stakes.push(st('TIE1', 5, [{ r: 'Iron Ore', ps: 0.7 }], 1));
+        const eT = {}; A.setStat('med'); A.render(eT, A.build(TIE, B), { width: 1200 });
+        const tieSvg = eT.innerHTML.slice(eT.innerHTML.indexOf('aria-label="Median units per second: ship models and claim stake tiers"')).split('</svg>')[0];
+        const tieOrder = [...tieSvg.matchAll(/aria-label="([^"]*?): median ([\d.]+) per second/g)].filter(x => Number(x[2]) === 0.7).map(x => x[1]);
+        ok('order: two lines with the same median (Calico 0.7, tier 5 with 1 extractor 0.7) run by name, the ship first', tieOrder.length === 2 && tieOrder[0] === CAL && tieOrder[1] === 'tier 5, 1 extractor', tieOrder.join('|'));
+        ok('uncounted: a tier with no building list at all keeps its own line and is not counted as left out', mb.compare.rate.uncounted === 0 && !/with no building list (is|are) not drawn/.test(eb.innerHTML) && />tier 1<\/text>/.test(eb.innerHTML));
+        ok('chart: median view, a stake line starts at the left edge like a ship line (no indent)', /<text class="c4an-tx an-lab" x="2" y="[\d.]+" text-anchor="start">tier 2, 4 extractors<\/text>/.test(hsvg), (hsvg.match(/<text[^>]*>tier 2, 4 extractors<\/text>/) || [''])[0]);
+        const eD = {}; A.setStat('day'); A.setRateSort('med'); A.render(eD, m, { width: 440 }); A.setStat('med'); A.setRateSort('day');
+        const dSvg = eD.innerHTML.slice(eD.innerHTML.indexOf('aria-label="Total units per day: ship models and claim stake tiers"')).split('</svg>')[0];
+        ok('chart: daily total sorted by median, a card 440 wide draws the stake labels whole ("tier 2, 4 extractors", not clipped)', />tier 2, 4 extractors<\/text>/.test(dSvg) && />tier 1, no extractor<\/text>/.test(dSvg) && !/>tier \d[^<]*…<\/text>/.test(dSvg), (dSvg.match(/>tier \d[^<]*<\/text>/g) || []).join(' '));
         const BIG = JSON.parse(JSON.stringify(L)); for (let i = 0; i < 12; i++) BIG.stakes.push(st('T' + i, 1, [{ r: 'Iron Ore', ps: 1 + i }], 1));
         const mbg = A.build(BIG, B), rb = mbg.compare.rate.rows.findIndex(r => r.kind === 'tier' && r.tier === 1), cb = decode(A.card(mbg, 'r' + rb, optsP));
         ok('row card (stake tier): 15 stakes -> shows 8 and "+7 more", highest first', (cb.match(/data-an-pick="stake"/g) || []).length === 8 && /\+7 more/.test(cb) && cb.indexOf('Sys T11') >= 0 && cb.indexOf('Sys T11') < cb.indexOf('Sys T10'));
@@ -1467,7 +1503,17 @@ const MUTANTS = [
     ["stat: ship model total sums the per-ship yield","n: l.length, day: sum(l.map(function (r) { return r.ups; })) * DAY,","n: l.length, day: sum(l.map(function (r) { return r.yps; })) * DAY,"],
     ["stat: tier total is the median","it.day = sum(l.map(function (e) { return e.v; })) * DAY;","it.day = it.v * DAY;"],
     ["stat: switch forgotten on render","function isDay() { return stat === 'day'; }","function isDay() { return false; }"],
-    ["sort: the order switch is ignored","if (day && rateSort !== 'med') {","if (day) {"],
+    ["sort: the order switch is ignored","var flat = !day || rateSort === 'med';","var flat = !day;"],
+    ["sort: by median the tier's median over all stakes is still drawn","return !(r.kind === 'tier' && split[r.tier]); })","return true; })"],
+    ["sort: by median the lines are not ordered by their own median","}).sort(function (a, b) { return b.v - a.v || (lab(a) < lab(b)","}).sort(function (a, b) { return 0 * (b.v - a.v) || (lab(a) < lab(b)"],
+    ["sort: by median an extractor line does not name its tier","var lab = function (r) { return flat && r.kind === 'ext' ? r.full : r.label; };","var lab = function (r) { return r.label; };"],
+    ["sort: the hover text of an extractor line does not name its tier","r.kind === 'ext' ? r.full : r.label) + ': '","r.label) + ': '"],
+    ["sort: the extractor line's card heading drops the tier","E(row.full || row.label)","E(row.label)"],
+    ["sort: equal medians run in reverse name order","(lab(a) < lab(b) ? -1 : lab(a) > lab(b) ? 1 : 0); });\n        }","(lab(a) < lab(b) ? 1 : lab(a) > lab(b) ? -1 : 0); });\n        }"],
+    ["sort: a tier that is not split counts its stakes as left out","if (it.kind === 'tier' && it.ext.length) it.list.forEach","if (it.kind === 'tier') it.list.forEach"],
+    ["sort: stake lines keep the indent in the one-line layout","ind = r.kind === 'ext' && !flat ? IND : 0;","ind = r.kind === 'ext' ? IND : 0;"],
+    ["sort: daily stake labels get the narrow column","day ? (flat ? 0.42 : 0.36) : 0.5)","day ? 0.36 : 0.5)"],
+    ["sort: stakes with no building list are not counted","if (e.ext == null) R.uncounted++;","void e;"],
     ["sort: the press does nothing","rateSort = rv;","void rv;"],
     ["sort: any value accepted","if (v === 'med' || v === 'day') rateSort = v;","rateSort = v;"],
     ["stat: no pair on the section banners","var ctrl = STAT_SECTIONS.indexOf(id) >= 0 ?","var ctrl = false ?"],

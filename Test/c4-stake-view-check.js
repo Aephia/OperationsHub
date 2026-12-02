@@ -579,7 +579,7 @@ async function runBrowser() {
 // app.js and run here; each guard also has a mutant that must FAIL.
 function runLinkPart() {
     console.log('\n[L] the Stake Builder link in the stake view (node, source of app.js cut out and run)');
-    const APP = fs.readFileSync(path.join(ROOT, 'C4Live', 'app.js'), 'utf8');
+    const APP = fs.readFileSync(path.join(ROOT, 'C4Live', 'app.js'), 'utf8').replace(/\r\n/g, '\n');   // a CRLF checkout must not hide the '\n' the patterns below end on
     const grab = re => { const m = APP.match(re); if (!m) throw new Error('not found in app.js: ' + re); return m[0]; };
     const escSrc = grab(/const esc = s => .*\n/), linkSrc = grab(/const stakeBuilderLink = a => .*\n/);
     const make = (mut) => { let l = linkSrc; if (mut) { if (l.split(mut[0]).length !== 2) throw new Error('mutant anchor: ' + mut[0]); l = l.replace(mut[0], () => mut[1]); } return new Function(escSrc + l + '; return stakeBuilderLink;')(); };

@@ -565,7 +565,7 @@ async function browserLayout() {
     const base = `http://127.0.0.1:${server.address().port}/C4Live/index.html`;
     const browser = await chromium.launch({ headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
     const sleep = ms => new Promise(ok => setTimeout(ok, ms));
-    const replaceOnce = (txt, from, to) => { if (!txt.includes(from)) throw new Error('mutation target missing: ' + from); return txt.split(from).join(to); };
+    const replaceOnce = (txt, from, to) => { txt = txt.replace(/\r\n/g, '\n'); /* a CRLF checkout must not hide a target that spans lines */ if (!txt.includes(from)) throw new Error('mutation target missing: ' + from); return txt.split(from).join(to); };
     async function open(w, h, query, opts) {
         const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: (opts && opts.reducedMotion) || 'no-preference' });
         const page = await ctx.newPage();

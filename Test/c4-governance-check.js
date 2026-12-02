@@ -392,7 +392,7 @@ const MUTANTS = [
   { file: 'gov', label: 'block without its shape version', from: '    v: GOV_SHAPE,\n', to: '' },
   { file: 'gov', label: 'atlasDecimals still emitted', from: '    v: GOV_SHAPE,\n', to: '    v: GOV_SHAPE, atlasDecimals: 8,\n' },
   // A4 redaction
-  { file: 'col', label: 'governance note not redacted', from: 'String(e?.message ?? e).split(RPC_URL).join(RPC_LABEL).slice(0, 120)', to: 'String(e?.message ?? e).slice(0, 120)' },
+  { file: 'col', label: 'governance note not redacted', from: 'governance read failed: ${String(e?.message ?? e).split(RPC_URL).join(RPC_LABEL).slice(0, 120)}', to: 'governance read failed: ${String(e?.message ?? e).slice(0, 120)}' },
   // A5 constant
   { file: 'gov', label: 'policy.constant = the policy defaults', from: 'constant: { ...DEFAULT_FEES }', to: 'constant: fees(policy.defaultParams)' },
   // A2 live-governance filters, one each
@@ -418,7 +418,8 @@ const MUTANTS = [
 ];
 async function runMutants(G0, P, F) {
   console.log('\n[mut] each guard removed must fail a case');
-  const govText = fs.readFileSync(GOV_SRC, 'utf8'), colText = fs.readFileSync(COLLECTOR_SRC, 'utf8');
+  const lf = (t) => t.replace(/\r\n/g, '\n');   // a CRLF checkout must not hide the '\n' targets below
+  const govText = lf(fs.readFileSync(GOV_SRC, 'utf8')), colText = lf(fs.readFileSync(COLLECTOR_SRC, 'utf8'));
   for (const [i, m] of MUTANTS.entries()) {
     const src = m.file === 'gov' ? govText : colText;
     const froms = [].concat(m.from), tos = [].concat(m.to);

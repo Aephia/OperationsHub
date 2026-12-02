@@ -66,6 +66,23 @@ async function open(ctx, url) {
     await page.goto(url, { waitUntil: 'load' });
     return { page, seen };
 }
+// The Node collector's read to compare the browser's with. Data/c4-live/latest.json is NOT used: it is as old as the
+// last local pass (days, at times), and a galaxy that moved since then fails the comparison for that reason alone.
+// C4_REF_LATEST=<path to a latest.json> uses a pass you made; otherwise one pass is made now into a temp dir (one more
+// read of z.ink, about 30 s). Either way the reference must be at most REF_MAX_AGE_S older than the browser's read.
+const REF_MAX_AGE_S = 2 * 3600;
+function nodeReference() {
+    try {
+        if (process.env.C4_REF_LATEST) return { from: 'C4_REF_LATEST', latest: JSON.parse(fs.readFileSync(process.env.C4_REF_LATEST, 'utf8')) };
+        const out = fs.mkdtempSync(path.join(os.tmpdir(), 'c4-ref-'));
+        try {
+            const r = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'Tools', 'c4-live', 'collector.mjs'), '--once'],
+                { env: { ...process.env, C4_OUT_DIR: out }, stdio: ['ignore', 'pipe', 'pipe'], timeout: READ_TIMEOUT, encoding: 'utf8' });
+            if (r.status !== 0 && r.status !== 2) return { from: 'a pass made now', error: `collector exit ${r.status} ${r.error ? r.error.message : ''} ${String(r.stderr || r.stdout).slice(-300)}` };
+            return { from: 'a pass made now', latest: JSON.parse(fs.readFileSync(path.join(out, 'latest.json'), 'utf8')) };
+        } finally { fs.rmSync(out, { recursive: true, force: true }); }
+    } catch (e) { return { from: process.env.C4_REF_LATEST ? 'C4_REF_LATEST' : 'a pass made now', error: String(e.message) }; }
+}
 const emptyState = page => page.evaluate(() => { const e = document.querySelector('#c4Empty'); return { hidden: e.hidden, text: e.innerText }; });
 const rendered = page => page.waitForFunction(() => document.querySelector('#c4Empty').hidden && document.querySelectorAll('.c4-fa').length > 0, null, { timeout: READ_TIMEOUT });
 const button = page => page.evaluate(() => { const b = document.querySelector('[data-c4-refresh]'); return b ? { text: b.textContent, disabled: b.disabled } : null; });
@@ -102,9 +119,10 @@ server.listen(0, '127.0.0.1', async () => {
         check('saved on this PC: the files the page needs', ['bodies.json', 'db.json', 'events.json', 'history.json', 'latest.json', 'owners.json'].every(k => keys.includes(k)), keys);
         check('saved on this PC: no lock or temp files', keys.every(k => k.endsWith('.json') && k !== 'prices.attempt.json'), keys);
         const latest = JSON.parse(await idb(first.page, 'latest.json'));
-        const node = JSON.parse(fs.readFileSync(path.join(ROOT, 'Data/c4-live/latest.json'), 'utf8'));
-        const ratio = latest.fleets.length / node.fleets.length;
-        check('browser read agrees with the Node collector (fleets within 20 %)', ratio > 0.8 && ratio < 1.2, [latest.fleets.length, node.fleets.length]);
+        const node = nodeReference();
+        check('the Node reference is a pass from the last 2 hours (' + node.from + ')', node.latest && latest.generatedAt - node.latest.generatedAt < REF_MAX_AGE_S, node.latest ? [node.latest.generatedAt, latest.generatedAt] : node.error);
+        const ratio = node.latest ? latest.fleets.length / node.latest.fleets.length : 0;
+        check('browser read agrees with the Node collector (fleets within 20 %)', ratio > 0.8 && ratio < 1.2, [latest.fleets.length, node.latest && node.latest.fleets.length]);
         const named = (latest.owners || []).filter(o => o.name).length;
         check('Buffer stand-in decoded real owner names', named > (latest.owners || []).length * 0.5, [named, (latest.owners || []).length]);
         check('wealth still priced from the shipped price file', !!latest.ref, Object.keys(latest));
