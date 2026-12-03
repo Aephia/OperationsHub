@@ -657,7 +657,7 @@
     // browser collector (about 80 requests + 1 per fleet). The scanning document stays in memory only, never stored.
     const SCAN_CAP = 150;   // every visitor who opens Scanning pays about 80 calls + 1 per fleet on the shared public RPC: 300 fleets was 379 calls and 42 s at 8 at once (measured 2026-12-02)
     const loadScript = src => new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(src.split('?')[0] + ' did not load')); document.head.append(s); });
-    function loadBalance() { return S.an.balP || (S.an.balP = (window.C4Balance ? Promise.resolve() : loadScript('c4-balance-model.js?v=4fdb885d74')).catch(e => { S.an.balP = null; throw e; })); }
+    function loadBalance() { return S.an.balP || (S.an.balP = (window.C4Balance ? Promise.resolve() : loadScript('c4-balance-model.js?v=d306a98eb3')).catch(e => { S.an.balP = null; throw e; })); }
     function anOpen(id) {
         if (id === 'combat' && !S.an.bal.combat) startCombat();
         else if (id === 'scanning' && !S.an.bal.scanning) startScanning();

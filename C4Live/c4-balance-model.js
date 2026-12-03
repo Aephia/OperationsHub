@@ -33,11 +33,17 @@
 //       rows:[{ size, role, hulls, hullNames:[], medianDamage, medianHp, medianSp, medianDamagePerAmmo,
 //               medianAtlasPerSecond (ammo use x Ammunition ask; null without a price),
 //               top:{hull,config,damage,hp} (highest best damage), bottom:{...} (lowest best damage) }],
+//       ships:[{ size, rank (1 = most damage in its hull size), ofSize, hull, role, config (its highest-damage one),
+//                tiedConfigs (configurations of the hull with that same damage, the named one included),
+//                damage, hp, sp, damagePerAmmo, shareOfTop (damage / the size's top damage) }] (size order, then rank),
 //       bomberVsFighter:[{ size, damageRatio, hpRatio, spRatio, bomber:{hulls,medianDamage,medianHp,top},
 //                          fighter:{hulls,medianDamage,medianHp,top} }] (sizes with both roles) }
 //   inUse: { source, asOf, rule, fleets, ships, skipped:{ npc, notActive, unresolvedShips },
 //       byRoleSize:[{ role, size, ships }] (most ships first),
 //       damageByRole:[{ role, ships, damage, share }] (damage of the ships in player fleets, from latest.shipDefs),
+//       damageByConfig:[{ hull, config, role, size, ships, fleets (fleets holding it), damageEach, damage, share,
+//                         shipShare }] (one row per ship and configuration in player fleets, most damage first),
+//       unfitted:{ ships, shipShare, damage, damageShare } (ships on the configuration named Default: nothing fitted),
 //       totalDamage, bomberDamageShare (null when total is 0),
 //       ammo:{ fleetsWithDamage, held, capacity, heldShare, emptyFleets },
 //       holdHours:{ fleets, median, min, max } (cargo.ammoCapacity / combat.ammoConsumptionRate / 3600 per fleet
@@ -165,7 +171,7 @@
     function rolesBlock(T, roles, px, asOf, source) {
         const byHull = {};
         for (const r of T.rows) (byHull[r.hull] = byHull[r.hull] || []).push(r);
-        const unresolvedHulls = [], groups = {};
+        const unresolvedHulls = [], groups = {}, allBest = [];
         const ammoAsk = ask(px, 'Ammunition');
         for (const hull of Object.keys(byHull).sort()) {
             const role = hullRole(roles, hull);
@@ -173,6 +179,13 @@
             const best = bestOf(byHull[hull]);
             const key = role.size + '|' + role.role;
             (groups[key] = groups[key] || { size: role.size, role: role.role, best: [] }).best.push(best);
+            allBest.push({ size: role.size, role: role.role, hull, config: best.config, tiedConfigs: byHull[hull].filter(r => r.damage === best.damage).length, damage: best.damage, hp: best.hp, sp: best.sp, damagePerAmmo: best.ammo > 0 ? best.damage / best.ammo : null });
+        }
+        // every hull at its best configuration, ranked inside its hull size (1 = most damage; ties: more hull points, then name)
+        const ships = [];
+        for (const size of SIZES) {
+            const l = allBest.filter(s => s.size === size).sort((a, b) => b.damage - a.damage || (b.hp || 0) - (a.hp || 0) || (a.hull < b.hull ? -1 : 1));
+            l.forEach((s, i) => ships.push(Object.assign(s, { rank: i + 1, ofSize: l.length, shareOfTop: l[0].damage > 0 ? s.damage / l[0].damage : null })));
         }
         const rows = Object.values(groups).sort((a, b) => sizeOrder(a.size) - sizeOrder(b.size) || (a.role < b.role ? -1 : 1)).map(g => {
             const b = g.best, sorted = b.slice().sort((x, y) => y.damage - x.damage || (x.hull < y.hull ? -1 : 1));
@@ -194,7 +207,7 @@
         }
         return {
             source, asOf, rule: "each hull's highest-damage configuration (ties: higher hull points, then name)",
-            ammoAsk, ammoPriceSource: ammoAsk == null ? null : 'px Ammunition ask', unresolvedHulls, rows, bomberVsFighter
+            ammoAsk, ammoPriceSource: ammoAsk == null ? null : 'px Ammunition ask', unresolvedHulls, rows, bomberVsFighter, ships
         };
     }
 
@@ -217,7 +230,7 @@
         const dmgOf = st => dIx.reduce((t, i) => t + (num(st[i]) || 0), 0);
         const hullOf = hullResolver(table, roles);
         const skipped = { npc: 0, notActive: 0, unresolvedShips: 0 };
-        const byRS = {}, byRole = {};
+        const byRS = {}, byRole = {}, byCfg = {};
         let fleets = 0, ships = 0, total = 0;
         const ammo = { fleetsWithDamage: 0, held: 0, capacity: 0, heldShare: null, emptyFleets: 0 };
         const hold = [], held = [];
@@ -233,6 +246,8 @@
                 inc(byRS, r.role + '|' + r.size, q);
                 const g = byRole[r.role] = byRole[r.role] || { role: r.role, ships: 0, damage: 0 };
                 g.ships += q; g.damage += dm; total += dm;
+                const c = byCfg[cfg] = byCfg[cfg] || { hull, config: cfg.slice(hull.length + 1).replace(/ Config$/, ''), role: r.role, size: r.size, ships: 0, fleets: 0, damageEach: dmgOf(d.st), damage: 0 };
+                c.ships += q; c.fleets++; c.damage += dm;
             }
             const st = Array.isArray(f.st) ? f.st : null;
             if (!st) continue;
@@ -253,6 +268,12 @@
             rule: 'player fleets (npc 0) not destroyed or respawning; damage = ' + damageKeys.join(' + '),
             fleets, ships, skipped,
             byRoleSize: Object.keys(byRS).map(k => { const [role, size] = k.split('|'); return { role, size, ships: byRS[k] }; }).sort((a, b) => b.ships - a.ships || sizeOrder(a.size) - sizeOrder(b.size) || (a.role < b.role ? -1 : 1)),
+            // what is really flown: one row per ship and configuration in player fleets, most total damage first
+            // (ties: more ships, then name); shipShare is its share of the player ships counted here
+            damageByConfig: Object.values(byCfg).map(c => Object.assign(c, { share: total > 0 ? c.damage / total : null, shipShare: ships > 0 ? c.ships / ships : null }))
+                .sort((a, b) => b.damage - a.damage || b.ships - a.ships || ((a.hull + ' ' + a.config) < (b.hull + ' ' + b.config) ? -1 : 1)),
+            // ships flown with nothing fitted (the configuration named Default)
+            unfitted: (() => { const d = Object.values(byCfg).filter(c => c.config === 'Default'); const s = d.reduce((t, c) => t + c.ships, 0), dm = d.reduce((t, c) => t + c.damage, 0); return { ships: s, shipShare: ships > 0 ? s / ships : null, damage: dm, damageShare: total > 0 ? dm / total : null }; })(),
             damageByRole, totalDamage: total, bomberDamageShare: total > 0 ? (bo ? bo.damage : 0) / total : null,
             ammo,
             holdHours: { fleets: hold.length, median: median(hold), min: hold.length ? Math.min(...hold) : null, max: hold.length ? Math.max(...hold) : null },

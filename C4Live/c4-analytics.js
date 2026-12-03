@@ -1609,18 +1609,40 @@
                 }).join('') + '</tbody></table></div>' : note('No hull size has both a bomber and a fighter.');
             cards.push(card('Roles at the same size', chart('', tbl, 'One row per hull size and role: the median over its hulls, taking ' + E(R.rule) + '. Hover a row for the hulls at the top and bottom.' + (priced ? ' ATLAS at the marketplace ask for ammunition, ' + exactTxt(R.ammoAsk) + ' ATLAS a unit.' : R.ammoAsk != null && aps.length === 1 ? ' At the marketplace ask for ammunition (' + exactTxt(R.ammoAsk) + ' ATLAS a unit) every hull burns the same ' + exactTxt(aps[0]) + ' ATLAS a second while firing.' : ' No marketplace price for ammunition in this read, so no ATLAS figure.') + (R.unresolvedHulls.length ? ' ' + plN(R.unresolvedHulls.length, 'hull') + ' with no role left out: ' + E(R.unresolvedHulls.join(', ')) + '.' : '')) +
                 chart('', bvf, 'Bomber median divided by fighter median at each size that has both: above x1.00 the bomber has more. From the chain\'s ship table, read ' + utcText(R.asOf) + '.')));
+            // every hull at its highest-damage configuration, ranked inside its hull size (model: roles.ships)
+            if (Array.isArray(R.ships) && R.ships.length) {
+                var strs = R.ships.map(function (x) {
+                    var w = fin(x.shareOfTop) ? Math.max(0, Math.min(100, x.shareOfTop * 100)) : 0;
+                    return '<tr' + (x.rank === 1 ? ' class="c4an-top"' : '') + '><td>' + (x.rank === 1 ? E(x.size) : '') + '</td><td>' + fnum(x.rank) + '</td><th scope="row"><i class="c4an-sw ' + roleCls(x.role) + '"></i> ' + E(x.hull) + ' <em class="c4an-n">' + E(x.role) + '</em></th><td>' + E(x.config) + (x.tiedConfigs > 1 ? ' <em class="c4an-n">+' + fnum(x.tiedConfigs - 1) + ' equal</em>' : '') + '</td><td><span class="c4an-mb"><b style="width:' + w.toFixed(1) + '%"></b></span> ' + fnum(x.damage) + '</td><td>' + fnum(x.hp) + '</td><td>' + fnum(x.sp) + '</td></tr>';
+                }).join('');
+                var stbl = '<div class="c4an-tw c4an-sc" tabindex="0" role="region" aria-label="Most powerful ship at each size, scrolls"><table class="c4an-tbl c4an-ships"><thead><tr><th scope="col">Size</th><th scope="col">Rank</th><th scope="col">Ship</th><th scope="col">Configuration</th><th scope="col">Damage</th><th scope="col">Hull points</th><th scope="col">Shield points</th></tr></thead><tbody>' + strs + '</tbody></table></div>';
+                var tops = R.ships.filter(function (x) { return x.rank === 1; });
+                var bombTop = tops.filter(function (x) { return x.role === 'Bomber'; }).length;
+                cards.push(card('Most powerful ship at each size', chart('', stbl, 'Every ship at ' + E(R.rule) + ', ranked by damage inside its hull size; the bar is its damage against the top ship of that size. "+N equal" means that many other configurations of the ship deal the same damage. ' + plN(bombTop, 'size') + ' of ' + fnum(tops.length) + ' ' + (bombTop === 1 ? 'has' : 'have') + ' a bomber on top. From the chain\'s ship table, read ' + utcText(R.asOf) + '.')));
+            }
         }
         // c. what players fly
         if (!okB(U)) cards.push(card('What players fly', missNote(U, 'What players fly')));
         else {
             var shipRows = U.damageByRole.slice().sort(function (a, b) { return b.ships - a.ships || (a.role < b.role ? -1 : 1); }).map(function (g) { return { label: g.role, v: g.ships, cls: roleCls(g.role), tip: g.role + ': ' + plN(g.ships, 'ship') }; });
             var dmgRows = U.damageByRole.map(function (g) { return { label: g.role, v: g.damage, cls: roleCls(g.role), tag: shareTxt(g.share), tip: g.role + ': ' + fnum(g.damage) + ' damage, ' + shareTxt(g.share) + ' of all player ship damage' }; });
+            // what is really flown, one row per ship and configuration (model: inUse.damageByConfig, inUse.unfitted)
+            var cfgChart = '';
+            if (Array.isArray(U.damageByConfig) && U.damageByConfig.length) {
+                var ctrs = U.damageByConfig.map(function (x) {
+                    return '<tr><th scope="row"><i class="c4an-sw ' + roleCls(x.role) + '"></i> ' + E(x.hull) + ' <em class="c4an-n">' + E(x.size) + ' ' + E(x.role) + '</em></th><td>' + E(x.config) + '</td><td>' + fnum(x.ships) + '</td><td>' + fnum(x.fleets) + '</td><td>' + fnum(x.damageEach) + '</td><td>' + fnum(x.damage) + '</td><td>' + shareTxt(x.share) + '</td></tr>';
+                }).join('');
+                var uf = U.unfitted;
+                cfgChart = chart('Damage by ship and configuration', '<div class="c4an-tw c4an-sc c4an-tall" tabindex="0" role="region" aria-label="Damage by ship and configuration, scrolls"><table class="c4an-tbl"><thead><tr><th scope="col">Ship</th><th scope="col">Configuration</th><th scope="col">Ships</th><th scope="col">Fleets</th><th scope="col">Damage each</th><th scope="col">Damage</th><th scope="col">Share</th></tr></thead><tbody>' + ctrs + '</tbody></table></div>',
+                    'One row per ship and configuration in those fleets, most damage first.' + (uf && fin(uf.shipShare) ? ' ' + fnum(uf.ships) + ' of the ' + fnum(U.ships) + ' ships (' + (uf.shipShare * 100).toFixed(1) + '%) fly with nothing fitted (the Default configuration); they carry ' + (fin(uf.damageShare) ? (uf.damageShare * 100).toFixed(1) + '%' : 'an unknown share') + ' of the damage.' : ''));
+            }
             var am = U.ammo, hh = U.holdHours, hd = U.heldHours;
             var ammoTxt = am.fleetsWithDamage ? plN(am.fleetsWithDamage, 'player fleet') + ' deal damage. They hold ' + fnum(am.held) + ' ammunition of a capacity of ' + fnum(am.capacity) + ' (' + shareTxt(am.heldShare) + '); ' + plN(am.emptyFleets, 'fleet') + ' hold none. ' +
                 (hh.fleets ? 'A full hold lasts a median ' + hoursTxt(hh.median) + ' of combat (' + hoursTxt(hh.min) + ' to ' + hoursTxt(hh.max) + ', ' + plN(hh.fleets, 'fleet') + ')' : 'No fleet has an ammunition use to time a hold by') +
                 (hd.fleets ? '; what they hold now lasts a median ' + hoursTxt(hd.median) + ' (' + plN(hd.fleets, 'fleet') + ').' : '.') : 'No player fleet in this read deals damage.';
             cards.push(card('What players fly', chart('Ships by role', barList(ctx, shipRows, { label: 'Player ships by role' }), plN(U.ships, 'ship') + ' in ' + plN(U.fleets, 'player fleet') + ' that are not destroyed or respawning' + (U.skipped.unresolvedShips ? '; ' + plN(U.skipped.unresolvedShips, 'ship') + ' with no known role are counted in the total only' : '') + '.') +
                 chart('Damage by role', barList(ctx, dmgRows, { label: 'Player ship damage by role', fmt: kfmt }), 'The damage of every ship in those fleets added up by role, with its share of the total ' + kfmt(U.totalDamage) + '.') +
+                cfgChart +
                 chart('Ammunition', '<p class="c4an-lead">' + E(ammoTxt) + '</p>', 'A hold lasts its capacity divided by the fleet\'s ammunition use a second, while the fleet keeps firing. From the collector\'s read of ' + utcText(U.asOf) + '.')));
         }
         // d. losses

@@ -237,3 +237,10 @@
 /* rarity: one colour per tier, the same in every Scanning table */
 .c4an-rar { font-weight: 600; }
 .r-common { color: #b8c2d6; } .r-uncommon { color: #4fd08a; } .r-rare { color: #5aa6ff; } .r-epic { color: #b58cff; } .r-legendary { color: #ffa94d; } .r-anomalous { color: #ff6fae; } .r-none { color: var(--an-ink3); }
+
+/* Combat: ship ranking inside a hull size (2026-12-02) */
+.c4an-ships tr.c4an-top > * { border-top: 1px solid rgba(255, 255, 255, 0.22); font-weight: 600; }
+.c4an-ships td:first-child { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.85em; opacity: 0.85; white-space: nowrap; }
+.c4an-mb { display: inline-block; width: 64px; height: 6px; background: rgba(255, 255, 255, 0.08); vertical-align: middle; margin-right: 6px; }
+.c4an-mb b { display: block; height: 100%; background: #e8683a; }
+.c4an-tall { max-height: 420px; overflow-y: auto; }
