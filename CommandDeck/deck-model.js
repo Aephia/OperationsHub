@@ -762,12 +762,13 @@
             return { lanes: lanes.map(l => ({ i: l.i, label: l.label, speed: l.speed, busy: l.busy, util: l.util, jobs: l.jobs, runs: l.runs })), jobs, crafts: crafts - left, batched, makespan, path, pathBy, byType, work, speedSum, parallel: speedSum > 0 ? work / speedSum : 0, chain: types.length ? Math.max(...types.map(ty => ty.tail)) : 0, complete };
         }
 
-        // the Hub Explorer's saved build as job lanes: the hab's own jobs at 1x, each station's jobs at its speed, each
-        // storage's job bonus at 1x (the export gives a storage no speed). rows: HubModel.plan(items).rows
+        // the Crafting Hab Explorer's saved build as job lanes: the hab's own jobs at 1x, each station's jobs at its speed,
+        // and a storage's job bonus at 1x where the model has one (the export states one; on chain a storage gives no
+        // job, so with the chain table loaded there is none). rows: HubModel.plan(items).rows
         static lanesFromHab(rows) {
             const lanes = [];
             const list = (rows || []).filter(r => r && r.item);
-            list.filter(r => r.item.kind === 'hab').forEach(r => { for (let j = 0; j < (r.item.jobs || 0); j++) lanes.push({ label: `Hab T${r.item.tier || '?'}`, speed: 1, kind: 'hab' }); });
+            list.filter(r => r.item.kind === 'hab').forEach(r => { for (let j = 0; j < (r.item.jobs || 0) * ((r.it && r.it.qty) || 1); j++) lanes.push({ label: `Hab T${r.item.tier || '?'}`, speed: 1, kind: 'hab' }); });
             list.filter(r => r.item.kind === 'station').sort((a, b) => (b.item.speed || 1) - (a.item.speed || 1)).forEach(r => { for (let q = 0; q < r.it.qty; q++) for (let j = 0; j < (r.item.jobs || 0); j++) lanes.push({ label: `${r.item.size || ''} station${r.it.qty > 1 ? ' ' + (q + 1) : ''}`.trim(), speed: r.item.speed || 1, kind: 'station' }); });
             list.filter(r => r.item.kind === 'storage').forEach(r => { for (let j = 0; j < (r.item.jobs || 0) * r.it.qty; j++) lanes.push({ label: `Storage T${r.item.tier || '?'} bonus`, speed: 1, kind: 'storage' }); });
             return lanes;

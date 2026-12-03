@@ -1,7 +1,7 @@
 // Hub Explorer Tests
 // Tests for habitat construction planning and crafting station optimization
 
-const hubExplorerTests = new TestRunner('Hub Explorer Tests');
+const hubExplorerTests = new TestRunner('Crafting Hab Explorer Tests');
 
 // =============================================================================
 // DATA LOADING TESTS

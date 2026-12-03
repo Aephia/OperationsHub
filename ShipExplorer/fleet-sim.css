@@ -41,10 +41,15 @@
 .fs-up, .fs-down { color: #fff; }
 .fs-same { color: var(--text-secondary); opacity: 0.75; }
 .fs-rule { color: var(--text-secondary); font-size: 0.8rem; }
+.fs-onekind { margin-left: 2px; cursor: help; }
+.fs-hubrow { margin-left: 4px; padding: 0 3px; border: 1px solid var(--text-muted); border-radius: 3px; font-size: 0.6rem; letter-spacing: 0.06em; color: var(--text-secondary); cursor: help; }
+.fs-new { white-space: nowrap; }
 .fs-cell { color: var(--text-secondary); }
 .fs-cell small { display: block; color: var(--text-secondary); opacity: 0.8; font-size: 0.72rem; }
 .fs-cell.fs-sets { color: #fff; font-weight: 600; background: rgba(79, 216, 255, 0.14); box-shadow: inset 2px 0 0 var(--cyan, #4fd8ff); }
 .fs-none { color: var(--text-dim); }
+.fs-fleet[title] { color: var(--text-dim); cursor: help; }
+.fs-none[title] { cursor: help; }
 .fs-foot { color: var(--text-muted); font-size: 0.84rem; line-height: 1.5; margin: 0.7rem 0 0; max-width: 900px; }
 
 /* fleet points and research */

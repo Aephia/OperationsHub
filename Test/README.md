@@ -41,7 +41,7 @@
 - Component details in breakdown modals
 - Recipe button navigation
 
-### Hub Explorer Tests (27 tests)
+### Crafting Hab Explorer Tests (27 tests)
 - Data loading and habitat tier progression
 - Crafting station efficiency and speed bonuses
 - Cargo storage capacity calculations

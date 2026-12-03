@@ -361,26 +361,47 @@ there). The C4 Live claim stake view reads the same files, and its stage may now
 
 ---
 
-### 5. 🏠 **Hub Explorer**
-A crafting-hab **builder** (rebuilt 2026-10-01) on `hub-model.js`, which joins the hab export
-(`JSON/craftingHabBuildings.json`: 5 hab tiers, 4 crafting stations, 5 cargo storages with slots, storage, jobs,
-speed, fee, XP, install time and module cost) with the 21 `HAB_ASSETS` recipes that craft those items (the recipes
-also supply the 4 landing pads, 2 paints and the pet house the hab export does not list). Each tier consumes the
-previous one, so the model also reports the **cumulative** modules and install time from nothing.
+### 5. 🏠 **Crafting Hab Explorer** (was the Hub Explorer until 2026-12-02; the folder is still `HubExplorer/`)
+A crafting-hab **builder** on `hub-model.js`. Renamed because crafting habs and station housing are separate
+things in the game; this page is crafting habs only. Since 2026-12-02 its figures are the **chain's**
+(owner rule: the on-chain data is the authority), from `Data/crafting-hab-chain-data.js`, which
+`RefreshData/crafting-hab-chain.mjs` writes from the local chain snapshot (`crafting_habs`, `hab_buildings`,
+`research_catalog`). The export (`JSON/craftingHabBuildings.json`) still supplies ids and names, and the 21
+`HAB_ASSETS` recipes the craft side (plus the 4 landing pads, 2 paints and the pet house, which have a recipe but
+no hab building on chain).
 
+- **What the chain corrected:** a hab **holds** 65 / 487 / 2,049 / 8,193 / 32,769 slots by tier; the export's
+  3 / 8 / 15 / 25 / 40 (shown as the hab's slots before) are what the hab's own **core building takes**. Cargo
+  storage gives **no job** (the export said +0 / +1 / +1 / +2 / +3). Station speed is 1 / the chain's time
+  multiplier (XS 64/51, S 64/43, M 2). Stations and storage ask for the *Hab Assets* research node (M station also
+  *Medium Crafting*). Storage, jobs of habs and stations, install time, XP and module cost were already the same
+  on both sides; the generator prints every difference on each run. No tier's cost lists the tier below it, so the
+  page no longer says a tier "consumes the previous"
+- **Checked against placed habs:** `Tools/c4-live/probe-habs.mjs` (read-only) reads the habs players have placed
+  into `Data/c4-live/habs-placed.json`; on 2026-12-02, 54 habs with buildings: none over its slots with the core
+  counted, one exactly full, and no job a storage would explain. The generator folds that summary into the data file
+  and the Ladders tab states it
 - **Builder tab:** left, the catalogue - every hab asset as a card with its four key numbers, the modules it needs,
-  what it consumes, the cumulative figure, and a "craft it" link into the Recipe Explorer; right, the hab build:
-  one hab tier, any number of stations, storages, pads and decorations with quantities, four gauges (slots used by
-  storage and pads against the hab's slots, storage, jobs, throughput = jobs × speed), the module bill, install and
-  craft time, and **"Raw bill for the whole build"**, which opens the Recipe Explorer planner with every asset's
-  recipe loaded (`?plan=id:qty,…`). The build survives a reload (localStorage)
-- **Ladders tab:** hab tiers (slots, storage, install from nothing, table with fee / XP / modules / recipe),
-  crafting stations (speed, jobs, throughput), cargo storage (bonus, storage per slot), landing pads and
-  decorations from their recipes
-- **Slots:** every asset takes the slot figure the SAGE export gives it (`split-uber-export.js` copies the
-  `craftingHabs` section verbatim): stations 8 / 64 / 216 / 512, cargo storage 1..5; the gauge goes red when a hab
-  is over capacity. Landing pads and decorations carry no slot figure in the export and count as 0, which the page
-  says. Install time is the hab export's `constructionTime`, craft time the recipe's; both read as seconds
+  the research it asks for, and a "craft it" link into the Recipe Explorer; right, the hab build: one hab tier, any
+  number of stations, storages, pads and decorations with quantities, four gauges (slots used - core included -
+  against what the hab holds, storage, jobs, throughput = jobs × speed), the module bill, install and craft time,
+  research, and **"Raw bill for the whole build"**, which opens the Recipe Explorer planner with every asset's
+  recipe loaded (`?plan=id:qty,…`). The build survives a reload (localStorage key `hubExplorer.plan.v1`, unchanged)
+- **Ladders tab:** hab tiers with a "how many stations of one size fit" table, crafting stations (speed, jobs, jobs
+  per 100 slots, research, refunds), cargo storage (storage per slot), landing pads and decorations from their
+  recipes, and where the figures come from
+- **Command Deck:** the hab schedule builds its job lanes from the same model with the chain table, so a storage
+  no longer adds a lane and station speeds are the chain's
+- **Refresh:** after a chain snapshot, `node RefreshData/crafting-hab-chain.mjs` (`--check` to compare only);
+  `node Test/crafting-hab-check.js < /dev/null` (31 checks; `--mutants`: 11 sabotages of the model, each must fail);
+  `node Test/crafting-hab-drive.js < /dev/null` reads the page in a headless browser (24 checks, among them the page
+  with the chain table missing and with the placed-hab counts turned against its rules)
+- **Inferred, and said so on the page:** no chain table states that a hab's own core building uses the hab's slots.
+  The page counts it because placed habs read that way (no Tier 1 hab holds more than 7 XXS stations, 7 of 40 stop
+  there, though 8 would fit with the core's 3 slots free; one Tier 2 hab sits at 487 / 487). The generator refuses
+  to write the data file if a placed-hab read ever shows a hab over its slots or a job only storage could explain
+- **More than one core:** two placed Tier 1 habs hold two core buildings (a job and 1,000 storage each for 3
+  slots, no research). The hab row in the build takes a quantity for that; the hab asset is still crafted once
 - **Gone:** the four-tab page (Hubs / Crafting / Storage / Planner) whose Landing Pads and Decorative sections were
   always empty (they filtered a list that holds neither), the `eval` of the data file, the JSON export button and
   the "efficiency rating" bar (speed ÷ 2); the old `styles.css` replaced by the shared base + `hub-visual.css`
@@ -425,6 +446,27 @@ rows of ship + configuration + how many, and read the fleet's stats: the fleet v
 ships with nothing fitted, how the stat combines, and each row's share, with the ship that sets a speed or a cool-down
 highlighted. The fleet is kept in the browser (`localStorage`, key `opsHub.shipExplorer.fleetSim.v1`).
 
+- **Combat (2026-12-02, asked for by a guild manager).** The fleet table also has Hull and shields, Damage, Crits,
+  Counters, Repair and loot, and Ammo. These values come from the chain's own ship table
+  (`Data/ship-config-combat-data.js`, built by `node RefreshData/ship-config-combat.mjs` from the local chain
+  snapshot), never from the export, which states combat on another scale (Armstrong IMP Tip: 3,040 hit points in the
+  export, 785 on chain). How a fleet combines them was fitted on the fleets on chain: hull points, shields,
+  kinetic damage, repair, loot and ammo add up, as mixed fleets prove; shield break delay is the longest. Energy,
+  heat and superchill damage and four counters are seen adding up only on fleets of one kind of ship and are marked
+  `*` on the page. A fleet has a crit chance only when every ship in it has one (the data cannot yet tell "lowest
+  ship" from a rounded-down average; the check fails the day the two differ). The table holds the chain's values
+  exactly, and the generator refuses a partial or malformed snapshot. Left out: crit
+  multiplier, repair cost and repair efficiency (no simple rule fits), hit chance (100 % on every configuration), and
+  EMP, gray goo and shockwave damage with their counters (no fleet on chain carries any yet, so the rule is unproven).
+  A ship the table does not know makes the fleet value "-", never a partial sum. `node Test/fleet-sim-check.js`
+  re-fits every rule. When new configurations are imported, rerun the generator and move the check's pinned count
+- **Every row is the chain's value (2026-12-02).** Hold, tanks, rates, travel, scanning and crew now come from the
+  same chain table as combat, at the chain's exact precision. Before, those rows used the hub's design decimals,
+  which the chain rounds to a fixed-point grid per stat (1/16384 for mining rates, 1/64 for load and fuel rates,
+  1/256 for warp range, 1/65536 for speeds); a fleet multiplies the per-ship rounding, and the mining food rate was
+  up to 4.3 % off the chain on 545 fleets. The hub's ship pages still show the design decimals, and the footnote
+  says so. A ship the chain's table does not list is marked "hub" on its column and keeps the hub's values. The
+  check now compares every fleet at 0.02 % and every ship and configuration in use at one part in a million
 - **How a fleet combines its ships is read from the chain**, not assumed (`ShipExplorer/fleet-sim.js`, `RULES`):
   holds, tanks, mining and loading rates, fuel use, scan power and cost, crew and passengers **add up**; warp, subwarp
   and warp-lane speed are the **slowest ship**; warp cool-down, warp spool and scan cool-down are the **longest**; and
@@ -627,7 +669,7 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   storage is full and how many more of that hull would keep up); per-stake storage and fuel, per-fleet trips. Checks:
   `Test/command-deck-check.js` section 14 (M1-M7, closed-form trip maths from the flat stat row).
 - **Empire tab:** many stakes + mining fleets + the hab against one production plan. The plan **is** the Recipe
-  Explorer's plan (same localStorage key - edit it on either page); the hab jobs come from the Hub Explorer's saved
+  Explorer's plan (same localStorage key - edit it on either page); the hab jobs come from the Crafting Hab Explorer's saved
   build. A stake is a planet + a tier, placed in step 2, where planets are ranked by how many of the bill's
   still-uncovered raws they carry (count, then your zone first, then richness). The planner fills the stake with every extractor that fits (hubs follow what is placed,
   crew quarters and power plants are added until crew and power balance), and lets you move extractors between
@@ -1204,7 +1246,7 @@ OperationsHub/
 ├── RecipeExplorer/                     # Recipe & production chains
 ├── ResourcesExplorer/                  # Resource analysis & flow
 ├── ClaimStakeExplorer/                 # Building & facility planning
-├── HubExplorer/                        # Space hub construction
+├── HubExplorer/                        # Crafting Hab Explorer
 ├── ShipExplorer/                       # Ship comparison & fleet
 ├── CommandDeck/                        # Research tree, empire planner, ships vs stakes (joins the others)
 ├── C4Live/                             # Live z.ink C4 analytics: 3D galaxy (scene-src -> c4-scene.js) + panels

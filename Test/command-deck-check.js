@@ -497,7 +497,7 @@ check('  lane waits + input waits + the first craft = the whole path', () => Mat
 const HM = new window.HubModel(load('Data/crafting-hab-data.js'), D.recipes.recipes, D.resources.resources);
 const HP = HM.plan([{ id: 'hab-t3', qty: 1 }, { id: 'hab-crafting-station-s', qty: 1 }, { id: 'hab-cargo-storage-t3', qty: 1 }]);
 const LN = Empire.lanesFromHab(HP.rows);
-check('T3 hab + S station + T3 storage: 5 lanes = the Hub Explorer\'s 5 jobs; speeds 1, 1.5 x3, 1', () => [LN.length, HP.jobs, LN.map(l => l.speed)], [5, 5, [1, 1.5, 1.5, 1.5, 1]]);
+check('EXPORT path (no chain table; the page loads one, see Test/crafting-hab-check.js section 6): T3 hab + S station + T3 storage: 5 lanes = the model\'s 5 jobs; speeds 1, 1.5 x3, 1', () => [LN.length, HP.jobs, LN.map(l => l.speed)], [5, 5, [1, 1.5, 1.5, 1.5, 1]]);
 check('  no build: no lanes', () => Empire.lanesFromHab([]), []);
 
 // ---- 13. audit fixes (2026-10-25, FIX-SPEC section A). Each check here FAILS on the code before the fix (values are

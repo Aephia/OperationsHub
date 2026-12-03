@@ -175,7 +175,7 @@ OperationsHub is a comprehensive economic analysis and planning platform for Sta
 
 ---
 
-### 5. 🏠 Hub Explorer
+### 5. 🏠 Crafting Hab Explorer
 **Status:** LIVE & PRODUCTION READY
 **Location:** `/HubExplorer/`
 

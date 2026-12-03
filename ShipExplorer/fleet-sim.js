@@ -9,11 +9,31 @@
 //   longest the fleet waits for its slowest ship (warp cool-down, warp spool, scan cool-down)
 //   longest the fleet warps as far as its LONGEST-range ship (max warp distance; the chain says so on all 390 mixed
 //           fleets whose ships differ in range). Warp speed rests on few fleets: nearly every hull warps at one speed
-// ONLY stats the hub states as the chain has them are shown: for all 1,524 on-chain fleets of that read, the hub's
-// ship values combined by these rules give the chain's fleet value for every stat below. Left out on purpose:
-//   - combat stats and ammo capacity: the hub's ship records do not match the chain there (hit points, shields, AP,
-//     ammo hold), so a fleet total of them would be wrong however it is combined
-//   - crit multiplier, repair cost, repair efficiency: the chain combines them in a way these rules do not explain
+// EVERY ROW IS THE CHAIN'S VALUE (2026-12-02 evening): each ship's value of every stat below is the chain's ship table
+// entry for that hull and configuration (Data/ship-config-combat-data.js, written exactly by
+// RefreshData/ship-config-combat.mjs; valuesFor below), and these rules combine them to the chain's fleet value on every
+// fleet on chain. The hub's ship pages show the game's design decimals, which the chain rounds to its own fixed-point
+// steps (a fleet multiplies that rounding: up to 4.3 % on a mining food rate). A hull or configuration the table has no
+// row for keeps the hub's values for the older stats, and the page marks that ship.
+//
+// COMBAT (2026-12-02): the hub's ship records state combat on another scale than the chain, so combat values and ammo
+// capacity come from the chain's own ship table alone, never from the export (no hub fallback: unknown is "-"). Their rules were fitted on the read of 2026-12-02 (446 fleets of more than one kind of ship,
+// 938 of one kind holding several): hull points, shields, AP, kinetic damage, repair, loot and ammo ADD, and mixed
+// fleets prove it; shield break delay is the LONGEST. Two weaker cases, shown with what the data does and does not say:
+//   - energy, heat and superchill damage and the flare, energy capacitor, fire suppressor and warming plates counters
+//     "add up" on fleets of ONE kind of ship only (no mixed fleet on chain carries them). For mixed ships they are
+//     taken to add as hull points and kinetic damage do; the page marks these rows (oneKind).
+//   - crit chance: a fleet on chain has it only when EVERY ship in it has it. The chain holds only two values (0 and
+//     1/64), so "the lowest ship" and "the count-weighted mean rounded down to 1/64" give the same value for every
+//     fleet that can be built today; the data cannot tell them apart yet. The model computes the lowest; the page says
+//     "every ship must have it" and names no ship as setting it. Test/fleet-sim-check.js fails the day the two differ.
+// A ship the table does not know makes the fleet value unknown ("-"), never a partial sum. Left out on purpose:
+//   - crit multiplier, repair cost, repair efficiency: no rule fits the fleets on chain
+//   - hit chance: 100 % on every configuration on chain, so there is nothing to combine and no fleet can tell the rule
+//   - EMP, gray goo and shockwave damage; Faraday shielding, healing nanobot and negative REM plating counters:
+//     configurations on chain have them, but no fleet on chain carries any yet (not even one of a single kind of
+//     ship), so how a fleet combines them is unknown
+//   - bomb and missile damage, damage variance, stealth, aim, decoy and mine counters: zero on every configuration
 (function (root) {
     'use strict';
 
@@ -39,39 +59,74 @@
         ['Scanning', 'scan_cost', 'misc.scanCost', 'add'],
         ['Crew', 'required_crew', 'misc.requiredCrew', 'add'],
         ['Crew', 'passengers', 'misc.passengerCapacity', 'add']
-    ].map(r => ({ group: r[0], key: r[1], chain: r[2], rule: r[3] }));
+    ].map(r => ({ group: r[0], key: r[1], chain: r[2], rule: r[3] })).concat([
+        // combat: [group, chain stat key (= the key in Data/ship-config-combat-data.js), rule, label, options]
+        // whole: every ship must have a value, or the fleet value is unknown. Labels as the site's (C4 Live: "Hull points").
+        // oneKind: "adds up" is seen on chain only on fleets of ONE kind of ship (see the header).
+        // allShips: the page says "every ship must have it" and names no ship as setting the value (crit chance, header).
+        ['Hull and shields', 'combat.hp', 'add', 'Hull Points'],
+        ['Hull and shields', 'combat.sp', 'add', 'Shield Points'],
+        ['Hull and shields', 'combat.shieldRechargeRate', 'add', 'Shield Recharge Rate'],
+        ['Hull and shields', 'combat.shieldBreakDelaySeconds', 'longest', 'Shield Break Delay (s)'],
+        ['Hull and shields', 'combat.ap', 'add', 'Ability Power'],
+        ['Hull and shields', 'combat.apRegenRate', 'add', 'Ability Power Regen'],
+        ['Damage', 'combat.damageKinetic', 'add', 'Kinetic Damage'],
+        ['Damage', 'combat.damageEnergy', 'add', 'Energy Damage', { oneKind: true }],
+        ['Damage', 'combat.damageHeat', 'add', 'Heat Damage', { oneKind: true }],
+        ['Damage', 'combat.damageSuperchill', 'add', 'Superchill Damage', { oneKind: true }],
+        ['Crits', 'combat.critChance', 'lowest', 'Crit Chance', { unit: 'pct', allShips: true }],
+        ['Counters', 'combat.counterFlare', 'add', 'Flare Counter', { oneKind: true }],
+        ['Counters', 'combat.counterEnergyCapacitor', 'add', 'Energy Capacitor Counter', { oneKind: true }],
+        ['Counters', 'combat.counterFireSuppressor', 'add', 'Fire Suppressor Counter', { oneKind: true }],
+        ['Counters', 'combat.counterWarmingPlates', 'add', 'Warming Plates Counter', { oneKind: true }],
+        ['Repair and loot', 'combat.repairRate', 'add', 'Repair Rate'],
+        ['Repair and loot', 'combat.repairAbility', 'add', 'Repair Ability'],
+        ['Repair and loot', 'combat.lootRate', 'add', 'Loot Rate'],
+        ['Ammo', 'cargo.ammoCapacity', 'add', 'Ammo Capacity'],
+        ['Ammo', 'combat.ammoConsumptionRate', 'add', 'Ammo Use in Combat']
+    ].map(r => Object.assign({ group: r[0], key: r[1], chain: r[1], rule: r[2], label: r[3], unit: null, src: 'chain', whole: true, oneKind: false, allShips: false }, r[4] || {})));
 
     const RULE_TEXT = {
         add: 'adds up',
         slowest: 'slowest ship',
-        longest: 'longest'
+        lowest: 'lowest',
+        longest: 'longest',
+        allShips: 'every ship must have it'
     };
     const RULE_HELP = {
         add: 'The fleet has the sum of its ships.',
         slowest: 'The fleet moves at the speed of its slowest ship.',
-        longest: 'The fleet takes the highest value among its ships.'
+        lowest: 'The fleet takes the lowest value among its ships.',
+        longest: 'The fleet takes the highest value among its ships.',
+        allShips: 'A fleet on chain has a crit chance only when every ship in it has one. The chain holds only one crit chance above zero, so the data cannot yet tell "the lowest ship" from "the average, rounded down"; both give this value.',
+        oneKind: 'Adding up is seen on chain only on fleets of one kind of ship. For mixed ships it is taken to work as hull points and kinetic damage do, where mixed fleets prove it.'
     };
 
     const isNum = v => typeof v === 'number' && Number.isFinite(v);
 
     // members: [{ label, qty, values: { statKey: number } }]  ->  { statKey: { value, rule, setBy: [member index], parts: [{ i, each, total }] } }
     // A member with no number for a stat is left out of that stat; a stat no member states is not returned.
+    // For a `whole` rule (the chain's combat stats) a member with no number makes the fleet value unknown:
+    // value null, partial true - a sum of the ships that are known would be a wrong fleet value.
     function combine(members, rules) {
         const out = {};
         (rules || RULES).forEach(r => {
             const parts = [];
+            let counted = 0;
             (members || []).forEach((m, i) => {
                 const qty = Math.floor(Number(m && m.qty));
                 const each = m && m.values ? m.values[r.key] : undefined;
+                if (qty >= 1) counted++;
                 if (!(qty >= 1) || !isNum(each)) return;
                 parts.push({ i, each, total: r.rule === 'add' ? each * qty : each });
             });
-            if (!parts.length) return;
+            if (!parts.length && !(r.whole && counted)) return;
+            if (r.whole && parts.length < counted) { out[r.key] = { value: null, rule: r.rule, setBy: [], parts, partial: true }; return; }
             let value, setBy = [];
             if (r.rule === 'add') {
                 value = parts.reduce((s, p) => s + p.total, 0);
             } else {
-                value = r.rule === 'slowest' ? Math.min(...parts.map(p => p.each)) : Math.max(...parts.map(p => p.each));
+                value = r.rule === 'slowest' || r.rule === 'lowest' ? Math.min(...parts.map(p => p.each)) : Math.max(...parts.map(p => p.each));
                 // name the ship that sets the value only when the ships differ
                 if (parts.some(p => p.each !== value)) setBy = parts.filter(p => p.each === value).map(p => p.i);
             }
@@ -227,7 +282,34 @@
         return i === undefined || !research.sets || !Array.isArray(research.sets[i]) ? [] : research.sets[i];
     }
 
-    const api = { RULES, RULE_TEXT, RULE_HELP, C4, TRACKS, combine, passengers, requirements, configNodes };
+    // the chain's combat values of one hull and saved configuration ({} when the table does not list them): keyed by the
+    // chain stat key, which no export stat uses, so an export value can never stand in for one
+    function chainValues(table, shipName, configName) {
+        const row = table && table.ships && table.ships[shipName] ? table.ships[shipName][configName] : null;
+        const out = {};
+        if (!Array.isArray(row) || !Array.isArray(table.keys)) return out;
+        table.keys.forEach((k, i) => { if (isNum(row[i])) out[k] = row[i]; });
+        return out;
+    }
+
+    // The values the page uses for one hull and configuration (the suite calls this same function):
+    // the hub's values (with the passengers bridge, when given: { finals, base }), then EVERY rule's value from the
+    // chain table on top - the table is keyed by the rule's chain stat, the page by its own key. Combat values come
+    // from the table only. hubKeys lists the rules whose value is still the hub's because the table has no number
+    // for them (no row for this hull or configuration): the page marks that ship.
+    function valuesFor(hub, table, shipName, configName, bridge) {
+        const values = Object.assign({}, hub || {});
+        if (bridge) values.passengers = passengers(bridge.finals, shipName, configName, bridge.base, values.passengers);
+        RULES.forEach(r => { if (r.src === 'chain') delete values[r.key]; });
+        const row = chainValues(table, shipName, configName), hubKeys = [];
+        RULES.forEach(r => {
+            if (isNum(row[r.chain])) values[r.key] = row[r.chain];
+            else if (r.src !== 'chain' && isNum(values[r.key])) hubKeys.push(r.key);
+        });
+        return { values, hubKeys };
+    }
+
+    const api = { RULES, RULE_TEXT, RULE_HELP, C4, TRACKS, combine, passengers, requirements, configNodes, chainValues, valuesFor };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.FleetSim = api;
 
@@ -270,12 +352,13 @@
         try { root.localStorage.setItem(STORE, JSON.stringify({ rows: this.fleetSimLoad().rows })); } catch (e) { /* private mode: the fleet lasts for this visit */ }
     };
 
-    P.fleetSimValues = function (ship, configName) {
+    // every stat from the chain's table; a configuration it does not list keeps the hub's values (marked on the page)
+    // for the older stats and has no combat values (the fleet shows "-")
+    P.fleetSimValuesFor = function (ship, configName) {
         const r = this.getModifiedStatsForConfig(ship, configName);
-        const values = Object.assign({}, r && r.values ? r.values : {});
-        values.passengers = passengers(root.shipConfigFinals, ship.name, configName, this.getBaseStatValue(ship, 'passengers'), values.passengers);
-        return values;
+        return valuesFor(r && r.values, root.shipConfigCombat, ship.name, configName, { finals: root.shipConfigFinals, base: this.getBaseStatValue(ship, 'passengers') });
     };
+    P.fleetSimValues = function (ship, configName) { return this.fleetSimValuesFor(ship, configName).values; };
 
     // the fleet as the model wants it, plus the same ships with nothing fitted (the "Default" configuration)
     P.fleetSimMembers = function () {
@@ -285,7 +368,8 @@
             const ship = ships.find(s => s.name === r.ship);
             if (!ship) return;
             const label = `${ship.name} / ${r.config}`;
-            fitted.push({ label, ship, config: r.config, qty: r.qty, values: this.fleetSimValues(ship, r.config) });
+            const v = this.fleetSimValuesFor(ship, r.config);
+            fitted.push({ label, ship, config: r.config, qty: r.qty, values: v.values, hubKeys: v.hubKeys });
             const def = ship.configurations.find(c => c.name === 'Default');
             bare.push({ label, qty: r.qty, values: def ? this.fleetSimValues(ship, 'Default') : this.fleetSimValues(ship, r.config) });
         });
@@ -326,7 +410,7 @@
         return `
             <div class="analytics-section fleet-sim" id="fleetSim">
                 <h3>Fleet simulator</h3>
-                <p class="section-note">Put ships and configurations into one fleet and see what the fleet as a whole can do. How ships combine is taken from the fleets on chain: holds, tanks, rates and crew add up, the fleet moves at its slowest ship, and it waits for its longest cool-down.</p>
+                <p class="section-note">Put ships and configurations into one fleet and see what the fleet as a whole can do. How ships combine is taken from the fleets on chain: holds, tanks, rates, crew, hull points, shields and kinetic damage add up, the fleet moves at its slowest ship and waits for its longest cool-down. A fleet has a crit chance only when every ship in it has one.</p>
                 ${builder}
                 <div id="fleetSimResult">${state.rows.length ? this.renderFleetSimResult() : ''}</div>
             </div>`;
@@ -341,34 +425,46 @@
         const anyFit = fitted.some(m => m.config !== 'Default');
         const loading = !this.componentDataLoaded;
 
-        const head = fitted.map((m, i) => `<th class="fs-member" title="${esc(m.label)}"><span class="fs-member-n">${i + 1}</span> ${esc(m.ship.name)}<small>${esc(m.config)}${m.qty > 1 ? ` &times; ${m.qty}` : ''}</small></th>`).join('');
+        const NO_ROW = 'The chain\'s ship table has no row for this configuration: its combat values are not known, and its other values are the hub\'s design values, which the chain may round.';
+        const hubShip = fitted.some(m => (m.hubKeys || []).length);
+        const head = fitted.map((m, i) => `<th class="fs-member" title="${esc(m.label)}"><span class="fs-member-n">${i + 1}</span> ${esc(m.ship.name)}${(m.hubKeys || []).length ? `<sup class="fs-hubrow" title="${esc(NO_ROW)}">hub</sup>` : ''}<small>${esc(m.config)}${m.qty > 1 ? ` &times; ${m.qty}` : ''}</small></th>`).join('');
         let body = '', group = null;
+        let partial = false, oneKind = false;
         RULES.forEach(r => {
             const c = now[r.key];
             if (!c) return;
             // a stat every ship has at zero says nothing about this fleet
             if (c.value === 0 && c.parts.every(p => p.each === 0)) return;
+            if (c.partial) partial = true;
+            if (r.oneKind) oneKind = true;
             if (r.group !== group) { group = r.group; body += `<tr class="fs-group"><th colspan="${4 + fitted.length}">${esc(group)}</th></tr>`; }
             const b = base[r.key];
+            const f = v => (r.unit === 'pct' && isNum(v) ? fmt(v * 100) + '%' : fmt(v));
             let delta = '<td class="fs-delta"></td>';
-            if (anyFit && b && isNum(b.value) && b.value !== c.value) {
-                const pct = b.value !== 0 ? (c.value - b.value) / Math.abs(b.value) * 100 : null;
-                delta = `<td class="fs-delta ${c.value > b.value ? 'fs-up' : 'fs-down'}" title="With nothing fitted: ${esc(fmt(b.value))}">${pct === null ? esc(fmt(c.value - b.value)) : (pct > 0 ? '+' : '') + pct.toFixed(1) + '%'}</td>`;
-            } else if (anyFit && b) {
+            if (!isNum(c.value)) {
+                delta = '<td class="fs-delta"></td>';
+            } else if (anyFit && b && isNum(b.value) && b.value !== c.value && b.value === 0) {
+                // from nothing: a percentage of zero means nothing, so say what is new
+                delta = `<td class="fs-delta fs-up fs-new" title="With nothing fitted this stat is 0">new: ${esc(f(c.value))}</td>`;
+            } else if (anyFit && b && isNum(b.value) && b.value !== c.value) {
+                const pct = (c.value - b.value) / Math.abs(b.value) * 100;
+                delta = `<td class="fs-delta ${c.value > b.value ? 'fs-up' : 'fs-down'}" title="With nothing fitted: ${esc(f(b.value))}">${(pct > 0 ? '+' : '') + pct.toFixed(1) + '%'}</td>`;
+            } else if (anyFit && b && isNum(b.value)) {
                 delta = '<td class="fs-delta fs-same">same</td>';
             }
             const cells = fitted.map((m, i) => {
                 const p = c.parts.find(x => x.i === i);
-                if (!p) return '<td class="fs-cell fs-none">-</td>';
-                const sets = c.setBy.indexOf(i) !== -1;
-                const text = r.rule === 'add' && m.qty > 1 ? `${esc(fmt(p.total))}<small>${esc(fmt(p.each))} each</small>` : esc(fmt(p.each));
+                if (!p) return `<td class="fs-cell fs-none"${r.src === 'chain' ? ' title="The chain\'s ship table does not list this configuration"' : ''}>-</td>`;
+                const sets = !r.allShips && c.setBy.indexOf(i) !== -1;
+                const text = r.rule === 'add' && m.qty > 1 ? `${esc(f(p.total))}<small>${esc(f(p.each))} each</small>` : esc(f(p.each));
                 return `<td class="fs-cell${sets ? ' fs-sets' : ''}"${sets ? ' title="This ship sets the fleet value"' : ''}>${text}</td>`;
             }).join('');
-            body += `<tr>
-                <td class="fs-stat">${esc(this.getStatLabel(r.key))}</td>
-                <td class="fs-fleet">${esc(fmt(c.value))}</td>
+            body += `<tr${r.src === 'chain' ? ' class="fs-chain"' : ''}>
+                <td class="fs-stat">${esc(r.label || this.getStatLabel(r.key))}</td>
+                <td class="fs-fleet"${c.partial ? ' title="A ship in this fleet is not in the chain\'s ship table, so the fleet value is unknown"' : ''}>${esc(f(c.value))}</td>
                 ${delta}
-                <td class="fs-rule" title="${esc(RULE_HELP[r.rule])}">${esc(RULE_TEXT[r.rule])}</td>
+                ${r.allShips ? `<td class="fs-rule" title="${esc(RULE_HELP.allShips)}">${esc(RULE_TEXT.allShips)}</td>`
+                    : `<td class="fs-rule" title="${esc(RULE_HELP[r.rule] + (r.oneKind ? ' ' + RULE_HELP.oneKind : ''))}">${esc(RULE_TEXT[r.rule])}${r.oneKind ? '<sup class="fs-onekind">*</sup>' : ''}</td>`}
                 ${cells}
             </tr>`;
         });
@@ -387,7 +483,7 @@
                     <tbody>${body}</tbody>
                 </table>
             </div>
-            <p class="fs-foot">A highlighted cell is the ship that sets the fleet value. Every stat here is the game's own value for the ship and its configuration. Combat stats and ammo capacity are not shown yet: the ship records on this page do not match the chain for them.</p>`;
+            <p class="fs-foot">A highlighted cell is the ship that sets the fleet value. Every row is the chain's value for the ship and its configuration, read from the chain's ship table${root.shipConfigCombat && root.shipConfigCombat.meta ? ` of ${esc(String(root.shipConfigCombat.meta.chainReadAt).slice(0, 10))}` : ''}. The hub's ship pages show the game's design values, which the chain rounds slightly, so a small rate can read a little differently there.${hubShip ? ' A ship marked "hub" is not in that table: its values here are the hub\'s design values.' : ''}${partial ? ' A "-" in a combat row means a ship in this fleet is not in that table, so the fleet value is not known.' : ''}${oneKind ? ' * Adding up is seen on chain only on fleets of one kind of ship; for mixed ships it is taken to work as hull points and kinetic damage do, where mixed fleets prove it.' : ''} Not shown: crit multiplier, repair cost and repair efficiency, which the fleets on chain do not combine by any simple rule; hit chance, which is 100% for every ship; and EMP, gray goo and shockwave damage and the Faraday, healing nanobot and negative REM counters, which have never been seen in any fleet on chain, so how a fleet combines them is not known.</p>`;
     };
 
     // fleet points against the C4 cap, and the research one fleet of these ships needs

@@ -71,7 +71,7 @@ const moduleHelpContent = {
             { heading: 'Tips', content: `
                 <ul>
                     <li>Build times are the export's constructionTime read as seconds; ship components carry very large quantities per craft, so a plan of a few ship parts runs to days when crafted one at a time</li>
-                    <li>The Hub Explorer hands a whole hab build over here with one button</li>
+                    <li>The Crafting Hab Explorer hands a whole hab build over here with one button</li>
                 </ul>` }
         ]
     },
@@ -134,20 +134,22 @@ const moduleHelpContent = {
     },
 
     hubExplorer: {
-        title: 'Hub Explorer',
+        title: 'Crafting Hab Explorer',
         sections: [
-            { heading: 'What it is', content: 'A crafting-hab builder: the 5 hab tiers, 4 crafting stations, 5 cargo storages, 4 landing pads and 3 decorations, with what each gives, what it costs, and what a build adds up to.' },
+            { heading: 'What it is', content: 'A crafting-hab builder: the 5 hab tiers, 4 crafting stations and 5 cargo storages with what each holds, takes, gives and costs, and what a build adds up to. Slots, storage, jobs, speed, cost and research are the figures the game holds on chain. (Crafting habs only: station housing is a separate thing and is not on this page.)' },
             { heading: 'Builder tab', content: `
                 <ul>
-                    <li><strong>Catalogue (left):</strong> every hab asset with its four key numbers, the modules it needs, what it consumes (each tier eats the previous one) and the cumulative cost from nothing; "craft it" opens the asset's recipe in the Recipe Explorer</li>
-                    <li><strong>Build (right):</strong> one hab tier, then any number of stations, storages, pads and decorations with quantities. Gauges for slots (used against the hab's slots, red when over), storage, jobs and throughput (jobs times speed); the module bill; install and craft time. The build survives a reload</li>
+                    <li><strong>Catalogue (left):</strong> every hab asset with its four key numbers, the modules it needs and the research it asks for; "craft it" opens the asset's recipe in the Recipe Explorer</li>
+                    <li><strong>Build (right):</strong> one hab tier, then any number of stations, storages, pads and decorations with quantities. Gauges for slots (used against what the hab holds, red when over), storage, jobs and throughput (jobs times speed); the module bill; install and craft time; the research the build asks for. The build survives a reload</li>
                     <li><strong>Raw bill for the whole build:</strong> opens the Recipe Explorer planner with every asset's recipe loaded</li>
                 </ul>` },
-            { heading: 'Ladders tab', content: '<p>Hab tiers (slots, storage, install from nothing, fee and XP, modules, the recipe), crafting stations (speed, jobs, throughput, slots), cargo storage (bonus, storage per slot), landing pads and decorations from their recipes.</p>' },
+            { heading: 'Ladders tab', content: '<p>Hab tiers (slots held, what the core takes, storage, XP, install, modules, the recipe) with a table of how many stations of each size fit; crafting stations (speed, jobs, jobs per 100 slots, research, what you get back); cargo storage (storage per slot); landing pads and decorations from their recipes; and where the figures come from.</p>' },
             { heading: 'Tips', content: `
                 <ul>
-                    <li>Slots are the export's own figures: a station takes 8 / 64 / 216 / 512 and a storage 1 to 5; landing pads and decorations carry no slot figure and count as 0</li>
-                    <li>Install time is the hab export's time; craft time is the recipe's; both read as seconds</li>
+                    <li>A hab holds 65 / 487 / 2,049 / 8,193 / 32,769 slots by tier. Its own core building takes 3 / 8 / 15 / 25 / 40 of them (counted because that is how players' placed habs read; the tables do not say), a station 8 / 64 / 216 / 512 and a storage 1 to 5</li>
+                    <li>Cargo storage adds storage only; it gives no job</li>
+                    <li>Among stations, small ones give the most jobs per slot and large ones craft faster. A hab can also hold more than one core building (set the quantity on the hab row): each adds a job and storage for few slots</li>
+                    <li>Landing pads and decorations are recipes only: the game's tables hold no hab building for them, so they take no slots here</li>
                 </ul>` }
         ]
     },
@@ -210,7 +212,7 @@ const moduleHelpContent = {
     commandDeck: {
         title: 'Command Deck',
         sections: [
-            { heading: 'What it is', content: 'The module that joins the others: the research tree, an empire planner over your stakes, fleets, hab and production plan, a ships-versus-stakes calculator, and a Loadouts bench that compares hull configurations on hauling, mining, scanning, combat, fleet points and crafting cost. It reads the same plan the Recipe Explorer holds, the same hab build the Hub Explorer holds, and the same configuration maths the Ship Explorer uses.' },
+            { heading: 'What it is', content: 'The module that joins the others: the research tree, an empire planner over your stakes, fleets, hab and production plan, a ships-versus-stakes calculator, and a Loadouts bench that compares hull configurations on hauling, mining, scanning, combat, fleet points and crafting cost. It reads the same plan the Recipe Explorer holds, the same hab build the Crafting Hab Explorer holds, and the same configuration maths the Ship Explorer uses.' },
             { heading: 'Research tab', content: `
                 <ul>
                     <li><strong>The tree:</strong> 282 nodes on seven tracks. A node sits one column right of the deepest node it requires; an arrow is a required research tag. The track chips jump to a band</li>
@@ -226,7 +228,7 @@ const moduleHelpContent = {
                     <li><strong>Claim stakes:</strong> pick a tier and a planet; the planner ranks planets by how many still-missing raws they carry. A stake fills itself with every extractor that fits; move extractors between raws with the steppers and switch first-stage processors on</li>
                     <li><strong>Mining fleets:</strong> a hull, a count, one raw and the body it mines. Fleets are the only source for raws no stake can extract</li>
                     <li><strong>Who supplies what:</strong> sources on the left, one row per line of the bill with the time to gather it, the plan's recipes on the right. Hover anything to trace it</li>
-                    <li><strong>Hab schedule:</strong> the plan's crafts on your hab's real jobs (the Hub Explorer's saved build: the hab's job, each station's jobs at its speed, each storage's job bonus). One lane per job, a block per run of one craft, the critical path in gold, the busy share of each job. Below it: the path as a chain, a sentence saying whether the queue (crafts waiting for a free job) or the chain (crafts waiting for an input) sets the time, the busiest and idlest job, and the queue in start order. The tile shows the scheduled time with the lower bound beside it. Raws are taken as in hand; with no hab build saved, one job at 1x stands in</li>
+                    <li><strong>Hab schedule:</strong> the plan's crafts on your hab's real jobs (the Crafting Hab Explorer's saved build: the hab's job, each station's jobs at its speed; cargo storage adds no job). One lane per job, a block per run of one craft, the critical path in gold, the busy share of each job. Below it: the path as a chain, a sentence saying whether the queue (crafts waiting for a free job) or the chain (crafts waiting for an input) sets the time, the busiest and idlest job, and the queue in start order. The tile shows the scheduled time with the lower bound beside it. Raws are taken as in hand; with no hab build saved, one job at 1x stands in</li>
                     <li><strong>Research this needs:</strong> the nodes behind your stake tiers, buildings, hull sizes and recipes, with a button that lights them on the tree</li>
                 </ul>` },
             { heading: 'Ships vs Stakes tab', content: `

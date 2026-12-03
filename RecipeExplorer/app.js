@@ -34,7 +34,7 @@ class RecipeExplorerApp extends BaseApp {
             const hit = this.model.resolveLink(rp);
             if (hit) this.modules.explorer.addItem((hit.way || hit.item).outputId, 1);
         }
-        // ?plan=id:qty,id:qty replaces the plan with several recipes at once (the Hub Explorer hands a hab build over this way)
+        // ?plan=id:qty,id:qty replaces the plan with several recipes at once (the Crafting Hab Explorer hands a hab build over this way)
         const pl = params.get('plan');
         if (pl) {
             // tagged ids hold ':' themselves ("candidate:starter:x:hash:2"): a whole part that is an id has qty 1, else

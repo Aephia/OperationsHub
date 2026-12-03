@@ -185,31 +185,27 @@ Then open browser to: `http://localhost:8000`
 
 ---
 
-### 5. 🏠 Hub Explorer
+### 5. 🏠 Crafting Hab Explorer
 **URL:** `/HubExplorer/index.html`
 
-**Purpose:** Plan and optimize space hub construction
+**Purpose:** Plan a crafting hab (crafting habs only; station housing is a separate thing)
 
 **Features:**
-- **Explorer Tab:**
-  - Browse hub modules and components
-  - Habitat tier progression (T1-T5)
-  - Crafting station efficiency and speed bonuses
-  - Cargo storage capacity calculations
-  - Construction cost validation
+- **Builder tab:**
+  - The 5 hab tiers, 4 crafting stations and 5 cargo storages with the game's on-chain figures
+  - What a hab holds (65 / 487 / 2,049 / 8,193 / 32,769 slots) and what each building takes
+  - Gauges for slots, storage, jobs and throughput; the module bill; research the build asks for
+  - Hand-off of the whole build to the Recipe Explorer for the raw bill
 
-- **Analytics:**
-  - Hub configuration comparison
-  - Resource optimization
-  - Efficiency scoring
-  - Cost/benefit analysis
+- **Ladders tab:**
+  - Tier and size comparison, how many stations of one size fit in each hab tier
+  - Where the figures come from
 
 **How to Use:**
-1. Open Hub Explorer
-2. Select habitat tier
-3. Add crafting stations and storage modules
-4. View total costs and capabilities
-5. Optimize for efficiency or capacity
+1. Open the Crafting Hab Explorer
+2. Select a hab tier
+3. Add crafting stations and storage
+4. Read the gauges: slots used against what the hab holds, jobs, storage
 
 ---
 
@@ -419,7 +415,7 @@ Siphawaal.xyz/
 ├── RecipeExplorer/             # Recipe & production chains
 ├── ResourcesExplorer/          # Resource analysis & flow
 ├── ClaimStakeExplorer/         # Building & facility planning
-├── HubExplorer/                # Space hub construction
+├── HubExplorer/                # Crafting Hab Explorer
 ├── ShipExplorer/               # Ship comparison & fleet
 │
 ├── Utils/

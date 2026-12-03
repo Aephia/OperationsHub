@@ -1,7 +1,7 @@
 // deck-empire.js - Command Deck, Empire tab (2026-10-04).
 // Every module in one plan: the production plan from the Recipe Explorer (the same localStorage plan - edit it
 // here or there), any number of claim stakes (Stake Builder rules), mining fleets (Ship Explorer hulls), the hab
-// build from the Hub Explorer, and the research all of it needs (Research tab).
+// build from the Crafting Hab Explorer, and the research all of it needs (Research tab).
 //   - the BILL is the plan expanded to raws, stopping at any good a stake processor already makes
 //   - SUPPLY is what the stakes net per tick and what the fleets mine per second, both turned into units per hour
 //     with the tick length the player set (the tick is not in the data - see deck-store.js)
@@ -352,12 +352,12 @@
             </details>`;
         }
 
-        // the Hub Explorer's saved build as job lanes (hubExplorer.plan.v1: [{id, qty}] of hab items)
+        // the Crafting Hab Explorer's saved build as job lanes (hubExplorer.plan.v1: [{id, qty}] of hab items)
         habLanes() {
             const out = { lanes: [], rows: [], jobs: 0, label: '' };
             try {
                 if (!window.HubModel || !window.craftingHabData) return out;
-                const hm = this.hubModel || (this.hubModel = new window.HubModel(window.craftingHabData, window.rawRecipeData.recipes, window.resourcesData.resources));
+                const hm = this.hubModel || (this.hubModel = new window.HubModel(window.craftingHabData, window.rawRecipeData.recipes, window.resourcesData.resources, window.craftingHabChain || null));
                 const hp = Store.read(HAB_KEY, []);
                 if (!Array.isArray(hp) || !hp.length) return out;
                 const p = hm.plan(hp.filter(i => i && hm.byId.has(i.id)));
@@ -539,9 +539,9 @@
 
         // ---- hab schedule (2026-10-08): one lane per job, crafts in dependency order, the critical path in gold
         scheduleHTML(items, cov, S, hab) {
-            const head = (sub, extra) => `<div class="rx-panel-head"><h3>Hab schedule</h3><span>${sub}</span><a class="sb-btn ghost" href="../HubExplorer/index.html" target="_blank" rel="noopener">${extra || 'Open the Hub Explorer'}</a></div>`;
+            const head = (sub, extra) => `<div class="rx-panel-head"><h3>Hab schedule</h3><span>${sub}</span><a class="sb-btn ghost" href="../HubExplorer/index.html" target="_blank" rel="noopener">${extra || 'Open the Crafting Hab Explorer'}</a></div>`;
             if (!items.length) return `<section class="rx-panel cd-sched">${head('the plan is empty')}<p class="rx-note">Add a recipe above: its crafts are placed on your hab's jobs here, one lane per job, each craft starting when its inputs are crafted, and the critical path says whether the queue or the chain sets the time.</p></section>`;
-            const habText = hab.lanes.length ? esc(hab.label) : 'one job at 1× (no hab build saved - build a hab in the Hub Explorer)';
+            const habText = hab.lanes.length ? esc(hab.label) : 'one job at 1× (no hab build saved - build a hab in the Crafting Hab Explorer)';
             if (!S.crafts) return `<section class="rx-panel cd-sched">${head(`nothing to craft: every good in the plan is made by a stake processor · ${habText}`)}</section>`;
             const W = 1040, LW = 150, RW = 58, TOP = 22, RH = 24, H = TOP + S.lanes.length * RH + 6, span = Math.max(S.makespan, 1e-9), plotW = W - LW - RW - 10;
             const x = t => LW + plotW * t / span;
@@ -585,7 +585,7 @@
                 <div class="cd-path"><h4>Critical path</h4><p class="cd-path-chain">${pathHTML}</p><p class="rx-note">${verdict}${onPath ? ` <b>${esc(onPath.name)}</b> holds ${esc(dur(onPath.onPath))} of the path.` : ''}${uneven ? ` Busiest job: ${esc(busiest.label)} at ${(100 * busiest.util).toFixed(0)} %; idlest: ${esc(idlest.label)} at ${(100 * idlest.util).toFixed(0)} %.` : ''}</p></div>
                 <h4 class="cd-sched-h">The queue · in start order</h4>
                 <div class="an-tablewrap"><table class="an-table cd-queue"><thead><tr><th>Craft</th><th>crafts</th><th>each at 1×</th><th>first start</th><th>last done</th><th>job time</th><th>on the path</th></tr></thead><tbody>${rows}</tbody></table></div>
-                <p class="rx-note">A job runs one craft at a time; a station's speed divides the craft time; a storage's job bonus is read as a 1× job (the export gives it no speed). A craft starts when its crafted inputs are in the pool, so the first of a kind can start before every input craft is done. Raws are taken as in hand: gathering them is the bill above. Build times are the export's <i>constructionTime</i> read as seconds, as the Recipe Explorer reads them. Research bonuses (Rapid Fabrication, Station Expansion) are not applied.</p>
+                <p class="rx-note">A job runs one craft at a time; a station's speed divides the craft time; ${this.hubModel && this.hubModel.chain ? 'cargo storage adds no job (the chain gives it none). Jobs and speeds are the chain\'s hab tables.' : 'a storage\'s job bonus is read as a 1× job. Jobs and speeds are the game\'s data export: the chain\'s hab figures could not be loaded.'} A craft starts when its crafted inputs are in the pool, so the first of a kind can start before every input craft is done. Raws are taken as in hand: gathering them is the bill above. Build times are the export's <i>constructionTime</i> read as seconds, as the Recipe Explorer reads them. Research bonuses (Rapid Fabrication, Station Expansion) are not applied.</p>
             </section>`;
         }
 

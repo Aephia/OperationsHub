@@ -73,7 +73,7 @@ class UnifiedTestManager {
         this.registerIfExists('enhancedPerformanceTests', 'Enhanced Performance Tests');
 
         // Hub Explorer test suites from hub-explorer-tests.js
-        this.registerIfExists('hubExplorerTests', 'Hub Explorer Tests');
+        this.registerIfExists('hubExplorerTests', 'Crafting Hab Explorer Tests');
 
         // ClaimStake Enhanced test suites from claimstake-enhanced-tests.js
         this.registerIfExists('claimStakeConstructionTests', 'ClaimStake Construction Tests');
