@@ -701,7 +701,8 @@
             const regionNames = {};
             for (const [r, n] of byR) { n.sort(); regionNames[r] = n.slice(0, 2).join(', ') + (n.length > 2 ? ', ...' : ''); }
             S.an.bal.scanning = { model: window.C4Balance.buildScanning({ doc, latest: L, px: pxNow(), now: Math.floor(Date.now() / 1000) }), asked: Number.isFinite(q.fleetsAsked) ? q.fleetsAsked : fleets.length, players: players.length, quality: { capped: q.capped === true }, oddsBasisText: od ? od.basis : '', regionNames };
-        }).catch(e => { console.warn('C4 Live: scanning read', e); S.an.bal.scanning = { failed: true,   // .catch, not a second argument: a throw while building the model must also end in the failed state with its retry, never in "Reading..." for ever why: /timed out/.test(String(e && e.message)) ? 'the read took too long' : 'the chain did not answer every request' }; })
+        // .catch, not a second argument: a throw while building the model must also end in the failed state with its retry, never in "Reading..." for ever
+        }).catch(e => { console.warn('C4 Live: scanning read', e); S.an.bal.scanning = { failed: true, why: /timed out/.test(String(e && e.message)) ? 'the read took too long' : 'the chain did not answer every request' }; })
             .then(() => swapSection('scanning'));
     }
     // the balance input of A.build; the combat figures follow a newer collector read
