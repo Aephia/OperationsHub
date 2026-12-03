@@ -885,7 +885,23 @@ the live chain; every other module reads the static uber-export. It has two halv
     is one run whatever quantity it made, so these are runs, not units, and the amount consumed is not known; the
     hover text gives only the least it can be. It is one chain read through `C4Collect.crafting()`
     (`readCrafting` in the collector), made when the tab is opened, on the public site and on localhost alike, and
-    nothing is stored)). Each section opens with a header band: a small 3D emblem (rendered in Blender by
+    nothing is stored); combat (2026-12-02, after a player told the game team that ammunition use follows ship
+    count and that bombers out-damage everything: ammunition use against damage over every configuration of the
+    chain's ship table, roles compared at the same hull size at each hull's highest-damage configuration, what
+    player fleets fly and how long their ammunition lasts, and destroyed fleets by role. Figures come from
+    `C4Live/c4-balance-model.js` (`window.C4Balance`, pure; `node Test/c4-balance-check.js`), which reads the
+    published ship table `Data/ship-config-combat-data.js` and `C4Live/ship-roles.json`
+    (`RefreshData/ship-roles.mjs`), both loaded only when the section is first opened. The chain keeps no record of
+    ammunition burned or damage dealt in a fight, and no attacker: "who was there" is fleets stamped in the same
+    combat second); scanning (2026-12-02: the five scan patterns' policies, every region's loot table, the kit's
+    odds per pattern and region with all research unlocked and no exhaustion, where scanning pays in ATLAS at bid
+    with the share of the chance that has no price beside it, and the last scan of up to 300 player fleets, those
+    whose owners have the most data runner experience: scans done, exhaustion, contacts waiting, receipts of
+    recovered scans. One on-demand read through `C4Collect.scanning()` (`readScanning` in the collector) when the
+    SECTION is first opened, about 80 calls plus one per fleet, nothing stored; it is refused when no policy or no
+    loot table could be read. The chain keeps only each fleet's latest scan.
+    `node Tools/c4-live/probe-scanning.mjs [fleets] --json <file>` runs the same read from Node)). Each section
+    opens with a header band: a small 3D emblem (rendered in Blender by
     `Tools/c4-live/analytics-art/render_emblems.py`, packed to `Images/c4an/` by `pack_emblems.py`), the title and
     two or three headline numbers. Bars sit on a faint rail and wear a halo of their own colour; cards rise in and
     each chart wipes in from its axis (off when the visitor asks for reduced motion); the nav row marks the section

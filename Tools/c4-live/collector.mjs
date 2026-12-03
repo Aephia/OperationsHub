@@ -36,6 +36,7 @@ import { getAllClaimStakes, listClaimStakeDefinitions, listClaimStakeBuildingDef
 import { getStarSystems, getAllCelestialBodies } from '@aephia/atlas-kit/world';
 import { listCargoDefinitions } from '@aephia/atlas-kit/cargo';
 import { listRecipes } from '@aephia/atlas-kit/crafting';
+import { getScanPatterns, maybeGetScanPatternPolicy, maybeGetScanLootProfile, maybeGetScanSignalForFleet, deriveScanLootOdds } from '@aephia/atlas-kit/scanning';
 import { readGovernance, GOV_CALLS, GOV_SHAPE } from './governance.mjs';
 // The governance read's own limit inside the pass (a hung getProgramAccounts must not cost the whole pass).
 const GOV_LIMIT_MS = 60_000;
@@ -750,6 +751,153 @@ export async function readCrafting(deps = {}) {
     const rows = await (deps.listRecipes || listRecipes)(ctx);
     if (!Array.isArray(rows) || !rows.length) throw new Error('no recipes were read');
     return craftingDoc(rows, deps.now ? deps.now() : Math.floor(Date.now() / 1000));
+  } finally {
+    try { await ctx?.dispose?.(); } catch { /* nothing to release */ }
+  }
+}
+// ---- Scanning (2026-12-02) ----------------------------------------------------------------------------------------
+// Since the 2026-12-01 game update the chain holds scanning in three kinds of account, read through the kit's public
+// scanning module: a policy per scan pattern, a loot profile per region, a signal per fleet that has scanned. Read on
+// demand (the Analytics tab, C4Collect.scanning), never by the hourly pass. scanDoc is pure; readScanning is the read.
+// The odds are the kit's own arithmetic (deriveScanLootOdds), never a copy of it.
+export const SCAN_MAX_FLEETS = 400;
+export const SCAN_CONCURRENCY = 4;
+export const SCAN_POLICY_IDS = [0, 1, 2, 3, 4, 5, 6, 7];
+export const SCAN_ODDS_BASIS = 'all research unlocked, no exhaustion';
+const SCAN_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+// A kit value made JSON-safe: bigint -> number when it is a safe integer, else its decimal string; nested values too.
+export function scanJson(v) {
+  if (typeof v === 'bigint') { const n = Number(v); return Number.isSafeInteger(n) ? n : v.toString(); }
+  if (Array.isArray(v)) return v.map(scanJson);
+  if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) if (typeof x !== 'function' && x !== undefined) o[k] = scanJson(x); return o; }
+  return typeof v === 'function' ? undefined : v;
+}
+const scanCargo = (c) => ({ id: scanJson(c?.id ?? null), name: typeof c?.name === 'string' ? c.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, CRAFT_NAME_MAX) : '' });
+const pick = (o, keys) => { const r = {}; for (const k of keys) r[k] = scanJson(o?.[k] ?? null); return r; };
+const POLICY_KEYS = ['patternId', 'strategy', 'contactChanceBasisPoints', 'maximumRarity', 'valueBudgetRaw', 'requiredResearchTagIds', 'signalLifetimeSeconds',
+  'noContactXpRaw', 'recoveryXpRaw', 'exhaustionPerRecoveryBasisPoints', 'maximumExhaustionBasisPoints', 'exhaustionDecaySeconds', 'allowedFocusCategories',
+  'targetRadius', 'status', 'revision'];
+export function scanPatternRow(p) {
+  return { id: scanJson(p.id), name: scanCargo({ name: p.name }).name, status: p.status ?? null, cooldownMultiplier: scanJson(p.cooldownMultiplier ?? null),
+    costs: (Array.isArray(p.costs) ? p.costs : []).map((c) => ({ cargo: scanCargo(c?.cargo), multiplier: scanJson(c?.multiplier ?? null) })) };
+}
+export const scanPolicyRow = (p) => pick(p, POLICY_KEYS);
+export function scanProfileRow(l) {
+  return { regionId: scanJson(l.regionId), status: l.status ?? null, revision: scanJson(l.revision ?? null), riskValueMultiplierBasisPoints: scanJson(l.riskValueMultiplierBasisPoints ?? null),
+    loot: (Array.isArray(l.loot) ? l.loot : []).map((r) => ({ cargo: scanCargo(r?.cargo), ...pick(r, ['rarity', 'category', 'valueUnits', 'baseQuantityRaw', 'rollWeight', 'supportedPatternIds', 'requiredResearchTagIds']) })) };
+}
+export function scanSignalRow(s, fleet) {
+  const a = s.attempt, c = s.contact, n = s.noContact, r = s.receipt, h = s.recoveryHistory;
+  return {
+    fleet: s.fleet?.address ?? fleet, owner: s.ownerProfile?.address ?? null, sequence: scanJson(s.sequence ?? null), status: s.status ?? null,
+    cooldownEndsAt: scanJson(s.cooldownEndsAtUnixSeconds ?? null),
+    recoveryHistory: h ? { lastRegionId: scanJson(h.lastRegionId ?? null), consecutiveRecoveries: scanJson(h.consecutiveRecoveries ?? null), lastRecoveryAt: scanJson(h.lastRecoveryAtUnixSeconds ?? null) } : null,
+    attempt: a ? { patternId: scanJson(a.patternId ?? null), regionId: scanJson(a.regionId ?? null), focus: a.focus ?? null,
+      effectiveScanPower: scanJson(a.effectiveScanPower && typeof a.effectiveScanPower === 'object' ? a.effectiveScanPower.value : a.effectiveScanPower ?? null),
+      contactChanceBasisPoints: scanJson(a.contactChanceBasisPoints ?? null), exhaustionBasisPoints: scanJson(a.exhaustionBasisPoints ?? null),
+      eligibleRows: Array.isArray(a.eligibleLootRowIndexes) ? a.eligibleLootRowIndexes.length : null, detectedAt: scanJson(a.detectedAtUnixSeconds ?? null) } : null,
+    contact: c ? { cargo: scanCargo(c.cargo), rarity: c.rarity ?? null, category: c.category ?? null, baseQuantity: scanJson(c.baseQuantityRaw ?? null),
+      nominalQuantity: scanJson(c.nominalQuantityRaw ?? null), expiresAt: scanJson(c.expiresAtUnixSeconds ?? null) } : null,
+    noContact: n ? { xpAwarded: scanJson(n.xpAwardedRaw ?? null), resolvedAt: scanJson(n.resolvedAtUnixSeconds ?? null) } : null,
+    receipt: r ? { cargo: scanCargo(r.cargo), rarity: r.rarity ?? null, category: r.category ?? null, nominalQuantity: scanJson(r.nominalQuantityRaw ?? null),
+      acceptedQuantity: scanJson(r.acceptedQuantityRaw ?? null), clippedQuantity: scanJson(r.clippedQuantityRaw ?? null),
+      xpAwarded: scanJson(r.xpAwardedRaw ?? null), resolvedAt: scanJson(r.resolvedAtUnixSeconds ?? null) } : null,
+  };
+}
+// Every research tag any policy or loot row asks for: the odds are drawn as if all of them were unlocked.
+export function scanResearchTags(policies, profiles) {
+  const t = new Set();
+  for (const p of policies) for (const x of p.requiredResearchTagIds || []) t.add(x);
+  for (const l of profiles) for (const r of l.loot || []) for (const x of r.requiredResearchTagIds || []) t.add(x);
+  return [...t].filter((x) => Number.isSafeInteger(x) && x >= 0 && x <= 65535).sort((a, b) => a - b);
+}
+export function scanOddsRows(policies, profiles, derive, notes) {
+  const unlocked = scanResearchTags(policies, profiles);
+  const out = [];
+  let invalid = 0;
+  for (const p of policies) {
+    if (p.status !== 'active') continue;
+    for (const l of profiles) {
+      let o;
+      try { o = derive(p, l, { unlockedResearchTagIds: unlocked, requiredRegionResearchTagIds: [], exhaustionBasisPoints: 0 }); }
+      catch { invalid++; out.push({ patternId: p.patternId, regionId: l.regionId, status: 'unavailable', reasons: ['invalid-input'], basis: SCAN_ODDS_BASIS, contactProbability: null, resources: [] }); continue; }
+      if (o.status !== 'available') { out.push({ patternId: p.patternId, regionId: l.regionId, status: o.status, reasons: [...(o.reasons || [])], basis: SCAN_ODDS_BASIS, contactProbability: null, resources: [] }); continue; }
+      out.push({ patternId: p.patternId, regionId: l.regionId, status: 'available', basis: SCAN_ODDS_BASIS, contactProbability: o.contactProbability,
+        eligibleRows: o.eligibleRows.map((e) => e.rowIndex),
+        resources: o.resources.map((s) => ({ cargo: scanCargo(s.cargo), weight: scanJson(s.weight), conditionalProbability: s.conditionalProbability, perScanProbability: s.perScanProbability })) });
+    }
+  }
+  if (invalid) notes.push(`${invalid} pattern x region odds could not be derived (the kit refused the input)`);
+  return out;
+}
+// Bounded concurrency in order; a failed item is undefined + counted, never thrown. Stops taking new items once
+// `stopped()` is true (the read timed out).
+async function scanPool(items, n, fn, stopped) {
+  const out = new Array(items.length);
+  let i = 0, failed = 0;
+  await Promise.all(Array.from({ length: Math.max(0, Math.min(n, items.length)) }, async () => {
+    while (i < items.length && !stopped()) {
+      const k = i++;
+      try { out[k] = await fn(items[k], k); } catch { failed++; out[k] = undefined; }
+    }
+  }));
+  return { out, failed };
+}
+// opts (from the page): { fleets: [addresses, priority order], maxFleets, regions: [ids], concurrency, onProgress(done, total, what) }
+// deps (tests and main.js only): kit functions, rpc, now, onCtx, signal.
+export async function readScanning(opts = {}, deps = {}) {
+  const t0 = Date.now();
+  const K = { createSageContext, getScanPatterns, maybeGetScanPatternPolicy, maybeGetScanLootProfile, maybeGetScanSignalForFleet, deriveScanLootOdds, getStarSystems, ...deps.kit };
+  const notes = [];
+  const maxFleets = Number.isSafeInteger(opts.maxFleets) && opts.maxFleets > 0 ? opts.maxFleets : SCAN_MAX_FLEETS;
+  const conc = Number.isSafeInteger(opts.concurrency) && opts.concurrency > 0 ? Math.min(opts.concurrency, 16) : SCAN_CONCURRENCY;
+  const asked = [];
+  const seen = new Set();
+  let badFleet = 0;
+  for (const f of Array.isArray(opts.fleets) ? opts.fleets : []) {
+    if (typeof f !== 'string' || !SCAN_ADDRESS.test(f)) { badFleet++; continue; }
+    if (!seen.has(f)) { seen.add(f); asked.push(f); }
+  }
+  if (badFleet) notes.push(`${badFleet} fleet entries were not addresses and were skipped`);
+  const fleets = asked.slice(0, maxFleets);
+  const stopped = () => !!deps.signal?.aborted;
+  const ctx = K.createSageContext({ cluster: 'zink-ptr', rpc: deps.rpc || sharedRpc() });
+  if (deps.onCtx) deps.onCtx(ctx);
+  try {
+    let regions;
+    if (Array.isArray(opts.regions)) regions = [...new Set(opts.regions.filter((r) => Number.isSafeInteger(r) && r >= 0 && r <= 65535))].sort((a, b) => a - b);
+    else regions = [...new Set((await K.getStarSystems(ctx)).map((s) => s?.regionId).filter((r) => Number.isSafeInteger(r) && r >= 0 && r <= 65535))].sort((a, b) => a - b);
+    const total = 1 + SCAN_POLICY_IDS.length + regions.length + fleets.length;
+    let done = 0;
+    const progress = (what) => { done++; if (typeof opts.onProgress === 'function') { try { opts.onProgress(done, total, what); } catch { /* the page's problem */ } } };
+    let patternsRaw = [];
+    try { patternsRaw = await K.getScanPatterns(ctx); } catch { notes.push('the scan patterns could not be read'); }
+    progress('patterns');
+    const pol = await scanPool(SCAN_POLICY_IDS, conc, async (id) => { try { return await K.maybeGetScanPatternPolicy(ctx, id); } finally { progress('policies'); } }, stopped);
+    const prof = await scanPool(regions, conc, async (r) => { try { return await K.maybeGetScanLootProfile(ctx, r); } finally { progress('profiles'); } }, stopped);
+    const sig = await scanPool(fleets, conc, async (f) => { try { return await K.maybeGetScanSignalForFleet(ctx, f); } finally { progress('signals'); } }, stopped);
+    if (stopped()) throw new Error('the scanning read was stopped');
+    const policies = pol.out.filter(Boolean);
+    const profiles = prof.out.filter(Boolean);
+    if (!policies.length) throw new Error('no scan pattern policies were read');
+    if (!profiles.length) throw new Error('no scan loot profiles were read');
+    if (pol.failed) notes.push(`${pol.failed} policy reads failed`);
+    if (prof.failed) notes.push(`${prof.failed} loot profile reads failed`);
+    if (regions.length - prof.failed - profiles.length > 0) notes.push(`${regions.length - prof.failed - profiles.length} regions have no loot profile`);
+    if (deps.onRaw) deps.onRaw({ patterns: patternsRaw, policies, profiles, signals: sig.out.filter(Boolean) }); // the probe's --raw dump
+    const signals = [];
+    sig.out.forEach((s, k) => { if (s) signals.push(scanSignalRow(s, fleets[k])); });
+    return {
+      v: 1, readAt: deps.now ? deps.now() : Math.floor(Date.now() / 1000),
+      patterns: (Array.isArray(patternsRaw) ? patternsRaw : []).map(scanPatternRow).sort((a, b) => a.id - b.id),
+      policies: policies.map(scanPolicyRow),
+      profiles: profiles.map(scanProfileRow),
+      odds: scanOddsRows(policies, profiles, K.deriveScanLootOdds, notes),
+      signals,
+      quality: { fleetsAsked: fleets.length, fleetsRead: fleets.length - sig.failed, withSignal: signals.length, failed: sig.failed, policiesFailed: pol.failed, profilesFailed: prof.failed,
+        capped: asked.length > fleets.length, regionsAsked: regions.length, profilesRead: profiles.length, patternsRead: Array.isArray(patternsRaw) ? patternsRaw.length : 0,
+        tookMs: Date.now() - t0, notes },
+    };
   } finally {
     try { await ctx?.dispose?.(); } catch { /* nothing to release */ }
   }

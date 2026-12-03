@@ -1,0 +1,98 @@
+{
+ "about": "Synthetic, small, worked by hand in Test/c4-balance-check.js. Invented hull, fleet and owner names; real cargo names. Not chain data.",
+ "now": 1800000000,
+ "table": {
+  "meta": { "chainReadAt": "2026-12-01T00:00:00.000Z" },
+  "keys": ["combat.hp", "combat.sp", "combat.damageKinetic", "combat.damageEnergy", "combat.damageKineticVariance", "cargo.ammoCapacity", "combat.ammoConsumptionRate"],
+  "ships": {
+   "Alpha Bomb": { "Default": [100, 50, 30, 10, 999, 1000, 0.25], "Heavy": [80, 40, 50, 10, 999, 1000, 0.25] },
+   "Beta Bomb": { "Default": [120, 60, 20, 0, 0, 500, 0.25] },
+   "Gamma Fight": { "Default": [300, 100, 10, 5, 0, 800, 0.25], "Max": [280, 90, 20, 0, 0, 800, 0.25] },
+   "Delta Fight": { "Default": [200, 80, 10, 0, 0, 800, 0.25] },
+   "Epsilon Fight": { "Default": [250, 70, 30, 0, 0, 800, 0.25] },
+   "Zeta Mine": { "Default": [1000, 500, 0, 0, 0, 0, 0.25] }
+  }
+ },
+ "roles": {
+  "hulls": {
+   "Alpha Bomb": { "role": "Bomber", "size": "small", "class": 3 },
+   "Beta Bomb": { "role": "Bomber", "size": "small", "class": 3 },
+   "Gamma Fight": { "role": "Fighter", "size": "small", "class": 3 },
+   "Delta Fight": { "role": "Fighter", "size": "small", "class": 3 },
+   "Epsilon Fight": { "role": "Fighter", "size": "small", "class": 3 },
+   "Zeta Mine": { "role": "Miner", "size": "large", "class": 5 }
+  }
+ },
+ "px": { "Ammunition": [0.001, 0.002], "Sodium Crystals": [0.01, 0.02] },
+ "latest": {
+  "generatedAt": 1799999000,
+  "statKeys": ["combat.hp", "combat.sp", "combat.damageKinetic", "combat.damageEnergy", "combat.ammoConsumptionRate", "cargo.ammoCapacity"],
+  "shipDefs": {
+   "Alpha Bomb Heavy Config": { "sz": "small", "st": [80, 40, 50, 10, 0.25, 1000] },
+   "Gamma Fight Max Config": { "sz": "small", "st": [280, 90, 20, 0, 0.25, 800] },
+   "Zeta Mine Default Config": { "sz": "large", "st": [1000, 500, 0, 0, 0.25, 0] }
+  },
+  "kpis": { "byState": { "destroyed": 2 } },
+  "fleets": [
+   { "a": "FLEET1", "n": "Test One", "o": "OWNER1", "npc": 0, "s": { "kind": "idle" }, "ships": 3, "types": { "Alpha Bomb Heavy Config": 2, "Gamma Fight Max Config": 1 }, "flag": "Alpha Bomb Heavy Config", "ammo": 1400, "st": [440, 170, 120, 20, 0.75, 2800] },
+   { "a": "FLEET2", "n": "Test Two", "o": "OWNER1", "npc": 0, "s": { "kind": "mining" }, "ships": 1, "types": { "Zeta Mine Default Config": 1 }, "flag": "Zeta Mine Default Config", "ammo": 0, "st": [1000, 500, 0, 0, 0.25, 0] },
+   { "a": "FLEET3", "n": "Test Npc", "o": "NPCOWNER", "npc": 4, "s": { "kind": "idle" }, "ships": 5, "types": { "Alpha Bomb Heavy Config": 5 }, "flag": "Alpha Bomb Heavy Config", "ammo": 5000, "st": [400, 200, 250, 50, 1.25, 5000] },
+   { "a": "FLEET4", "n": "Test Lost", "o": "OWNER2", "npc": 0, "s": { "kind": "destroyed" }, "ships": 1, "types": { "Gamma Fight Max Config": 1 }, "flag": "Gamma Fight Max Config", "ammo": 0, "st": [280, 90, 20, 0, 0.25, 800] },
+   { "a": "FLEET5", "n": "Test Five", "o": "OWNER2", "npc": 0, "s": { "kind": "idle" }, "ships": 1, "types": { "Gamma Fight Max Config": 1 }, "flag": "Gamma Fight Max Config", "ammo": 400, "st": [280, 90, 20, 0, 0.25, 800] },
+   { "a": "FLEET6", "n": "Test Npc Lost", "o": "NPCOWNER", "npc": 2, "s": { "kind": "destroyed" }, "ships": 1, "types": { "Gamma Fight Max Config": 1 }, "flag": "Gamma Fight Max Config", "ammo": 0, "st": [280, 90, 20, 0, 0.25, 800] }
+  ]
+ },
+ "events": [
+  { "t": 1799990000, "k": "combat", "f": "FLEET4", "npc": 0, "dead": true, "seed": true, "dmg": null, "vs": [{ "f": "FLEET3", "npc": 4 }, { "f": "GONEFLEET", "npc": 0 }] },
+  { "t": 1799995000, "k": "combat", "f": "FLEET6", "npc": 2, "dead": true, "seed": false, "dmg": true, "vs": [{ "f": "FLEET1", "npc": 0 }] },
+  { "t": 1799995000, "k": "destroyed", "f": "FLEET6", "npc": 2, "ships": 1 },
+  { "t": 1799990500, "k": "combat", "f": "FLEET5", "npc": 0, "dead": false, "seed": true, "dmg": null, "vs": [] },
+  { "t": 1799995000, "k": "combat", "f": "FLEET1", "npc": 0, "dead": false, "seed": false, "dmg": true, "vs": [{ "f": "FLEET6", "npc": 2 }] },
+  { "t": 1799996000, "k": "gone", "f": "XFLEET9", "npc": 1, "afterCombat": true },
+  { "t": 1799996000, "k": "gone", "f": "FLEET6", "npc": 2, "afterCombat": true }
+ ],
+ "scanning": {
+  "v": 1,
+  "readAt": 1799999500,
+  "policies": [
+   { "patternId": 0, "strategy": "broad", "status": "active", "revision": 1, "contactChanceBasisPoints": 8000, "maximumRarity": "rare", "valueBudgetRaw": "10", "requiredResearchTagIds": [], "signalLifetimeSeconds": 1800, "noContactXpRaw": "1", "recoveryXpRaw": "10", "exhaustionPerRecoveryBasisPoints": 400, "maximumExhaustionBasisPoints": 5000, "exhaustionDecaySeconds": 1800, "allowedFocusCategories": [] },
+   { "patternId": 1, "strategy": "focused", "status": "active", "revision": 1, "contactChanceBasisPoints": 6000, "maximumRarity": "epic", "valueBudgetRaw": "14", "requiredResearchTagIds": [104], "signalLifetimeSeconds": 1800, "noContactXpRaw": "2", "recoveryXpRaw": "20", "exhaustionPerRecoveryBasisPoints": 400, "maximumExhaustionBasisPoints": 5000, "exhaustionDecaySeconds": 1800, "allowedFocusCategories": ["industrial"] }
+  ],
+  "profiles": [
+   { "regionId": 1, "status": "active", "revision": 1, "riskValueMultiplierBasisPoints": 10000, "loot": [
+    { "cargo": { "id": 0, "name": "Ammunition" }, "rarity": "common", "category": "tactical", "valueUnits": 2, "baseQuantityRaw": "75", "rollWeight": 3, "supportedPatternIds": [0, 1], "requiredResearchTagIds": [] },
+    { "cargo": { "id": 364, "name": "Sodium Crystals" }, "rarity": "common", "category": "industrial", "valueUnits": 4, "baseQuantityRaw": "40", "rollWeight": 1, "supportedPatternIds": [0], "requiredResearchTagIds": [] },
+    { "cargo": { "id": 900, "name": "Unpriced Thing" }, "rarity": "rare", "category": "exotic", "valueUnits": 8, "baseQuantityRaw": "5", "rollWeight": 4, "supportedPatternIds": [1], "requiredResearchTagIds": [99] }
+   ] },
+   { "regionId": 2, "status": "active", "revision": 1, "riskValueMultiplierBasisPoints": 12500, "loot": [
+    { "cargo": { "id": 0, "name": "Ammunition" }, "rarity": "common", "category": "tactical", "valueUnits": 2, "baseQuantityRaw": "75", "rollWeight": 1, "supportedPatternIds": [0], "requiredResearchTagIds": [] },
+    { "cargo": { "id": 364, "name": "Sodium Crystals" }, "rarity": "common", "category": "industrial", "valueUnits": 4, "baseQuantityRaw": "60", "rollWeight": 1, "supportedPatternIds": [0, 1], "requiredResearchTagIds": [] }
+   ] }
+  ],
+  "signals": [
+   { "fleet": "SFLEETA", "owner": "OWNER1", "sequence": "100", "status": "contact", "cooldownEndsAt": "0", "recoveryHistory": { "lastRegionId": 2, "consecutiveRecoveries": 2, "lastRecoveryAt": "1799990000" },
+     "attempt": { "patternId": 0, "regionId": 1, "focus": "any", "effectiveScanPower": 100, "contactChanceBasisPoints": 8000, "exhaustionBasisPoints": 0, "eligibleRows": [0, 1], "detectedAt": "1799999000" },
+     "contact": { "cargo": { "id": 364, "name": "Sodium Crystals" }, "rarity": "common", "category": "industrial", "baseQuantity": "40", "nominalQuantity": "90", "expiresAt": "1800000100" }, "noContact": null },
+   { "fleet": "SFLEETB", "owner": "OWNER1", "sequence": "50", "status": "no-contact", "cooldownEndsAt": "0", "recoveryHistory": { "lastRegionId": 1, "consecutiveRecoveries": 3, "lastRecoveryAt": "1799990000" },
+     "attempt": { "patternId": 0, "regionId": 1, "focus": "any", "effectiveScanPower": 100, "contactChanceBasisPoints": 4000, "exhaustionBasisPoints": 5000, "eligibleRows": [0, 1], "detectedAt": "1799999000" },
+     "contact": null, "noContact": { "xpAwarded": "15", "resolvedAt": "1799999010" } },
+   { "fleet": "SFLEETC", "owner": "OWNER2", "sequence": "7", "status": "empty", "cooldownEndsAt": "0", "recoveryHistory": { "lastRegionId": 0, "consecutiveRecoveries": 0, "lastRecoveryAt": "0" },
+     "attempt": null, "contact": null, "noContact": null,
+     "receipt": { "cargo": { "id": 364, "name": "Sodium Crystals" }, "rarity": "common", "category": "industrial", "nominalQuantity": "90", "acceptedQuantity": "60", "clippedQuantity": "30", "xpAwarded": "10", "resolvedAt": "1799998000" } },
+   { "fleet": "SFLEETD", "owner": "OWNER2", "sequence": "3", "status": "empty", "cooldownEndsAt": "0", "recoveryHistory": { "lastRegionId": 2, "consecutiveRecoveries": 1, "lastRecoveryAt": "1799990000" },
+     "attempt": { "patternId": 1, "regionId": 2, "focus": "any", "effectiveScanPower": 100, "contactChanceBasisPoints": 5760, "exhaustionBasisPoints": 400, "eligibleRows": [1], "detectedAt": "1799990000" },
+     "contact": null, "noContact": null,
+     "receipt": { "cargo": { "id": 0, "name": "Ammunition" }, "rarity": "common", "category": "tactical", "nominalQuantity": "75", "acceptedQuantity": "75", "clippedQuantity": "0", "xpAwarded": "20", "resolvedAt": "1799991000" } },
+   { "fleet": "SFLEETE", "owner": "OWNER3", "sequence": "1", "status": "contact", "cooldownEndsAt": "0", "recoveryHistory": { "lastRegionId": 1, "consecutiveRecoveries": 1, "lastRecoveryAt": "1799990000" },
+     "attempt": { "patternId": 1, "regionId": 1, "focus": "any", "effectiveScanPower": 100, "contactChanceBasisPoints": 6000, "exhaustionBasisPoints": 0, "eligibleRows": [0, 2], "detectedAt": "1799999000" },
+     "contact": { "cargo": { "id": 900, "name": "Unpriced Thing" }, "rarity": "rare", "category": "exotic", "baseQuantity": "5", "nominalQuantity": "5", "expiresAt": "1799999990" }, "noContact": null }
+  ]
+ },
+ "odds": [
+  { "patternId": 0, "regionId": 1, "status": "available", "basis": "prospective", "contactProbability": 0.5, "resources": [
+   { "cargo": { "id": 0, "name": "Ammunition" }, "weight": "3", "conditionalProbability": 0.75, "perScanProbability": 0.375 },
+   { "cargo": { "id": 364, "name": "Sodium Crystals" }, "weight": "1", "conditionalProbability": 0.25, "perScanProbability": 0.125 }
+  ] },
+  { "patternId": 1, "regionId": 2, "status": "unavailable", "reasons": ["invalid-input"], "basis": "prospective", "resources": [] }
+ ]
+}

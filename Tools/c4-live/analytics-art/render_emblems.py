@@ -5,7 +5,7 @@
 # then:  python pack_emblems.py <out_dir>      (writes Images/c4an/<name>.webp)
 import sys, os, math
 import bpy
-from mathutils import Vector
+from mathutils import Vector, Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, '..', '..', 'landing', 'stake_tiles_hifi.py')
@@ -19,6 +19,8 @@ ACC = {
     'compare':  (0.29, 0.83, 0.77),
     'economy':  (0.35, 0.84, 0.55),
     'crafting': (1.00, 0.78, 0.34),
+    'combat':   (1.00, 0.34, 0.18),
+    'scanning': (0.20, 0.92, 0.95),
 }
 
 
@@ -189,7 +191,63 @@ def crafting(k):
     lamp((0, 0.0, 1.1), k.accent, 2.0, 0.2)
 
 
-EMBLEMS = {'mining': mining, 'council': council, 'compare': compare, 'economy': economy, 'crafting': crafting}
+def combat(k):
+    plinth(k)
+    # a hex shield plate on a stand, two crossed cannon barrels in front of it, lit muzzles, a lit core on the plate
+    cyl(0.62, 0.09, (0, 0.12, 0.86), k.hull, verts=6, rot=(R90, 0, math.radians(30)), smooth=False, bevel=0.012)
+    cyl(0.52, 0.03, (0, 0.06, 0.86), k.paint, verts=6, rot=(R90, 0, math.radians(30)), smooth=False)
+    cyl(0.34, 0.035, (0, 0.045, 0.86), k.dark, verts=6, rot=(R90, 0, math.radians(30)), smooth=False)
+    box((0.30, 0.45, 0.30), (0, 0.16, 0.30), k.steel, bevel=0.01)
+    box((0.20, 0.04, 0.05), (0, 0.04, 0.86), k.hot, bevel=0.005)
+    for sx in (-1, 1):
+        a = (sx * 0.64, -0.26, 0.62)                     # the breech end, low and outside
+        b = (-sx * 0.50, -0.26, 1.42)                    # the muzzle, high and across
+        strut(a, b, 0.075, k.steel, verts=16)
+        d = Vector(b) - Vector(a); u = d.normalized()
+        for t in (0.10, 0.30):
+            p = Vector(a) + d * t
+            cyl(0.105, 0.07, p, k.paint, verts=16, rot=d.to_track_quat('Z', 'Y').to_euler(), bevel=0.01)
+        cyl(0.11, 0.12, Vector(b) - u * 0.05, k.hull, verts=16, rot=d.to_track_quat('Z', 'Y').to_euler(), bevel=0.01)
+        sphere(0.06, Vector(b) + u * 0.07, k.soft, seg=16)
+        cyl(0.10, 0.07, a, k.dark, verts=16, rot=d.to_track_quat('Z', 'Y').to_euler())
+    sphere(0.07, (0, -0.26, 1.02), k.hull, seg=16)       # the pivot where they cross
+    lamp((0, -0.55, 1.15), k.accent, 8.0)
+    lamp((0, -0.2, 0.45), k.accent, 2.5, 0.2)
+
+
+def scanning(k):
+    plinth(k)
+    # a radar dish on a turntable mast, a lit feed at its focus, sweep rings spreading on the deck and out of the dish
+    cyl(0.34, 0.10, (0, 0.05, 0.16), k.hull, verts=8, rot=(0, 0, math.radians(22.5)), smooth=False, bevel=0.012)
+    cyl(0.20, 0.30, (0, 0.05, 0.36), k.steel, verts=24, bevel=0.01)
+    strut((0, 0.05, 0.50), (0, 0.05, 0.70), 0.05, k.paint)
+    cyl(0.09, 0.10, (0, 0.05, 0.72), k.dark, verts=16)
+    tilt = math.radians(-58)                           # the dish faces up and toward the camera
+    dc = Vector((0, 0.05, 0.94))
+    rot = (tilt, 0, 0)
+    ax = Vector((0, 0, 1)); ax.rotate(Euler(rot))     # the dish axis (cone top = open side)
+    cyl(0.10, 0.20, dc - ax * 0.05, k.hull, verts=32, r2=0.52, rot=rot, bevel=0.01)
+    cyl(0.44, 0.02, dc + ax * 0.04, k.white, verts=48, rot=rot)
+    torus(0.52, 0.025, dc + ax * 0.05, k.steel, rot=rot)
+    tip = dc + ax * 0.52
+    strut(dc + ax * 0.05, tip, 0.016, k.steel, verts=8)
+    for a in (0, 120, 240):
+        q = Vector((0.30 * math.cos(math.radians(a)), 0.30 * math.sin(math.radians(a)), 0.04)); q.rotate(Euler(rot))
+        strut(dc + q, tip - ax * 0.02, 0.008, k.steel, verts=6)
+    sphere(0.07, tip, k.hot, seg=16)
+    # sweep rings: on the deck around the mast, and arcs stepping out along the dish axis
+    torus(0.62, 0.012, (0, 0.05, 0.125), k.soft)
+    torus(0.76, 0.010, (0, 0.05, 0.125), k.dim)
+    for i, (r, off) in enumerate(((0.18, 0.74), (0.30, 0.94))):
+        torus(r, 0.014, dc + ax * off, k.soft if i == 0 else k.dim, rot=rot)
+    box((0.10, 0.10, 0.06), (0.30, -0.30, 0.17), k.paint, bevel=0.01)
+    sphere(0.03, (0.30, -0.30, 0.22), k.hot, seg=10)
+    lamp((0, -0.55, 1.0), k.accent, 8.0)
+    lamp(tip + Vector((0, -0.1, 0.1)), k.accent, 4.0, 0.1)
+
+
+EMBLEMS = {'mining': mining, 'council': council, 'compare': compare, 'economy': economy, 'crafting': crafting,
+           'combat': combat, 'scanning': scanning}
 bad = [x for x in ONLY if x not in EMBLEMS]
 if bad:
     raise SystemExit('unknown emblem: ' + ', '.join(bad))

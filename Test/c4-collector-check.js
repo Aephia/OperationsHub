@@ -151,6 +151,7 @@ async function main() {
   await researchChecks();
   await unreadChecks();
   await unrecognizedChecks();
+  await scanningChecks(C);
 
   if (OFFLINE) return;
   await kitLiveChecks();
@@ -668,6 +669,157 @@ async function craftingChecks(C) {
   ok(err && err.message === 'rpc down' && disposed === 1, 'a failed read rejects and the client is still released');
   let C4 = null; try { C4 = loadBundle(async () => { throw new Error('no network in this check'); }); } catch (e) { /* reported below */ }
   ok(C4 && typeof C4.crafting === 'function', 'the built browser bundle has C4Collect.crafting');
+}
+
+// ---- 15. scanning: readScanning (stubbed kit, the REAL kit odds) and C4Collect.scanning in the bundle ---------------
+// Test/fixtures/c4-scanning-fixture.json is synthetic (invented addresses and names) in the kit's plain JSON form; it is
+// revived here into kit-like snapshots (bigint fields back to bigint) so the kit's own deriveScanLootOdds runs on it.
+const SCAN_FIX = path.join(ROOT, 'Test', 'fixtures', 'c4-scanning-fixture.json');
+const SCAN_LOCAL = path.join(ROOT, 'Test', 'fixtures', 'local', 'scanning-probe-2026-12-02.json');
+function scanRevive(v, key) {
+  if (Array.isArray(v)) return v.map((x) => scanRevive(x, key));
+  if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = scanRevive(x, k); return o; }
+  if (typeof v === 'string' && /^-?\d+$/.test(v) && (key === 'raw' || key === 'sequence' || /Raw$|UnixSeconds$|Slot$/.test(key || ''))) return BigInt(v);
+  if (typeof v === 'string' && /^-?\d+$/.test(v) && key === 'revealSlots') return BigInt(v);
+  return v;
+}
+// A fake kit over the fixture: every call is logged; `opt` bends it (fail, empty, hang).
+function scanKit(F, opt = {}) {
+  const log = [];
+  const pol = new Map(F.policies.map((p) => [p.patternId, p]));
+  const prof = new Map(F.profiles.map((p) => [p.regionId, p]));
+  const sig = new Map(F.signals.map((s) => [s.fleet.address, s]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let inFlight = 0, maxInFlight = 0;
+  const track = async (fn) => { inFlight++; maxInFlight = Math.max(maxInFlight, inFlight); try { await wait(opt.delay ?? 1); return await fn(); } finally { inFlight--; } };
+  const kit = {
+    createSageContext: () => ({ dispose: async () => { log.push('dispose'); } }),
+    getStarSystems: async () => { log.push('systems'); return [{ regionId: 2 }, { regionId: 1 }, { regionId: 1 }, { regionId: 3 }, { regionId: null }, { regionId: 9 }]; },
+    getScanPatterns: async () => { log.push('patterns'); if (opt.patternsFail) throw new Error('rpc down'); return F.patterns; },
+    maybeGetScanPatternPolicy: (c, id) => track(async () => { log.push('policy ' + id); if (opt.noPolicies) return undefined; if (opt.policyFail === id) throw new Error('rpc down'); return pol.get(id); }),
+    maybeGetScanLootProfile: (c, r) => track(async () => { log.push('profile ' + r); if (opt.noProfiles) return undefined; return prof.get(r); }),
+    maybeGetScanSignalForFleet: (c, f) => track(async () => {
+      log.push('signal ' + f);
+      if (opt.hang) await new Promise(() => {});
+      if (f === F.fleets[6]) throw new Error('rpc down');
+      return sig.get(f);
+    }),
+  };
+  return { kit, log, maxInFlight: () => maxInFlight };
+}
+async function scanningChecks(C) {
+  console.log('\n[15] scanning: readScanning (fake chain, real kit odds) and C4Collect.scanning (offline)');
+  ok(typeof C.readScanning === 'function' && typeof C.scanJson === 'function', 'positive control: readScanning and scanJson are exported');
+  if (typeof C.readScanning !== 'function') return;
+  const F = scanRevive(JSON.parse(fs.readFileSync(SCAN_FIX, 'utf8')));
+  const fl = F.fleets; // contact, nocontact, empty, recovered, huge, none, broken
+  const prog = [];
+  const k1 = scanKit(F, { delay: 3 });
+  let d = null, dErr = null;
+  try { d = await C.readScanning({ fleets: [fl[1], fl[0], 'not an address', fl[1], fl[2], fl[3], fl[4], fl[5], fl[6]], onProgress: (a, b, w) => prog.push([a, b, w]) }, { kit: k1.kit, rpc: {}, now: () => 1700000500 }); } catch (e) { dErr = e; }
+  ok(d !== null, `the read resolves although one fleet read fails and one region has no profile (${dErr ? dErr.message : 'resolved'})`);
+  if (!d) return;
+  let txt = null; try { txt = JSON.stringify(d); } catch (e) { ok(false, 'the document serialises: ' + e.message); return; }
+  ok(d.v === 1 && d.readAt === 1700000500 && ['patterns', 'policies', 'profiles', 'odds', 'signals', 'quality'].every((k) => k in d), 'the document has v, readAt and every section of the contract');
+  ok(JSON.stringify(JSON.parse(txt)) === txt, 'the document survives JSON unchanged (no bigint, no undefined, no function)');
+  let threw = null; try { JSON.stringify(d, (k, v) => { if (typeof v === 'bigint') throw new Error('bigint at ' + k); return v; }); } catch (e) { threw = e.message; }
+  ok(threw === null, `no bigint anywhere in the document (${threw || 'none'})`);
+  ok(d.patterns.length === 3 && d.patterns[0].name === 'Test Sweep' && d.patterns[0].costs[0].cargo.name === 'Test Charge' && d.patterns[0].costs[0].multiplier.value === 0.5
+    && !('noiseMapCount' in d.patterns[0]) && !('loot' in d.patterns[0]) && !('address' in d.patterns[0]), 'patterns: id, name, costs with cargo {id,name}; no noise map, loot list or address');
+  ok(d.policies.length === 3 && d.policies[1].valueBudgetRaw === 40 && d.policies[1].requiredResearchTagIds.join() === '904' && d.policies[0].targetRadius.raw === '72057594037927936' && d.policies[0].targetRadius.value === 1
+    && Object.keys(d.policies[0]).length === 16, `policies: the 16 contract fields, safe bigints as numbers, the 2^56 radius as its string (${Object.keys(d.policies[0]).length} fields)`);
+  ok(d.profiles.length === 3 && d.profiles[1].riskValueMultiplierBasisPoints === 12500 && d.profiles[0].loot.length === 5 && d.profiles[0].loot[0].baseQuantityRaw === 75
+    && JSON.stringify(d.profiles[0].loot[0].cargo) === JSON.stringify({ id: 910, name: 'Test Ore' }) && !('anchors' in d.profiles[0]), 'profiles: loot rows with cargo {id,name}; anchors dropped');
+  ok(d.quality.regionsAsked === 4 && k1.log.includes('systems') && k1.log.includes('profile 9'), `regions default to every region id of the star systems (1, 2, 3, 9; null dropped) (${d.quality.regionsAsked})`);
+  ok(d.quality.profilesRead === 3 && d.quality.notes.some((n) => /1 regions have no loot profile/.test(n)), `a region without a profile is a note, not a failure (${d.quality.notes.join(' | ')})`);
+  // signals: priority order, dedupe, a failed read counted, no signal = not listed
+  ok(d.signals.map((s) => s.fleet).join() === [fl[1], fl[0], fl[2], fl[3], fl[4]].join(), 'signals keep the asked order (duplicates and non-addresses dropped; none and failed not listed)');
+  ok(d.quality.fleetsAsked === 7 && d.quality.fleetsRead === 6 && d.quality.withSignal === 5 && d.quality.failed === 1 && d.quality.capped === false,
+    `quality counts: asked 7, read 6, with a signal 5, failed 1 (${JSON.stringify(d.quality).slice(0, 200)})`);
+  ok(d.quality.notes.some((n) => /1 fleet entries were not addresses/.test(n)), 'a non-address fleet entry is skipped and noted');
+  const sc = d.signals[1], sn = d.signals[0], se = d.signals[2], sr = d.signals[3], sh = d.signals[4];
+  ok(sc.status === 'contact' && sc.sequence === 628 && sc.attempt.eligibleRows === 3 && sc.attempt.effectiveScanPower === 1748 && sc.attempt.detectedAt === 1700000100
+    && JSON.stringify(sc.contact) === JSON.stringify({ cargo: { id: 911, name: 'Test Chip' }, rarity: 'uncommon', category: 'technology', baseQuantity: 20, nominalQuantity: 45, expiresAt: 1700001900 })
+    && sc.noContact === null && sc.receipt === null && typeof sc.owner === 'string', 'a contact signal: attempt and contact in the contract shape');
+  ok(sn.status === 'no-contact' && sn.noContact.xpAwarded === 15 && sn.noContact.resolvedAt === 1700000200 && sn.contact === null, 'a no-contact signal: xpAwarded and resolvedAt');
+  ok(se.status === 'empty' && se.attempt === null && se.cooldownEndsAt === 0 && se.recoveryHistory.lastRecoveryAt === 1700000000, 'an empty signal: no attempt, recovery history kept');
+  ok(sr.receipt && sr.receipt.acceptedQuantity === 70 && sr.receipt.clippedQuantity === 5 && sr.receipt.cargo.name === 'Test Ore', 'a recovered signal carries its receipt (what was delivered)');
+  ok(sh.sequence === '9007199254740993', `a counter beyond the safe range is its decimal string, not a rounded number (${sh.sequence})`);
+  // odds: the kit's draw, one row per ACTIVE policy x profile
+  const o01 = d.odds.find((o) => o.patternId === 0 && o.regionId === 1);
+  ok(d.odds.length === 6 && !d.odds.some((o) => o.patternId === 2), `odds: one row per active pattern x region (6; the draft policy has none) (${d.odds.length})`);
+  ok(d.odds.every((o) => o.basis === 'all research unlocked, no exhaustion'), 'every odds row names its basis');
+  ok(o01 && o01.status === 'available' && o01.contactProbability === 0.85 && o01.eligibleRows.join() === '0,1,2,4'
+    && o01.resources.length === 3 && o01.resources.find((r) => r.cargo.name === 'Test Ore').weight === 493216,
+    `odds (0, region 1): contact 0.85, rows 0,1,2,4 (the epic row is over the rarity cap), two Test Ore rows summed (${o01 && o01.eligibleRows})`);
+  const sum = o01 ? o01.resources.reduce((t, r) => t + r.conditionalProbability, 0) : 0;
+  ok(Math.abs(sum - 1) < 1e-12 && Math.abs(o01.resources.reduce((t, r) => t + r.perScanProbability, 0) - 0.85) < 1e-12, `odds shares add up to 1 and to the contact chance (${sum})`);
+  const o02 = d.odds.find((o) => o.patternId === 0 && o.regionId === 2);
+  ok(o02 && o02.eligibleRows.join() === '0', `odds (0, region 2): the risk multiplier lifts the value budget to 12.5 (row value 12 in, 13 out) (${o02 && o02.eligibleRows})`);
+  const o13 = d.odds.find((o) => o.patternId === 1 && o.regionId === 3);
+  ok(o13 && o13.status === 'available' && o13.eligibleRows.join() === '0', 'odds (1, region 3): a research-gated policy is available with all research unlocked');
+  ok(prog.length === 1 + 8 + 4 + 7 && prog[prog.length - 1][0] === prog[prog.length - 1][1] && prog.every(([a, b], i) => a === i + 1 && b === 20), `onProgress counts every read up to the total (${prog.length} calls, total ${prog[0] && prog[0][1]})`);
+  ok(k1.maxInFlight() <= 4 && k1.maxInFlight() >= 2, `reads run in parallel, at most 4 at a time (${k1.maxInFlight()})`);
+  ok(k1.log.filter((x) => x === 'dispose').length === 1, 'the chain client is released once');
+  // the cap and the priority order
+  const k2 = scanKit(F);
+  const d2 = await C.readScanning({ fleets: fl.slice(0, 5), maxFleets: 2, regions: [1] }, { kit: k2.kit, rpc: {} });
+  ok(d2.quality.capped === true && d2.quality.fleetsAsked === 2 && d2.signals.map((s) => s.fleet).join() === fl.slice(0, 2).join() && !k2.log.includes('signal ' + fl[2]),
+    'maxFleets caps the read to the FIRST fleets asked, and says so (capped)');
+  ok(d2.quality.regionsAsked === 1 && !k2.log.includes('systems') && d2.profiles.length === 1, 'given regions are read as given (no star system read)');
+  // a failed policy read is counted, never aborts
+  const k3 = scanKit(F, { policyFail: 1, patternsFail: true });
+  const d3 = await C.readScanning({ fleets: [], regions: [1, 2] }, { kit: k3.kit, rpc: {} });
+  ok(d3.policies.length === 2 && d3.quality.notes.some((n) => /1 policy reads failed/.test(n)) && d3.quality.notes.some((n) => /patterns could not be read/.test(n)) && d3.patterns.length === 0,
+    'a failed policy or pattern read is a note; the document still comes');
+  // zero policies / zero profiles reject; the client is released
+  for (const [label, o] of [['policies', { noPolicies: true }], ['profiles', { noProfiles: true }]]) {
+    const k = scanKit(F, o); let err = null;
+    try { await C.readScanning({ fleets: [fl[0]] }, { kit: k.kit, rpc: {} }); } catch (e) { err = e; }
+    ok(err && new RegExp('no scan .*' + label).test(err.message) && k.log.includes('dispose'), `zero ${label} rejects (never an empty loot table drawn as data) and releases the client (${err && err.message})`);
+  }
+  // stopped (the page's timeout): no new reads, rejects
+  const ac = new AbortController(); const k4 = scanKit(F, { hang: true }); let err4 = null;
+  const pr = C.readScanning({ fleets: fl.slice(0, 5), regions: [1] }, { kit: k4.kit, rpc: {}, signal: ac.signal }).catch((e) => { err4 = e; });
+  await new Promise((r) => setTimeout(r, 100)); ac.abort();
+  const hungReads = k4.log.filter((x) => x.startsWith('signal')).length;
+  ok(hungReads === 4, `a hung read holds at most the 4 workers (${hungReads} signal reads started of 5)`);
+  // stopped while reads still answer (slowly): no read starts after the stop, and the read rejects instead of resolving
+  const ac5 = new AbortController(); const k5 = scanKit(F, { delay: 40 }); let err5 = null, doc5 = null;
+  const p5 = C.readScanning({ fleets: fl.slice(0, 5), regions: [1], concurrency: 1 }, { kit: k5.kit, rpc: {}, signal: ac5.signal }).then((x) => { doc5 = x; }, (e) => { err5 = e; });
+  while (!k5.log.some((x) => x.startsWith('signal'))) await new Promise((r) => setTimeout(r, 5));
+  ac5.abort(); await p5;
+  const after5 = k5.log.filter((x) => x.startsWith('signal')).length;
+  ok(doc5 === null && err5 && /stopped/.test(err5.message) && after5 <= 2 && k5.log.includes('dispose'), `a stop (the page's time limit) starts no further read, rejects and releases the client (${after5} signal read(s) of 5; ${err5 && err5.message})`);
+  // the bundle: C4Collect.scanning is there; a hung chain times out; an unreachable chain rejects with a reason
+  let B = null; try { B = loadBundle(async () => new Promise(() => {})); } catch (e) { ok(false, 'bundle loads: ' + e.message); }
+  ok(B && typeof B.scanning === 'function', 'the built browser bundle has C4Collect.scanning');
+  if (B && typeof B.scanning === 'function') {
+    const t = Date.now(); let e1 = null;
+    try { await B.scanning({ fleets: [fl[0]], regions: [1], timeoutMs: 1000 }); } catch (e) { e1 = e; }
+    ok(e1 && /timed out/.test(e1.message) && Date.now() - t < 5000, `bundle: a hung chain read rejects at the limit (${e1 && e1.message}, ${Date.now() - t} ms)`);
+    const B2 = loadBundle(async () => { throw new Error('no network in this check'); }); let e2 = null;
+    try { await B2.scanning({ fleets: [fl[0]], regions: [1, 2], timeoutMs: 20000 }); } catch (e) { e2 = e; }
+    ok(e2 && /no scan pattern policies/.test(e2.message), `bundle: an unreachable chain rejects as "no policies", not as data (${e2 && e2.message})`);
+  }
+  // positive control on the LOCAL probe (NDA, git-ignored; skipped where it is absent): the kit's all-research odds for
+  // the (pattern, region) a real attempt names must hold every row that attempt was eligible for.
+  if (!fs.existsSync(SCAN_LOCAL)) { skips++; console.log('  SKIP local probe fixture absent: ' + path.relative(ROOT, SCAN_LOCAL)); return; }
+  const L = scanRevive(JSON.parse(fs.readFileSync(SCAN_LOCAL, 'utf8')));
+  const kit = await import(pathToFileURL(path.join(KIT_DIR, 'node_modules', '@aephia', 'atlas-kit', 'dist', 'scanning', 'index.js')).href);
+  const rows = C.scanOddsRows(L.policies, L.profiles, kit.deriveScanLootOdds, []);
+  const att = L.signals.filter((s) => s.attempt);
+  let superset = 0, missing = 0, tighter = 0;
+  for (const s of att) {
+    const o = rows.find((r) => r.patternId === s.attempt.patternId && r.regionId === s.attempt.regionId);
+    const have = new Set(o && o.eligibleRows || []);
+    if (s.attempt.eligibleLootRowIndexes.every((i) => have.has(i))) superset++; else missing++;
+    if (have.size > s.attempt.eligibleLootRowIndexes.length) tighter++;
+  }
+  ok(att.length > 0 && superset === att.length, `local probe: every real attempt's eligible rows are inside the kit's all-research odds (${superset} of ${att.length}; ${tighter} attempts had fewer rows than all-research)`);
+  const none = C.scanOddsRows(L.policies, L.profiles, (p, l, o) => kit.deriveScanLootOdds(p, l, { ...o, unlockedResearchTagIds: [] }), []);
+  const noneSup = att.filter((s) => { const o = none.find((r) => r.patternId === s.attempt.patternId && r.regionId === s.attempt.regionId); const h = new Set(o && o.eligibleRows || []); return s.attempt.eligibleLootRowIndexes.every((i) => h.has(i)); }).length;
+  ok(noneSup < att.length, `negative control: with NO research unlocked the same check fails for some attempt (${noneSup} of ${att.length} hold)`);
 }
 
 async function bundleChecks() {

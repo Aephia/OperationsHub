@@ -7,7 +7,8 @@
 (function (root) {
     'use strict';
 
-    var SECTIONS = ['mining', 'council', 'governance', 'stakes', 'compare', 'economy', 'crafting'];
+    // combat and scanning come last: both are drawn from reads the page makes only when the section is opened (like crafting)
+    var SECTIONS = ['mining', 'council', 'governance', 'stakes', 'compare', 'economy', 'crafting', 'combat', 'scanning'];
     var SIZE_ORDER = ['xx-small', 'x-small', 'small', 'medium', 'large', 'capital', 'commander', 'titan'];
     var FACS = ['mud', 'oni', 'ustur', 'unaligned'];
     var FAC_NAME = { mud: 'MUD', oni: 'ONI', ustur: 'Ustur', unaligned: 'Unaligned' };
@@ -57,7 +58,18 @@
     }
 
     // ---------------------------------------------------------------- build
-    function build(latest, bodies, crafting) {
+    // balance (optional): { combat, scanning }, each null | { pending: true, progress } | { failed: true, why } |
+    // { model: the C4Balance block set, ...page extras }. The models are built by the page with c4-balance-model.js.
+    function balState(w) {
+        var o = obj(w);
+        if (!o) return { state: 'none' };
+        if (o.failed === true) return { state: 'failed', why: str(o.why) };
+        if (o.pending === true) return { state: 'pending', progress: obj(o.progress) };
+        var m = obj(o.model);
+        if (!m || m.v !== 1) return { state: 'failed', why: 'the balance model gave no answer' };
+        return { state: 'ok', m: m, page: o };
+    }
+    function build(latest, bodies, crafting, balance) {
         var L = obj(latest) || {};
         var fleets = arr(L.fleets).filter(obj), owners = arr(L.owners).filter(obj), stakes = arr(L.stakes).filter(obj);
         var bodyList = bodies && Array.isArray(bodies.bodies) ? bodies.bodies.filter(obj) : null;
@@ -73,6 +85,8 @@
             compare: null,
             economy: null,
             crafting: buildCrafting(crafting),
+            combat: balState(balance && balance.combat),
+            scanning: balState(balance && balance.scanning),
             gov: buildGov(L.gov, arr(L.systems).filter(obj), ownerName)
         };
         model.compare = buildCompare(fleets, owners, stakes, ownerFac, model.mining.rows, model.stakes, ownerName);
@@ -773,6 +787,9 @@
         }
         var all = el && typeof el.querySelector === 'function' ? el.querySelector('[data-an-foldall]') : null;
         if (all) { var any = SECTIONS.some(function (s) { return !isFolded(s); }); all.textContent = any ? 'Collapse all' : 'Expand all'; all.setAttribute('aria-pressed', any ? 'false' : 'true'); }
+        // opening a section tells the page (opts.onOpen): Combat and Scanning start their reads on their first opening, not the tab's
+        var cb = !on && el && el._c4an && el._c4an.opts ? el._c4an.opts.onOpen : null;
+        if (typeof cb === 'function') { try { cb(id); } catch (e) { /* the page's own failure is its to report */ } }
     }
     // what the median charts draw: 'med' = the median of the group, 'day' = the group's total a day at the rate of the read.
     // Kept for the page's lifetime like the display modes; nothing is stored on the visitor's PC.
@@ -1519,6 +1536,207 @@
             [[kfmt(c.jobs), 'crafting jobs'], [kfmt(c.used), 'recipes used'], [c.read != null ? pctTxt(c.used / c.read * 100) : null, 'of all recipes']]);
     }
 
+    // ---------------------------------------------------------------- combat and scanning (2026-12-02)
+    // Drawn only from the C4Balance model (c4-balance-model.js, its header is the contract): every number in a sentence
+    // below is one of its fields, formatted; nothing is computed or typed here. A block with missing:true says why.
+    var ROLE_CLS = { Bomber: 'f-s2', Fighter: 'f-s1', Miner: 'f-s3' };
+    var RARITY = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'anomalous'];
+    function roleCls(r) { return Object.prototype.hasOwnProperty.call(ROLE_CLS, r) ? ROLE_CLS[r] : 'f-s7'; }
+    function rarCls(r) { return RARITY.indexOf(r) >= 0 ? 'r-' + r : 'r-none'; }
+    function rarTag(r, E) { return '<span class="c4an-rar ' + rarCls(r) + '">' + E(r || 'unknown') + '</span>'; }
+    function plN(n, one, many) { return fnum(n) + ' ' + (n === 1 ? one : (many || one + 's')); }
+    // a rate the chain stores exactly (0.15625): up to six significant digits, not rounded to two
+    function exactTxt(v) { return fin(v) ? String(Number(v.toPrecision(6))) : '-'; }
+    function okB(b) { return !!(obj(b) && !b.missing); }
+    function missNote(b, what) { return note(what + ' cannot be shown: ' + (b && b.why ? b.why : 'its input was not read') + '.'); }
+    function hullTxt(x) { return x && x.hull ? x.hull + (x.config ? ' (' + x.config + ')' : '') : 'an unnamed hull'; }
+    function hoursTxt(h) { return !fin(h) ? '-' : (h >= 100 ? fnum(Math.round(h)) : h >= 10 ? h.toFixed(1) : h.toFixed(2)) + ' h'; }
+    function secsTxt(s) { return !fin(s) ? '-' : s >= 7200 ? fnum(s / 3600) + ' h' : s >= 120 ? fnum(s / 60) + ' min' : fnum(s) + ' s'; }
+    function bpsPct(b) { return fin(b) ? Number((b / 100).toFixed(2)) + '%' : '-'; }
+    function ratioTxt(v) { return fin(v) ? 'x' + (v >= 10 ? v.toFixed(0) : v.toFixed(2)) : '-'; }
+    function shareTxt(v) { return fin(v) ? pctTxt(v * 100) : '-'; }
+    function atlasTxt(v) { return fin(v) ? fnum(v) + ' ATLAS' : 'no price'; }
+    // the damage range of each hull size on one log axis, with the ammunition use of that size beside it
+    function ammoRows(ctx, rows) {
+        var W = ctx.W, E = ctx.esc, labW = 74, valW = 104, plotW = Math.max(80, W - labW - valW), lo = Infinity, hi = 0;
+        rows.forEach(function (r) { if (fin(r.damage.minNonZero) && r.damage.minNonZero > 0) lo = Math.min(lo, r.damage.minNonZero); if (fin(r.damage.max)) hi = Math.max(hi, r.damage.max); });
+        if (!(hi > 0) || !isFinite(lo)) return note('No configuration in the table deals damage.');
+        var ax = logAxis(lo, hi), rowH = 24, top = 4, H = top + rows.length * rowH + 22, b = '';
+        ax.ticks.forEach(function (t) { var x = labW + axisPos(ax, t, plotW); b += '<line class="an-grid" x1="' + r1(x) + '" y1="' + top + '" x2="' + r1(x) + '" y2="' + (H - 18) + '"/>' + tx(x, H - 4, kfmt(t), 'an-tick', 'middle', ctx); });
+        rows.forEach(function (r, i) {
+            var y = top + i * rowH, my = y + rowH / 2, d = r.damage;
+            var ammo = r.values.length === 1 ? exactTxt(r.values[0]) + ' a second' : r.values.length ? r.values.length + ' rates' : '-';
+            b += tx(labW - 8, my + 4, r.size, 'an-lab', 'end', ctx);
+            if (fin(d.minNonZero) && d.minNonZero > 0) {
+                var x1 = labW + axisPos(ax, d.minNonZero, plotW), x2 = labW + axisPos(ax, d.max, plotW);
+                b += '<rect class="f-s2" x="' + r1(x1) + '" y="' + r1(my - 6) + '" width="' + r1(Math.max(3, x2 - x1)) + '" height="12" rx="3"><title>' + E(r.size + ': damage ' + fnum(d.minNonZero) + ' to ' + fnum(d.max) + ' over ' + plN(r.configurations, 'configuration') + ' of ' + plN(r.hulls, 'hull') + (r.zeroDamage ? ' (' + r.zeroDamage + ' deal none)' : '') + '; ammunition ' + ammo) + '</title></rect>';
+            }
+            b += tx(W - 4, my + 4, ammo, 'an-val', 'end', ctx);
+        });
+        return svg(ctx, W, H, 'Damage range and ammunition use by hull size', '<line class="an-axis" x1="' + labW + '" y1="0" x2="' + labW + '" y2="' + (H - 18) + '"/>' + b);
+    }
+    function secCombat(ctx, M) {
+        var c = M.combat, E = ctx.esc, title = 'Combat';
+        var intro = 'What a ship spends on ammunition against the damage it deals, how the roles compare at the same size, what players fly and what was destroyed. From the chain\'s ship table and the collector\'s read.';
+        if (!c || c.state === 'none') return section('combat', title, intro, [card('Combat balance', note('Opening this section loads the chain\'s ship table (about 100 KB) and draws it here.'))]);
+        if (c.state === 'pending') return section('combat', title, intro, [card('Combat balance', note('Loading the chain\'s ship table...'))]);
+        if (c.state === 'failed') return section('combat', title, intro, [card('Combat balance', note('The chain\'s ship table could not be loaded this time' + (c.why ? ' (' + E(c.why) + ')' : '') + '. Reload the page to try again.'))]);
+        var m = c.m, A = m.ammunition, R = m.roles, U = m.inUse, L = m.losses, cards = [];
+        // a. ammunition against damage
+        if (!okB(A)) cards.push(card('Ammunition against damage', missNote(A, 'Ammunition against damage')));
+        else {
+            var v = A.verdict;
+            var verdict = v.flat
+                ? 'Every one of the ' + fnum(v.configurations) + ' ship configurations in the chain\'s ship table uses ammunition at the same rate, ' + exactTxt(v.ammoUse) + ' a second, whatever damage it deals: from ' + fnum(v.damageMinNonZero) + ' for the weakest that deals any to ' + fnum(v.damageMax) + ' for the strongest, ' + (fin(v.damageSpread) ? fnum(v.damageSpread) + ' times as much' : 'no spread') + '. ' + plN(v.zeroDamage, 'configuration') + ' ' + (v.zeroDamage === 1 ? 'deals' : 'deal') + ' no damage and ' + (v.zeroDamage === 1 ? 'uses' : 'use') + ' the same.'
+                : 'Ammunition use differs between configurations: ' + plN(A.values.length, 'distinct rate') + ', from ' + exactTxt(A.values[0]) + ' to ' + exactTxt(A.values[A.values.length - 1]) + ' a second, over ' + plN(v.configurations, 'configuration') + '; damage runs from ' + fnum(v.damageMinNonZero) + ' to ' + fnum(v.damageMax) + '.';
+            cards.push(card('Ammunition against damage', '<p class="c4an-lead">' + E(verdict) + '</p>' + chart('', ammoRows(ctx, A.bySize),
+                'Each bar spans the damage of every configuration of that hull size that deals any (log scale); the figure at the right is its ammunition use. Damage is the sum of the chain\'s damage stats of a configuration. Strongest: ' + E(hullTxt(A.damage.maxAt)) + '; weakest that deals any: ' + E(hullTxt(A.damage.minNonZeroAt)) + '. From the chain\'s ship table, read ' + utcText(A.asOf) + '.')));
+        }
+        // b. roles at the same size
+        if (!okB(R)) cards.push(card('Roles at the same size', missNote(R, 'The role table')));
+        else {
+            var aps = []; R.rows.forEach(function (r) { if (fin(r.medianAtlasPerSecond) && aps.indexOf(r.medianAtlasPerSecond) < 0) aps.push(r.medianAtlasPerSecond); });
+            var priced = R.ammoAsk != null && aps.length > 1;
+            var trs = R.rows.map(function (r) {
+                var tip = r.size + ' ' + r.role + ' (' + plN(r.hulls, 'hull') + '): highest ' + hullTxt(r.top) + ' at ' + fnum(r.top && r.top.damage) + ' damage; lowest ' + hullTxt(r.bottom) + ' at ' + fnum(r.bottom && r.bottom.damage);
+                return '<tr title="' + E(tip) + '"><th scope="row"><i class="c4an-sw ' + roleCls(r.role) + '"></i> ' + E(r.size) + ' ' + E(r.role) + ' <em class="c4an-n">n=' + r.hulls + '</em></th><td>' + fnum(r.medianDamage) + '</td><td>' + fnum(r.medianHp) + '</td><td>' + fnum(r.medianSp) + '</td><td>' + fnum(r.medianDamagePerAmmo) + '</td>' + (priced ? '<td>' + fnum(r.medianAtlasPerSecond) + '</td>' : '') + '</tr>';
+            }).join('');
+            var tbl = '<div class="c4an-tw c4an-sc" tabindex="0" role="region" aria-label="Roles at the same size, scrolls"><table class="c4an-tbl"><thead><tr><th scope="col">Size and role</th><th scope="col">Median damage</th><th scope="col">Hull points</th><th scope="col">Shield points</th><th scope="col">Damage per unit of ammunition a second</th>' + (priced ? '<th scope="col">ATLAS of ammunition a second</th>' : '') + '</tr></thead><tbody>' + trs + '</tbody></table></div>';
+            var bvf = R.bomberVsFighter.length ? '<h5 class="c4an-ch">Bomber against fighter, same size</h5><div class="c4an-tw"><table class="c4an-tbl"><thead><tr><th scope="col">Size</th><th scope="col">Damage</th><th scope="col">Hull points</th><th scope="col">Shield points</th></tr></thead><tbody>' +
+                R.bomberVsFighter.map(function (x) {
+                    var tip = x.size + ': bomber median ' + fnum(x.bomber.medianDamage) + ' damage over ' + plN(x.bomber.hulls, 'hull') + ' (top ' + hullTxt(x.bomber.top) + '), fighter median ' + fnum(x.fighter.medianDamage) + ' over ' + plN(x.fighter.hulls, 'hull') + ' (top ' + hullTxt(x.fighter.top) + ')';
+                    return '<tr title="' + E(tip) + '"><th scope="row">' + E(x.size) + '</th><td>' + ratioTxt(x.damageRatio) + '</td><td>' + ratioTxt(x.hpRatio) + '</td><td>' + ratioTxt(x.spRatio) + '</td></tr>';
+                }).join('') + '</tbody></table></div>' : note('No hull size has both a bomber and a fighter.');
+            cards.push(card('Roles at the same size', chart('', tbl, 'One row per hull size and role: the median over its hulls, taking ' + E(R.rule) + '. Hover a row for the hulls at the top and bottom.' + (priced ? ' ATLAS at the marketplace ask for ammunition, ' + exactTxt(R.ammoAsk) + ' ATLAS a unit.' : R.ammoAsk != null && aps.length === 1 ? ' At the marketplace ask for ammunition (' + exactTxt(R.ammoAsk) + ' ATLAS a unit) every hull burns the same ' + exactTxt(aps[0]) + ' ATLAS a second while firing.' : ' No marketplace price for ammunition in this read, so no ATLAS figure.') + (R.unresolvedHulls.length ? ' ' + plN(R.unresolvedHulls.length, 'hull') + ' with no role left out: ' + E(R.unresolvedHulls.join(', ')) + '.' : '')) +
+                chart('', bvf, 'Bomber median divided by fighter median at each size that has both: above x1.00 the bomber has more. From the chain\'s ship table, read ' + utcText(R.asOf) + '.')));
+        }
+        // c. what players fly
+        if (!okB(U)) cards.push(card('What players fly', missNote(U, 'What players fly')));
+        else {
+            var shipRows = U.damageByRole.slice().sort(function (a, b) { return b.ships - a.ships || (a.role < b.role ? -1 : 1); }).map(function (g) { return { label: g.role, v: g.ships, cls: roleCls(g.role), tip: g.role + ': ' + plN(g.ships, 'ship') }; });
+            var dmgRows = U.damageByRole.map(function (g) { return { label: g.role, v: g.damage, cls: roleCls(g.role), tag: shareTxt(g.share), tip: g.role + ': ' + fnum(g.damage) + ' damage, ' + shareTxt(g.share) + ' of all player ship damage' }; });
+            var am = U.ammo, hh = U.holdHours, hd = U.heldHours;
+            var ammoTxt = am.fleetsWithDamage ? plN(am.fleetsWithDamage, 'player fleet') + ' deal damage. They hold ' + fnum(am.held) + ' ammunition of a capacity of ' + fnum(am.capacity) + ' (' + shareTxt(am.heldShare) + '); ' + plN(am.emptyFleets, 'fleet') + ' hold none. ' +
+                (hh.fleets ? 'A full hold lasts a median ' + hoursTxt(hh.median) + ' of combat (' + hoursTxt(hh.min) + ' to ' + hoursTxt(hh.max) + ', ' + plN(hh.fleets, 'fleet') + ')' : 'No fleet has an ammunition use to time a hold by') +
+                (hd.fleets ? '; what they hold now lasts a median ' + hoursTxt(hd.median) + ' (' + plN(hd.fleets, 'fleet') + ').' : '.') : 'No player fleet in this read deals damage.';
+            cards.push(card('What players fly', chart('Ships by role', barList(ctx, shipRows, { label: 'Player ships by role' }), plN(U.ships, 'ship') + ' in ' + plN(U.fleets, 'player fleet') + ' that are not destroyed or respawning' + (U.skipped.unresolvedShips ? '; ' + plN(U.skipped.unresolvedShips, 'ship') + ' with no known role are counted in the total only' : '') + '.') +
+                chart('Damage by role', barList(ctx, dmgRows, { label: 'Player ship damage by role', fmt: kfmt }), 'The damage of every ship in those fleets added up by role, with its share of the total ' + kfmt(U.totalDamage) + '.') +
+                chart('Ammunition', '<p class="c4an-lead">' + E(ammoTxt) + '</p>', 'A hold lasts its capacity divided by the fleet\'s ammunition use a second, while the fleet keeps firing. From the collector\'s read of ' + utcText(U.asOf) + '.')));
+        }
+        // d. losses
+        if (!okB(L)) cards.push(card('Losses', missNote(L, 'Losses')));
+        else {
+            var when = L.destroyed && L.seenAtFirstRead === L.destroyed ? 'All ' + plN(L.destroyed, 'fleet') + ' were already destroyed when the collector first looked, so when they were destroyed is not known and no trend is drawn.'
+                : plN(L.inWindow, 'fleet') + ' destroyed while the collector was watching; ' + plN(L.seenAtFirstRead, 'fleet') + ' already destroyed at its first look (time unknown).';
+            var lr = L.byRoleSize.map(function (r) { return '<tr><th scope="row"><i class="c4an-sw ' + roleCls(r.role) + '"></i> ' + E(r.size) + ' ' + E(r.role) + '</th><td>' + fnum(r.player) + '</td><td>' + fnum(r.npc) + '</td></tr>'; }).join('');
+            var lt = L.byRoleSize.length ? '<div class="c4an-tw"><table class="c4an-tbl"><thead><tr><th scope="col">Flag ship</th><th scope="col">Player fleets</th><th scope="col">NPC fleets</th></tr></thead><tbody>' + lr + '</tbody></table></div>' : note('No destroyed fleet has a flag ship with a known role.');
+            var at = L.attackers;
+            var atRows = at.byRole.map(function (r) { return { label: r.size + ' ' + r.role, v: r.links, cls: roleCls(r.role), tip: r.size + ' ' + r.role + ': in ' + plN(r.links, 'pairing') }; });
+            var atTxt = at.kills ? plN(at.kills, 'destroyed fleet') + ' had other fleets stamped in the same combat second: ' + plN(at.links, 'pairing') + ', ' + fnum(at.player) + ' with a player fleet and ' + fnum(at.npc) + ' with an NPC fleet; ' + fnum(at.resolved) + ' with a known flag ship role, ' + fnum(at.unresolved) + ' unresolved.' : 'No destroyed fleet has another fleet stamped in the same combat second.';
+            cards.push(card('Losses', '<p class="c4an-lead">' + E(plN(L.destroyed, 'fleet') + ' destroyed on record: ' + fnum(L.victims.player) + ' player, ' + fnum(L.victims.npc) + ' NPC. ' + when + (L.probableKills ? ' ' + plN(L.probableKills, 'more fleet') + ' vanished right after combat and ' + (L.probableKills === 1 ? 'is' : 'are') + ' not counted.' : '')) + '</p>' +
+                chart('Destroyed by role and size', lt, 'Role and size of each destroyed fleet\'s flag ship, players and NPCs apart' + (L.unresolvedVictims ? '; ' + plN(L.unresolvedVictims, 'fleet') + ' with no known flag ship role not shown' : '') + '.') +
+                chart('Who was there', (atRows.length ? barList(ctx, atRows, { label: 'Fleets stamped with a destroyed fleet, by role' }) : '') + '<p class="c4an-lead">' + E(atTxt) + '</p>', 'The chain keeps no attacker record: these are fleets stamped in the same combat second, and allies can share a stamp. From the collector\'s events, read ' + utcText(L.asOf) + '.')));
+        }
+        return section('combat', title, intro, cards, [
+            [okB(A) && A.verdict.flat ? exactTxt(A.verdict.ammoUse) : null, 'ammunition a second, every ship'],
+            [okB(U) && fin(U.bomberDamageShare) ? shareTxt(U.bomberDamageShare) : null, 'of player damage from bombers'],
+            [okB(L) ? kfmt(L.destroyed) : null, 'fleets destroyed']]);
+    }
+
+    // the pattern and the region picked in the Scanning section, kept for the page's lifetime like the display modes
+    var scanPat = null, scanReg = 'all';
+    function setScanPick(p, r) { if (p != null && isId(p)) scanPat = p; if (r === 'all' || isId(r)) scanReg = r; }
+    function getScanPick() { return { pattern: scanPat, region: scanReg }; }
+    function regShort(page, id) { var n = page && obj(page.regionNames) && str(page.regionNames[id]); return '<span' + (n ? ' title="' + esc(n) + '"' : '') + '>Region ' + id + '</span>'; }
+    function regName(page, id) { var n = page && obj(page.regionNames) && str(page.regionNames[id]); return 'Region ' + id + (n ? ' (' + n + ')' : ''); }
+    function secScanning(ctx, M) {
+        var s = M.scanning, E = ctx.esc, title = 'Scanning';
+        var intro = 'What scanning can find, where it pays, and what the fleets this page asks about are scanning and recovering. Read from the chain when this section is opened.';
+        var plan = 'Opening this section reads the scan patterns, the loot table of every region, the odds per pattern and region, and the latest scan of the player fleets whose owners have the most data runner experience (about 80 requests plus one per fleet).';
+        if (!s || s.state === 'none') return section('scanning', title, intro, [card('Scanning', note(plan))]);
+        if (s.state === 'pending') {
+            var p = s.progress, pt = p && fin(p.done) && fin(p.total) ? fnum(p.done) + ' of ' + fnum(p.total) + (str(p.what) ? ': ' + E(p.what) : '') : 'starting';
+            return section('scanning', title, intro, [card('Scanning', note(plan) + '<p class="c4an-empty" data-an-prog="1" aria-live="polite">Reading scanning from the chain... ' + pt + '</p>')]);
+        }
+        if (s.state === 'failed') return section('scanning', title, intro, [card('Scanning', note('Scanning could not be read from the chain this time' + (s.why ? ' (' + E(s.why) + ')' : '') + '.') + '<p><button type="button" class="c4an-fa" data-an-retry="scanning">Try again</button></p>')]);
+        var m = s.m, page = s.page || {}, P = m.patterns, T = m.lootTable, A = m.activity, cards = [];
+        var readAt = 'Read from the chain ' + utcText(m.readAt) + '.';
+        var pats = okB(P) ? P.rows : [];
+        if (scanPat == null || !pats.some(function (r) { return r.patternId === scanPat; })) scanPat = pats.length ? pats[0].patternId : null;
+        var patName = function (id) { var r = pats.filter(function (x) { return x.patternId === id; })[0]; return r ? r.name || ('pattern ' + id) : 'pattern ' + id; };
+        // e. scan patterns
+        if (!okB(P)) cards.push(card('Scan patterns', missNote(P, 'The scan patterns')));
+        else {
+            var unnamed = [];
+            var pr = P.rows.map(function (r) {
+                var res = r.research.map(function (x) { if (!x.name) unnamed.push(x.id); return x.name ? E(x.name) : 'tag ' + E(x.id); }).join(', ') || 'none';
+                var cost = r.costs.map(function (x) { return E(x.cargo && x.cargo.name ? x.cargo.name : 'unknown cargo') + ' x' + fnum(x.multiplier); }).join(', ') || '-';
+                return '<tr><th scope="row">' + E(r.name || ('pattern ' + r.patternId)) + '</th><td>' + shareTxt(r.contactChance) + '</td><td>' + rarTag(r.maximumRarity, E) + '</td><td>' + fnum(r.xpOnRecovery) + ' / ' + fnum(r.xpOnMiss) + '</td><td>' + secsTxt(r.signalLifetimeSeconds) + '</td><td>' + bpsPct(r.exhaustion.perRecovery) + ' / ' + bpsPct(r.exhaustion.maximum) + ' / ' + secsTxt(r.exhaustion.decaySeconds) + '</td><td>' + cost + (r.cooldownMultiplier != null ? '; cooldown x' + fnum(r.cooldownMultiplier) : '') + '</td><td>' + res + '</td></tr>';
+            }).join('');
+            cards.push(card('Scan patterns', chart('', '<div class="c4an-tw"><table class="c4an-tbl"><thead><tr><th scope="col">Pattern</th><th scope="col">Contact chance</th><th scope="col">Rarest find</th><th scope="col">XP on a find / a miss</th><th scope="col">Signal lasts</th><th scope="col">Exhaustion per find / most / wears off over</th><th scope="col">Costs</th><th scope="col">Research needed</th></tr></thead><tbody>' + pr + '</tbody></table></div>',
+                'One row per pattern as the chain\'s policy states it. Each find raises the region\'s exhaustion for that fleet, lowering the contact chance, up to the most; it wears off over the time shown.' + (unnamed.length ? ' Research is shown by the chain\'s tag number (' + unnamed.map(function (x) { return 'tag ' + x; }).join(', ') + '): the research table this page reads names nodes, not these tags.' : '') + ' ' + readAt)));
+        }
+        // f. loot table
+        var pick = '';
+        if (pats.length) pick = '<span class="c4an-tg c4an-pk2" role="group" aria-label="Scan pattern">' + pats.map(function (r) { return '<button type="button" class="c4an-tgb" data-an-spat="' + E(r.patternId) + '" aria-pressed="' + (r.patternId === scanPat ? 'true' : 'false') + '">' + E(r.name || ('pattern ' + r.patternId)) + '</button>'; }).join('') + '</span>';
+        if (!okB(T)) cards.push(card('Loot table', missNote(T, 'The loot table')));
+        else {
+            var regs = T.regions.filter(function (r) { return r.patternId === scanPat; });
+            if (scanReg !== 'all' && !regs.some(function (r) { return r.regionId === scanReg; })) scanReg = 'all';
+            var sel = '<label class="c4an-sel">Region <select data-an-sreg="1"><option value="all"' + (scanReg === 'all' ? ' selected' : '') + '>Galaxy (every region)</option>' + regs.slice().sort(function (a, b) { return a.regionId - b.regionId; }).map(function (r) { return '<option value="' + E(r.regionId) + '"' + (r.regionId === scanReg ? ' selected' : '') + '>Region ' + r.regionId + '</option>'; }).join('') + '</select></label>';
+            var g = T.galaxy.filter(function (x) { return x.patternId === scanPat; })[0];
+            var basisTxt = 'Odds: ' + fnum(T.oddsBasis.odds) + ' pattern and region pairs from the chain\'s own odds' + (str(page.oddsBasisText) ? ' (' + E(page.oddsBasisText) + ')' : '') + (T.oddsBasis.weights ? ', ' + fnum(T.oddsBasis.weights) + ' from the loot weights alone (' + E(T.weightsOnlyBasis) + ')' : '') + '; the chain gave no odds for ' + plN(T.oddsUnavailable, 'pair') + ' (the loot weights stand in where the region has rows for the pattern). Quantity is the ' + E(T.quantityBasis.replace(/\s*\(.*\)$/, '')) + '.';
+            var inner;
+            if (scanReg === 'all') {
+                inner = g && g.cargo.length ? '<div class="c4an-tw c4an-sc" tabindex="0" role="region" aria-label="Loot table, scrolls"><table class="c4an-tbl"><thead><tr><th scope="col">Cargo</th><th scope="col">Rarity</th><th scope="col">Category</th><th scope="col">Regions</th><th scope="col">Typical quantity</th><th scope="col">Chance per scan</th><th scope="col">ATLAS per find</th></tr></thead><tbody>' +
+                    g.cargo.map(function (x) { return '<tr><th scope="row">' + E(x.name || 'unknown') + '</th><td>' + rarTag(x.rarity, E) + '</td><td>' + E(x.category || '-') + '</td><td>' + fnum(x.regions) + '</td><td>' + fnum(x.medianQuantity) + '</td><td>' + shareTxt(x.meanChancePerScan) + '</td><td>' + atlasTxt(x.atlasPerFind) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+                    : note('No region has a loot row for ' + E(patName(scanPat)) + '.');
+                inner = chart('', inner, 'Every cargo ' + E(patName(scanPat)) + ' can find, over the ' + plN(g ? g.regions : 0, 'region') + ' that have a loot row for it: chance per scan is the mean over those regions (a region without the cargo counts as 0); typical quantity is the median; ATLAS per find is that quantity at the marketplace bid. ' + basisTxt + ' ' + readAt);
+            } else {
+                var rr = regs.filter(function (r) { return r.regionId === scanReg; })[0];
+                inner = chart('', '<div class="c4an-tw"><table class="c4an-tbl"><tbody><tr><th scope="row">Contact chance</th><td>' + shareTxt(rr.contactChance) + '</td></tr><tr><th scope="row">Expected ATLAS per scan</th><td>' + atlasTxt(rr.expectedAtlas) + '</td></tr><tr><th scope="row">Contact chance on cargo with no price</th><td>' + shareTxt(rr.unpricedChanceShare) + '</td></tr><tr><th scope="row">Expected value units per scan</th><td>' + fnum(rr.expectedValueUnits) + '</td></tr><tr><th scope="row">Risk multiplier</th><td>x' + fnum(rr.riskMultiplier) + '</td></tr><tr><th scope="row">Loot rows</th><td>' + fnum(rr.rows) + '</td></tr><tr><th scope="row">Rank for this pattern</th><td>' + fnum(rr.rank) + ' of ' + fnum(regs.length) + '</td></tr></tbody></table></div>',
+                    E(regName(page, rr.regionId)) + ' with ' + E(patName(scanPat)) + ', odds ' + (rr.basis === 'odds' ? 'from the chain' : 'from the loot weights alone') + '. The cargo by cargo list of one region is not in this model yet: pick Galaxy for the cargo list. ' + basisTxt + ' ' + readAt);
+            }
+            cards.push(card('Loot table', '<div class="c4an-pickrow">' + pick + sel + '</div>' + inner));
+            // g. where scanning pays
+            var shown = regs.slice().sort(function (a, b) { return a.rank - b.rank; });
+            var best = shown[0];
+            var wr = shown.map(function (r) {
+                var hi = fin(r.unpricedChanceShare) && r.unpricedChanceShare >= 0.5;
+                return '<tr' + (r.regionId === scanReg ? ' class="c4an-on"' : '') + '><td>' + fnum(r.rank) + '</td><th scope="row">' + regShort(page, r.regionId) + '</th><td>' + atlasTxt(r.expectedAtlas) + '</td><td' + (hi ? ' class="c4an-warn"' : '') + '>' + shareTxt(r.unpricedChanceShare) + '</td><td>x' + fnum(r.riskMultiplier) + '</td><td>' + fnum(r.expectedValueUnits) + '</td><td>' + shareTxt(r.contactChance) + '</td></tr>';
+            }).join('');
+            cards.push(card('Where scanning pays', '<div class="c4an-pickrow">' + pick + '</div>' + (best ? '<p class="c4an-lead">' + E('With ' + patName(scanPat) + ', ' + regName(page, best.regionId) + ' pays most per scan at the marketplace bid: ' + atlasTxt(best.expectedAtlas) + ', but ' + shareTxt(best.unpricedChanceShare) + ' of its contact chance is on cargo with no price, which counts as nothing here.') + '</p>' : '') +
+                chart('', shown.length ? '<div class="c4an-tw c4an-sc" tabindex="0" role="region" aria-label="Regions ranked, scrolls"><table class="c4an-tbl"><thead><tr><th scope="col">#</th><th scope="col">Region</th><th scope="col">Expected ATLAS per scan</th><th scope="col">Chance on unpriced cargo</th><th scope="col">Risk multiplier</th><th scope="col">Expected value units</th><th scope="col">Contact chance</th></tr></thead><tbody>' + wr + '</tbody></table></div>' : note('No region has odds for this pattern.'),
+                    'Ranked by ' + E(T.rankRule) + '. Cargo with no marketplace bid adds nothing to the ATLAS figure, so a region whose finds are mostly unpriced ranks low however rich it is: read the share beside each figure (highlighted from half). Value units are the chain\'s own loot value, priced or not; the risk multiplier raises the value budget of a region. ' + readAt)));
+        }
+        // h. what is being scanned and recovered
+        if (!okB(A)) cards.push(card('What is being scanned and recovered', missNote(A, 'Scan activity')));
+        else {
+            var q = obj(page.quality) || {};
+            var asked = fin(page.asked) ? 'Asked about ' + fnum(page.asked) + (fin(page.players) ? ' of ' + plN(page.players, 'player fleet') : ' fleets') + ' (those whose owners have the most data runner experience' + (q.capped === true ? '; the read stopped at that cap' : '') + '). ' : '';
+            var stRows = Object.keys(A.status).sort(function (a, b) { return A.status[b] - A.status[a] || (a < b ? -1 : 1); }).map(function (k) { return { label: pretty(k), v: A.status[k], cls: 'f-s1', tip: pretty(k) + ': ' + plN(A.status[k], 'fleet') }; });
+            var puRows = Object.keys(A.patternsInUse).sort(function (a, b) { return A.patternsInUse[b] - A.patternsInUse[a] || a - b; }).map(function (k) { return { label: patName(Number(k)), v: A.patternsInUse[k], cls: 'f-s3', tip: patName(Number(k)) + ': the last scan of ' + plN(A.patternsInUse[k], 'fleet') }; });
+            var crRows = Object.keys(A.consecutiveRecoveries).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return { label: plN(k, 'find'), v: A.consecutiveRecoveries[k], cls: 'f-s7', tip: plN(A.consecutiveRecoveries[k], 'fleet') + ' with ' + plN(k, 'find') + ' in a row' }; });
+            var ex = A.exhaustion;
+            var head = asked + plN(A.fleetsWithSignal, 'fleet') + ' have scanned, ' + fnum(A.scans) + ' scans between them. Of their last scans, ' + fnum(ex.reduced) + ' of ' + fnum(ex.attempts) + ' ran at a reduced chance because the region was exhausted, ' + fnum(ex.atMaximum) + ' at the most exhaustion' + (ex.unknownPolicy ? ' (' + fnum(ex.unknownPolicy) + ' on a pattern with no policy)' : '') + '. ' + plN(A.misses.signals, 'last scan') + ' found nothing (' + fnum(A.misses.xpAwarded) + ' XP awarded).';
+            var cn = A.contactsNow.length ? '<div class="c4an-tw"><table class="c4an-tbl"><thead><tr><th scope="col">Cargo</th><th scope="col">Rarity</th><th scope="col">Quantity</th><th scope="col">ATLAS at bid</th><th scope="col">Region</th><th scope="col">Pattern</th><th scope="col">Signal</th></tr></thead><tbody>' +
+                A.contactsNow.map(function (c) { return '<tr><th scope="row">' + E(c.cargo && c.cargo.name ? c.cargo.name : 'unknown') + '</th><td>' + rarTag(c.rarity, E) + '</td><td>' + fnum(c.nominalQuantity) + '</td><td>' + atlasTxt(c.atlasAtBid) + '</td><td>' + (c.regionId != null ? regShort(page, c.regionId) : '-') + '</td><td>' + (c.patternId != null ? E(patName(c.patternId)) : '-') + '</td><td>' + (c.expired === true ? 'expired' : c.expired === false ? 'open until ' + utcText(c.expiresAt) : 'unknown') + '</td></tr>'; }).join('') + '</tbody></table></div>' : note('No fleet read has a contact waiting to be recovered.');
+            var rc = A.recovered.signals ? '<div class="c4an-tw"><table class="c4an-tbl"><thead><tr><th scope="col">Cargo</th><th scope="col">Rarity</th><th scope="col">Finds</th><th scope="col">Taken</th><th scope="col">Left behind (hold full)</th><th scope="col">ATLAS at bid</th></tr></thead><tbody>' +
+                A.recovered.byCargo.map(function (r) { return '<tr><th scope="row">' + E(r.cargo && r.cargo.name ? r.cargo.name : 'unknown') + '</th><td>' + rarTag(r.rarity, E) + '</td><td>' + fnum(r.finds) + '</td><td>' + fnum(r.accepted) + '</td><td>' + fnum(r.clipped) + '</td><td>' + atlasTxt(r.atlasAtBid) + '</td></tr>'; }).join('') + '</tbody></table></div>' : note('No fleet read shows a recovered find as its last scan.');
+            cards.push(card('What is being scanned and recovered', '<p class="c4an-lead">' + E(head) + '</p>' +
+                (stRows.length ? chart('Last scan of each fleet', barList(ctx, stRows, { label: 'Fleets by the state of their last scan' }), '') : '') +
+                (puRows.length ? chart('Patterns in use', barList(ctx, puRows, { label: 'Fleets by the pattern of their last scan' }), '') : '') +
+                (crRows.length ? chart('Finds in a row', barList(ctx, crRows, { label: 'Fleets by finds in a row' }), 'How many scans in a row found something, per fleet, as the chain counts it.') : '') +
+                chart('Contacts waiting now', cn, 'A contact is a find not yet recovered; its signal fades at the time shown.') +
+                chart('Recovered', rc, 'What a recovered find delivered into the hold, and what did not fit.') +
+                '<p class="c4an-cap">The chain keeps only the latest scan of each fleet, so these are last scans, not a history. ' + readAt + '</p>'));
+        }
+        return section('scanning', title, intro, cards, [
+            [okB(A) ? kfmt(A.scans) : null, 'scans by the fleets read'],
+            [okB(A) ? fnum(A.fleetsWithSignal) : null, 'fleets that scan'],
+            [okB(A) ? fnum(A.contactsNow.length) : null, 'contacts waiting']]);
+    }
+
     var UNSEEN = [
         ['Fuel, food and ammunition burned by fleets.', 'A fleet account stores what is in the hold, not a burn rate.'],
         ['Crafting inputs and recipe fees.', 'The Crafting section counts jobs per recipe; the quantity each job consumed is not stored.'],
@@ -1593,7 +1811,7 @@
             var anyOpen = SECTIONS.some(function (s) { return !isFolded(s); });
             html = '<div class="c4an-bar"><button type="button" class="c4an-fa" data-an-foldall="1" aria-pressed="' + (anyOpen ? 'false' : 'true') + '">' + (anyOpen ? 'Collapse all' : 'Expand all') + '</button>' +
                 statToggle() + '<span class="c4an-bg"><span class="c4an-bl">All charts</span>' + toggle(getMode(), 'data-an-all="1"', 'all charts') + '</span></div>' +
-                secMining(ctx, model) + secCouncil(ctx, model) + secGovernance(ctx, model) + secStakes(ctx, model) + secCompare(ctx, model) + secEconomy(ctx, model) + secCrafting(ctx, model);
+                secMining(ctx, model) + secCouncil(ctx, model) + secGovernance(ctx, model) + secStakes(ctx, model) + secCompare(ctx, model) + secEconomy(ctx, model) + secCrafting(ctx, model) + secCombat(ctx, model) + secScanning(ctx, model);
         }
         if (openEl === el) openEl = null;   // the redraw replaces the card host: nothing is open any more
         if (html.indexOf('c4an-bar') >= 0) html += '<div class="c4an-pop" role="dialog" aria-label="Details" hidden></div>';
@@ -1604,6 +1822,7 @@
         if (!el._c4anBound && typeof el.addEventListener === 'function') {
             el._c4anBound = true;
             el.addEventListener('click', function (ev) { onClick(el, ev); });
+            el.addEventListener('change', function (ev) { onChange(el, ev); });
             el.addEventListener('mouseover', function (ev) { var mk = markOf(ev); if (mk && !pinnedOn(el)) showPop(el, mk, false); });
             el.addEventListener('mouseout', function (ev) {
                 var mk = markOf(ev), to = ev && ev.relatedTarget;
@@ -1700,6 +1919,17 @@
         closePop(false);
     }
 
+    // the region picker of the Scanning section: the galaxy view or one region
+    function onChange(el, ev) {
+        var t = ev && ev.target;
+        if (!t || typeof t.getAttribute !== 'function' || t.getAttribute('data-an-sreg') == null) return;
+        var v = t.value === 'all' ? 'all' : Number(t.value), st = el._c4an;
+        if (v !== 'all' && !isId(v)) return;
+        scanReg = v;
+        if (st) { var o7 = {}; Object.keys(st.opts || {}).forEach(function (k) { o7[k] = st.opts[k]; }); o7.reducedMotion = true; render(el, st.model, o7); }
+        var ns = typeof el.querySelector === 'function' ? el.querySelector('[data-an-sreg]') : null;
+        if (ns && typeof ns.focus === 'function') ns.focus();
+    }
     function onClick(el, ev) {
         var t = ev && ev.target;
         if (!t || typeof t.closest !== 'function') return;
@@ -1739,6 +1969,19 @@
                 if (nrs && typeof nrs.focus === 'function') nrs.focus();
                 return;
             }
+            var sp = t.closest('[data-an-spat]');
+            if (sp) {
+                closePop(false);
+                var pv = Number(sp.getAttribute('data-an-spat')), q0 = el._c4an;
+                if (!isId(pv) || pv === scanPat) return;
+                scanPat = pv;
+                if (q0) { var o6 = {}; Object.keys(q0.opts || {}).forEach(function (k) { o6[k] = q0.opts[k]; }); o6.reducedMotion = true; render(el, q0.model, o6); }
+                var nsp = typeof el.querySelector === 'function' ? el.querySelector('[data-an-spat="' + pv + '"]') : null;
+                if (nsp && typeof nsp.focus === 'function') nsp.focus();
+                return;
+            }
+            var rt = t.closest('[data-an-retry]');
+            if (rt) { closePop(false); var rcb = el._c4an && el._c4an.opts ? el._c4an.opts.onRetry : null; if (typeof rcb === 'function') rcb(rt.getAttribute('data-an-retry')); return; }
             var fa = t.closest('[data-an-foldall]');
             if (fa) { closePop(false); var shut = SECTIONS.some(function (s) { return !isFolded(s); }); SECTIONS.forEach(function (s) { setFolded(el, s, shut); }); return; }
             // the header band (and its chevron button) folds its section
@@ -1767,7 +2010,7 @@
         }
     }
 
-    var api = { version: '1', kfmt: kfmt, setFolded: setFolded, isFolded: isFolded, build: build, render: render, sections: SECTIONS.slice(), setMode: setMode, getMode: getMode, setStat: setStat, getStat: getStat, setRateSort: setRateSort, getRateSort: getRateSort, setProfitSort: setProfitSort, getProfitSort: getProfitSort, msrpIndex: msrpIndex, msrpOf: msrpOf, shareCards: SHARE_CARDS.slice(), card: cardHtml, shortModel: shortModel, close: function () { closePop(false); } };
+    var api = { version: '1', kfmt: kfmt, setFolded: setFolded, isFolded: isFolded, build: build, render: render, sections: SECTIONS.slice(), setMode: setMode, getMode: getMode, setStat: setStat, getStat: getStat, setRateSort: setRateSort, getRateSort: getRateSort, setProfitSort: setProfitSort, getProfitSort: getProfitSort, msrpIndex: msrpIndex, msrpOf: msrpOf, setScanPick: setScanPick, getScanPick: getScanPick, shareCards: SHARE_CARDS.slice(), card: cardHtml, shortModel: shortModel, close: function () { closePop(false); } };
     if (typeof window === 'undefined' && typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.C4Analytics = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

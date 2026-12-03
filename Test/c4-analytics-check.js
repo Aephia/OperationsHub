@@ -17,6 +17,10 @@ function load(src) {
     return mod.exports;
 }
 const REAL = load(SRC);
+// the balance model (never mutated here: it has its own check, Test/c4-balance-check.js) and its committed synthetic fixture
+const BALM = require(path.join(ROOT, 'C4Live', 'c4-balance-model.js'));
+const BAL_FX = JSON.parse(fs.readFileSync(path.join(ROOT, 'Test', 'fixtures', 'c4-balance-fixture.json'), 'utf8'));
+const CSS = fs.readFileSync(path.join(ROOT, 'C4Live', 'c4-analytics.css'), 'utf8');
 
 // ---------------------------------------------------------------- independent reference
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
@@ -321,7 +325,7 @@ function suite(A, quiet) {
         ok(tag + '@' + w + ': positive control, svgs drawn', widths.length >= 4, String(widths.length));
         ok(tag + '@' + w + ': every svg fits the width (' + Math.max(0, ...widths) + ')', widths.every(x => x <= (w >= 640 ? (w - 12) / 2 : w)));
         const heads = (h.match(/<h3 class="c4an-h"/g) || []).length;
-        ok(tag + '@' + w + ': seven section headings (governance added)', heads === 7);
+        ok(tag + '@' + w + ': nine section headings (combat and scanning added 2026-12-02)', heads === 9);
         ok(tag + '@' + w + ': every chart carries a caption line', (h.match(/class="c4an-chart"/g) || []).length === (h.match(/class="c4an-cap"/g) || []).length);
     })));
     safe('width 640 is the wide breakpoint', () => { const a = {}, b = {}; const m = A.build(F.L, F.B); A.render(a, m, { width: 640 }); A.render(b, m, { width: 639 }); ok('640 wide, 639 narrow', a.className.includes('wide') && b.className.includes('narrow')); });
@@ -412,6 +416,89 @@ function suite(A, quiet) {
         ok('crafting: pending, failed and never-read each say so', s1 === 'pending' && h1.includes('Reading the recipe counters') && s2 === 'failed' && h2.includes('could not be read') && s3 === 'none' && h3.includes('have not been read'));
         ok('crafting: a malformed answer counts as failed; an empty one says no job is on record', s4 === 'failed' && s5 === 'ok' && h5.includes('No recipe has a crafting job on record (9 recipes read)'));
         ok('crafting: the model keeps the document it was built from (the page swaps the section in by it)', A.build({}, null, DOC).crafting.src === DOC);
+    });
+    // ---- Combat and Scanning (2026-12-02): drawn from the C4Balance model built on the committed synthetic fixture; every
+    // expected text below is formed from the MODEL's fields, never typed as a figure
+    safe('balance sections', () => {
+        const FB = BAL_FX, now = FB.now;
+        const C = BALM.buildCombat({ latest: FB.latest, events: FB.events, table: FB.table, roles: FB.roles, px: FB.px, now });
+        const doc = Object.assign({}, FB.scanning, { odds: FB.odds });
+        const SC = BALM.buildScanning({ doc, px: FB.px, now });
+        const ex = v => String(Number(v.toPrecision(6)));
+        const pc = p => (p < 10 ? (Math.round(p * 10) / 10).toFixed(1) : String(Math.round(p))) + '%';
+        const draw = (bal, opts) => { A.setFolded({}, 'combat', false); A.setFolded({}, 'scanning', false); const e = { innerHTML: '', addEventListener() {} }; A.render(e, A.build({}, null, null, bal), Object.assign({ width: 900 }, opts || {})); return e.innerHTML; };
+        const cut = (h, id) => { const a = h.indexOf('id="c4an-' + id + '"'); const b = h.indexOf('<section', a + 5); return a < 0 ? '' : h.slice(a, b < 0 ? h.length : b); };
+        const txt = s => s.replace(/<title>[\s\S]*?<\/title>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+        const bal = { combat: { model: C }, scanning: { model: SC, asked: 5, players: 9, quality: { capped: true }, oddsBasisText: 'all research unlocked', regionNames: { 2: 'Twoland' } } };
+        const h = draw(bal), cs = cut(h, 'combat'), ss = cut(h, 'scanning'), ct = txt(cs), st = txt(ss);
+        ok('balance control: both sections drawn with cards', cs.length > 2000 && ss.length > 2000 && /c4an-card/.test(cs) && /c4an-card/.test(ss), cs.length + ' ' + ss.length);
+        const v = C.ammunition.verdict;
+        ok('combat: the verdict sentence carries the model\'s ammunition use, count and spread (flat fixture)', v.flat && ct.includes('Every one of the ' + v.configurations + ' ship configurations') && ct.includes('at the same rate, ' + ex(v.ammoUse) + ' a second') && ct.includes(String(v.damageSpread) + ' times as much'), ct.slice(0, 500));
+        // a second table where one configuration burns more: the sentence must change with the model, not stay typed
+        const t2 = JSON.parse(JSON.stringify(FB.table)), ai = t2.keys.indexOf('combat.ammoConsumptionRate'), h0 = Object.keys(t2.ships)[0], c0 = Object.keys(t2.ships[h0])[0];
+        t2.ships[h0][c0][ai] = 0.75;
+        const C2 = BALM.buildCombat({ latest: FB.latest, events: FB.events, table: t2, roles: FB.roles, px: FB.px, now });
+        const ct2 = txt(cut(draw({ combat: { model: C2 } }), 'combat'));
+        ok('combat: an uneven table gives the model\'s other verdict, with its range', !C2.ammunition.verdict.flat && ct2.includes('Ammunition use differs between configurations: ' + C2.ammunition.values.length + ' distinct rates, from ' + ex(C2.ammunition.values[0]) + ' to ' + ex(C2.ammunition.values[C2.ammunition.values.length - 1])) && !ct2.includes('at the same rate'), ct2.slice(0, 400));
+        ok('combat: one row per size and role of the model, each with its median damage', (cs.match(/<tr title="[^"]*\(\d+ hulls?\): highest/g) || []).length === C.roles.rows.length && C.roles.rows.every(r => ct.includes(r.size + ' ' + r.role)), String((cs.match(/<tr title="[^"]*\(\d+ hulls?\): highest/g) || []).length));
+        ok('combat: the bomber against fighter strip shows the model\'s ratios', C.roles.bomberVsFighter.length > 0 && C.roles.bomberVsFighter.every(x => ct.includes(x.size + ' x' + x.damageRatio.toFixed(2) + ' x' + x.hpRatio.toFixed(2))), ct.slice(ct.indexOf('Bomber against fighter'), ct.indexOf('Bomber against fighter') + 200));
+        ok('combat: the hull behind an extreme is named in the hover text', C.roles.rows.every(r => cs.includes('highest ' + r.top.hull)));
+        ok('combat: the bomber damage share is a headline tile from the model', cs.includes('<dd>' + pc(C.inUse.bomberDamageShare * 100) + '</dd><dt>of player damage from bombers</dt>'));
+        const L = C.losses;
+        ok('combat control: the fixture has player AND NPC losses', L.victims.player > 0 && L.victims.npc > 0);
+        ok('combat: losses keep players and NPCs apart', ct.includes(L.destroyed + ' fleets destroyed on record: ' + L.victims.player + ' player, ' + L.victims.npc + ' NPC.'), ct.slice(ct.indexOf('destroyed on record') - 20, ct.indexOf('destroyed on record') + 80));
+        ok('combat: a mixed record says how many were seen at the first look', L.seenAtFirstRead < L.destroyed && ct.includes(L.inWindow + ' fleet') && ct.includes('destroyed while the collector was watching') && !ct.includes('no trend is drawn'));
+        const evAll = FB.events.map(e => Object.assign({}, e, { seed: true }));
+        const L3 = BALM.buildCombat({ latest: FB.latest, events: evAll, table: FB.table, roles: FB.roles, px: FB.px, now }).losses;
+        const ct3 = txt(cut(draw({ combat: { model: Object.assign({}, C, { losses: L3 }) } }), 'combat'));
+        ok('combat: when every loss was seen at the first read the page says times are unknown and draws no trend', L3.seenAtFirstRead === L3.destroyed && ct3.includes('All ' + L3.destroyed + ' fleets were already destroyed when the collector first looked') && ct3.includes('no trend is drawn'));
+        // missing inputs: the model says why, the page shows that, never a zero
+        const CM = BALM.buildCombat({ now });
+        const cm = cut(draw({ combat: { model: CM } }), 'combat'), cmt = txt(cm);
+        ok('combat: missing inputs show the model\'s reasons and no headline tiles', ['ammunition', 'roles', 'inUse', 'losses'].every(k => CM[k].missing && cmt.includes('cannot be shown: ' + CM[k].why)) && !cm.includes('c4an-kpi'), cmt.slice(0, 400));
+        const stc = w => txt(cut(draw({ combat: w }), 'combat'));
+        ok('combat: never read, loading and failed each say so', stc(null).includes('Opening this section loads') && stc({ pending: true }).includes('Loading the chain') && stc({ failed: true, why: 'x' }).includes('could not be loaded this time (x)'));
+        // scanning
+        ok('scanning: one row per pattern of the model', SC.patterns.rows.every(r => st.includes(r.name)) && (ss.match(/data-an-spat="/g) || []).length === SC.patterns.rows.length * 2);
+        const pick = A.getScanPick().pattern, regs = SC.lootTable.regions.filter(r => r.patternId === pick);
+        const shareRow = r => new RegExp('<td>' + (r.expectedAtlas == null ? 'no price' : '[0-9.,]+ ATLAS') + '</td><td(?: class="c4an-warn")?>' + pc(r.unpricedChanceShare * 100).replace('.', '\\.') + '</td>');
+        ok('scanning: every ranked region has its unpriced share in the cell right beside its ATLAS figure', regs.length > 0 && regs.every(r => shareRow(r).test(ss)), regs.map(r => pc(r.unpricedChanceShare * 100)).join());
+        const best = regs.filter(r => r.rank === 1)[0];
+        ok('scanning: the headline region is the model\'s rank 1, with its unpriced share in the same sentence', !!best && st.includes('Region ' + best.regionId + (best.regionId === 2 ? ' (Twoland)' : '') + ' pays most per scan') && st.includes(pc(best.unpricedChanceShare * 100) + ' of its contact chance is on cargo with no price'), st.slice(st.indexOf('pays most') - 80, st.indexOf('pays most') + 160));
+        A.setScanPick(1, 'all');
+        const s1 = txt(cut(draw(bal), 'scanning')), r1 = SC.lootTable.regions.filter(r => r.patternId === 1 && r.rank === 1)[0];
+        ok('scanning: picking the second pattern ranks its own regions', A.getScanPick().pattern === 1 && s1.includes('With ' + SC.patterns.rows[1].name + ', Region ' + r1.regionId));
+        A.setScanPick(1, 1);
+        const s2 = cut(draw(bal), 'scanning'), rr = SC.lootTable.regions.filter(r => r.patternId === 1 && r.regionId === 1)[0];
+        ok('scanning: the region view shows that region\'s figures, the galaxy list is gone', txt(s2).includes('Rank for this pattern ' + rr.rank + ' of 2') && txt(s2).includes(pc(rr.unpricedChanceShare * 100)) && !s2.includes('aria-label="Loot table, scrolls"') && s2.includes('<option value="1" selected>'));
+        A.setScanPick(0, 'all');
+        const T = SC.lootTable;
+        ok('scanning: the odds basis and the cells with no odds come from the model', st.includes('Odds: ' + T.oddsBasis.odds + ' pattern and region pairs from the chain\'s own odds (all research unlocked), ' + T.oddsBasis.weights + ' from the loot weights alone') && st.includes(T.oddsUnavailable + ' pair'));
+        ok('scanning: rarity is colour-coded by one class per tier', /class="c4an-rar r-(common|uncommon|rare|epic|legendary|anomalous)"/.test(ss) && !/c4an-rar r-none">(common|uncommon|rare|epic|legendary|anomalous)</.test(ss));
+        const AC = SC.activity;
+        ok('scanning: activity from the model (fleets, scans, asked of players, capped)', st.includes('Asked about 5 of 9 player fleets') && st.includes('the read stopped at that cap') && st.includes(AC.fleetsWithSignal + ' fleets have scanned, ' + AC.scans + ' scans') && st.includes(AC.exhaustion.reduced + ' of ' + AC.exhaustion.attempts + ' ran at a reduced chance'));
+        ok('scanning: contacts waiting, one row each, and the latest-scan-only line', (ss.slice(ss.indexOf('Contacts waiting now')).match(/<tr><th scope="row">/g) || []).length >= AC.contactsNow.length && st.includes('The chain keeps only the latest scan of each fleet'));
+        // a missing document: every card says so, no tile, no zero
+        const SM = BALM.buildScanning({ now });
+        const sm = cut(draw({ scanning: { model: SM } }), 'scanning'), smt = txt(sm);
+        ok('scanning: no document shows the model\'s reason on every card and no headline tiles', ['patterns', 'lootTable', 'activity'].every(k => SM[k].missing) && (smt.match(/cannot be shown: no scanning document/g) || []).length === 3 && !sm.includes('c4an-kpi') && !/>0</.test(sm), smt.slice(0, 300));
+        const sst = w => cut(draw({ scanning: w }), 'scanning');
+        ok('scanning: never read, reading (with progress) and failed (with a retry) each say so', txt(sst(null)).includes('about 80 requests plus one per fleet') && sst({ pending: true, progress: { done: 3, total: 90 } }).includes('data-an-prog="1"') && txt(sst({ pending: true, progress: { done: 3, total: 90 } })).includes('3 of 90') && sst({ failed: true, why: 'y' }).includes('data-an-retry="scanning"'));
+        // words: no chain key names, no undefined / NaN / null, anywhere in the two sections in any state
+        const all = [cs, ss, cm, sm, cut(draw({ combat: { model: C2 } }), 'combat'), s2].map(txt).join(' ');
+        ok('balance: no chain key names in the rendered text', !/combat\.|cargo\.|BasisPoints|Raw\b/.test(all), (all.match(/.{30}(combat\.|cargo\.|BasisPoints|Raw\b).{30}/) || [''])[0]);
+        ok('balance: no undefined, NaN or null in the rendered text', !/undefined|NaN|\bnull\b|Infinity/.test(all), (all.match(/.{30}(undefined|NaN|\bnull\b|Infinity).{30}/) || [''])[0]);
+        // the reads start when a section opens, not when the tab is drawn
+        const calls = [], eT = { innerHTML: '', addEventListener() {}, querySelector() { return null; } };
+        ['combat', 'scanning'].forEach(id => A.setFolded({}, id, true));
+        A.render(eT, A.build({}, null, null, {}), { width: 900, onOpen: id => calls.push(id) });
+        const atDraw = calls.join();
+        A.setFolded(eT, 'combat', false);
+        const afterCombat = calls.join();
+        A.setFolded(eT, 'scanning', false); A.setFolded(eT, 'scanning', true);
+        ok('balance: drawing the tab asks for no read; opening Combat asks for combat only; opening Scanning for scanning; closing for nothing', atDraw === '' && afterCombat === 'combat' && calls.join() === 'combat,scanning', atDraw + ' | ' + afterCombat + ' | ' + calls.join());
+        ok('balance: both sections fold like the others and carry their emblem', ['combat', 'scanning'].every(id => h.includes('data-an-fold="' + id + '"') && h.includes('emb-' + id) && h.includes('id="c4an-grid-' + id + '"') && CSS.includes('.emb-' + id + ' { background-image: url(../Images/c4an/' + id + '.webp); }')));
+        ['combat', 'scanning'].forEach(id => A.setFolded({}, id, true));
     });
     safe('heroes', () => {
         const k = A.kfmt;
@@ -612,7 +699,7 @@ function suite(A, quiet) {
     });
     safe('contract', () => {
         ok('version 1', A.version === '1');
-        ok('sections list', JSON.stringify(A.sections) === JSON.stringify(['mining', 'council', 'governance', 'stakes', 'compare', 'economy', 'crafting']));
+        ok('sections list', JSON.stringify(A.sections) === JSON.stringify(['mining', 'council', 'governance', 'stakes', 'compare', 'economy', 'crafting', 'combat', 'scanning']));
         ok('build is pure: same input twice gives the same model', JSON.stringify(A.build(F.L, F.B)) === JSON.stringify(A.build(F.L, F.B)));
         const before = JSON.stringify(F.L); A.build(F.L, F.B); ok('build does not mutate its input', JSON.stringify(F.L) === before);
     });
@@ -775,7 +862,7 @@ function suite(A, quiet) {
         // the same pair sits on the banner of each section that has a chart with a total, and nowhere else
         const pairIn = (h, id) => { const i = h.indexOf(' id="c4an-' + id + '"'), j = h.indexOf('<div class="c4an-grid"', i); return i < 0 ? null : [...h.slice(i, j).matchAll(/data-an-stat="(med|day)" aria-pressed="(true|false)"[^>]*data-an-at="([a-z]+)"/g)].map(x => x[1] + ':' + x[2] + ':' + x[3]).join(); };
         ok('stat: the pair is also on the Mining, Council rank and Ships against claim stakes banners, Median pressed', ['mining', 'council', 'compare'].every(id => pairIn(h0, id) === 'med:true:' + id + ',day:false:' + id), ['mining', 'council', 'compare'].map(id => pairIn(h0, id)).join(' | '));
-        ok('stat: sections without a chart that has a total carry no pair', A.sections.filter(id => !['mining', 'council', 'compare'].includes(id)).every(id => pairIn(h0, id) === '') && A.sections.length === 7, A.sections.map(id => id + '=' + pairIn(h0, id)).join(' | '));
+        ok('stat: sections without a chart that has a total carry no pair', A.sections.filter(id => !['mining', 'council', 'compare'].includes(id)).every(id => pairIn(h0, id) === '') && A.sections.length === 9, A.sections.map(id => id + '=' + pairIn(h0, id)).join(' | '));
         ok('stat: the banner pair stands before the fold button, inside the banner', /<span class="c4an-hc"><span class="c4an-tg"[^>]*>(<button[^>]*data-an-at="mining">[^<]*<\/button>){2}<\/span><\/span><button type="button" class="c4an-fb" data-an-fold="mining"/.test(h0));
         ok('stat: median mode draws the median charts and no total chart', h0.includes('Median per player') && h0.includes('Units per second per ship') && !h0.includes('Total per rank') && !h0.includes('Units per day, all fleets of the size') && h0.includes('>Units per second per ship</h5>'));
         // the council chart on its own: headings and the text on every bar, against this file's own sums and medians
@@ -1601,6 +1688,21 @@ const MUTANTS = [
     ["gov: contributors ranked by name","return { player: plName(c.p), p: str(c.p), system: sysName(str(c.sys)), units: c.units, res: res };\n        }).sort(function (x, y) { return y.units - x.units ||","return { player: plName(c.p), p: str(c.p), system: sysName(str(c.sys)), units: c.units, res: res };\n        }).sort(function (x, y) { return 0 ||"],
     ["gov: loyalty points shown without confirmation","<th scope=\"col\">Units</th></tr></thead><tbody>' +","<th scope=\"col\">Units</th><th scope=\"col\">Loyalty points</th></tr></thead><tbody>' +"],
     ["gov: junk system rows not skipped","            var s = obj(S[a]);\n            if (!s) return;\n            var fa = Object","            var s = S[a];\n            var fa = Object"],
+    ["balance: verdict typed instead of read from the model (fails: the verdict sentence carries the model's ammunition use)","' + exactTxt(v.ammoUse) + ' a second, whatever damage","' + '0.15625' + ' a second, whatever damage"],
+    ["balance: ranking shown without the unpriced share (fails: every ranked region has its unpriced share)","+ '</td><td' + (hi ? ' class=\"c4an-warn\"' : '') + '>' + shareTxt(r.unpricedChanceShare) + '</td><td>x'","+ '</td><td>x'"],
+    ["balance: NPC losses merged into player losses (fails: losses keep players and NPCs apart)","fnum(L.victims.player) + ' player, ' + fnum(L.victims.npc) + ' NPC. '","fnum(L.victims.player + L.victims.npc) + ' player, ' + fnum(0) + ' NPC. '"],
+    ["balance: a missing scanning document drawn as zeros (fails: no document shows the model's reason ... no headline tiles)","[okB(A) ? kfmt(A.scans) : null, 'scans by the fleets read']","[kfmt(okB(A) ? A.scans : 0), 'scans by the fleets read']"],
+    ["balance: the reads fired on tab open (fails: drawing the tab asks for no read)","el._c4an = { model: model, opts: opts, pinned: false, opener: null, key: null };","el._c4an = { model: model, opts: opts, pinned: false, opener: null, key: null }; if (typeof opts.onOpen === 'function') SECTIONS.forEach(function (s) { opts.onOpen(s); });"],
+    ["balance: opening a section never tells the page (fails: opening Combat asks for combat only)","if (typeof cb === 'function') { try { cb(id); }","if (false) { try { cb(id); }"],
+    ["balance: closing a section asks for a read too (fails: closing for nothing)","var cb = !on && el && el._c4an","var cb = el && el._c4an"],
+    ["balance: headline region is not the rank 1 row (fails: the headline region is the model's rank 1)","var best = shown[0];","var best = shown[shown.length - 1];"],
+    ["balance: sections not drawn (fails: control, both sections drawn)"," + secCombat(ctx, model) + secScanning(ctx, model)",""],
+    ["balance: all-seen-at-first-read wording never used (fails: times are unknown and draws no trend)","L.destroyed && L.seenAtFirstRead === L.destroyed ?","false ?"],
+    ["balance: the pattern picker ignored (fails: the region view shows that region's figures)","var regs = T.regions.filter(function (r) { return r.patternId === scanPat; });","var regs = T.regions.filter(function (r) { return r.patternId === T.regions[0].patternId; });"],
+    ["balance: rarity drawn without its colour (fails: rarity is colour-coded)","return RARITY.indexOf(r) >= 0 ? 'r-' + r : 'r-none';","return 'r-none';"],
+    ["balance: a missing combat block drawn from nothing (fails: missing inputs show the model's reasons)","if (!okB(A)) cards.push(card('Ammunition against damage', missNote(A, 'Ammunition against damage')));\n        else {","if (false) cards.push(0);\n        else if (okB(A)) {"],
+    ["balance: chain key in a caption (fails: no chain key names)","Quantity is the ' + E(T.quantityBasis.replace(/\\s*\\(.*\\)$/, '')) + '.'","Quantity is the ' + E(T.quantityBasis) + '.'"],
+    ["balance: Scanning progress line dropped (fails: reading (with progress))","'<p class=\"c4an-empty\" data-an-prog=\"1\" aria-live=\"polite\">Reading scanning from the chain... ' + pt + '</p>'","''"],
     ['script tag in output', "return '<div class=\"c4an-chart\">'", "return '<script></script><div class=\"c4an-chart\">'"]
 ];
 
@@ -1615,7 +1717,7 @@ for (const [name, from, to] of MUTANTS) {
     if (SRC.split(from).length !== 2) console.log('  note: target occurs more than once (all replaced): ' + name);
     let r;
     try { r = suite(load(SRC.split(from).join(to)), true); } catch (e) { r = { fail: 1, names: ['load threw ' + e.message] }; }
-    if (r.fail > 0) { pass++; console.log('  caught  ' + name + '  (' + r.fail + ' checks failed, first: ' + r.names[0] + ')'); }
+    if (r.fail > 0) { pass++; console.log('  caught  ' + name + '  (' + r.fail + ' checks failed, first: ' + r.names[0] + ')' + (process.argv.includes('--names') ? '\n      all: ' + r.names.join(' | ') : '')); }
     else { fail++; console.log('  FAIL mutant NOT caught: ' + name); }
 }
 console.log(pass + ' passed, ' + fail + ' failed');

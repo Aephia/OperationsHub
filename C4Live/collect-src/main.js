@@ -2,12 +2,13 @@
 // `saved` is the Map of files from the last good pass; the result is a new Map, returned only after a whole pass.
 // C4Collect.epoch() reads only the chain version (3 calls) so the page can tell whether the game was updated on chain;
 // C4Collect.sameEpoch is the collector's own comparison, so both sides decide "same game" the same way.
-import { collect, readChainEpoch, sameEpoch, openRpc, readCrafting } from '../../Tools/c4-live/collector.mjs';
+import { collect, readChainEpoch, sameEpoch, openRpc, readCrafting, readScanning } from '../../Tools/c4-live/collector.mjs';
 import { seed, dump } from './fs-shim.js';
 
 const PASS_TIMEOUT_MS = 5 * 60_000;
 const EPOCH_TIMEOUT_MS = 15_000;
 const CRAFT_TIMEOUT_MS = 90_000;
+const SCAN_TIMEOUT_MS = 180_000;
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const SHAPE = {
     'db.json': v => isObject(v) && isObject(v.state),
@@ -84,6 +85,25 @@ window.C4Collect = {
         });
         try {
             return await Promise.race([readCrafting({ onCtx: c => { ctx = c; } }), timeout]);
+        } finally {
+            clearTimeout(timer);
+        }
+    },
+    // Scanning (since the 2026-12-01 update): pattern policies, every region's loot table, the kit's odds per pattern x
+    // region, and the scan signal of each fleet asked about (opts.fleets, in priority order, up to opts.maxFleets).
+    // Rejects when no policy or no loot profile could be read, or at the limit (opts.timeoutMs may only shorten it).
+    // Not part of run(): the page asks for it when the Analytics tab is opened.
+    async scanning(opts = {}) {
+        const o = opts && typeof opts === 'object' ? opts : {};
+        const limit = Number.isFinite(o.timeoutMs) ? Math.min(SCAN_TIMEOUT_MS, Math.max(1000, o.timeoutMs)) : SCAN_TIMEOUT_MS;
+        const ac = new AbortController();
+        let ctx = null, timer;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => { ac.abort(); Promise.resolve(ctx?.dispose?.()).catch(() => {}); reject(new Error('the scanning read timed out')); }, limit);
+        });
+        const read = { fleets: o.fleets, maxFleets: o.maxFleets, regions: o.regions, concurrency: o.concurrency, onProgress: o.onProgress };
+        try {
+            return await Promise.race([readScanning(read, { signal: ac.signal, onCtx: c => { ctx = c; } }), timeout]);
         } finally {
             clearTimeout(timer);
         }

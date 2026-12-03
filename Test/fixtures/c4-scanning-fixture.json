@@ -1,0 +1,830 @@
+{
+ "note": "SYNTHETIC: invented addresses (sha256 of labels) and invented names; kit snapshot JSON with bigint as decimal strings. Written by a generator, 2026-12-02.",
+ "game": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois",
+ "fleets": [
+  "HVXusKC9o1DWQ9ELG3Axda8tadiAXt1t1HZR2sXkJeB1",
+  "A8J5qYjmWcYRFeud3TuA3yKcHfEcKhuAdRH1j3E2nSB6",
+  "9f3Laecakjg6cfjQoF5Z8ZNh6EbongkNGSQMykD98z6N",
+  "HXReRjAAfYDh5aZ6PUF62gfvpggFiYhDXEUdxLBW8Rte",
+  "HGm8jVbeDFQwqakZLWtFZGecKf9ZiyhisirQi5YhTekk",
+  "8PkWM3YnhttnuDmojELfXoXXnpRSy2ZhzWj4oGSmr9sS",
+  "HsrZh7Vu79qNZ9jA7RNR4V8gB8fjD3KZxVW8DLtumPjU"
+ ],
+ "patterns": [
+  {
+   "kind": "scanPattern",
+   "address": "9mLh11hcz6msR7gVd2pG9ktc6rzo3ChAVtNduk57cNfd",
+   "version": 0,
+   "bump": 254,
+   "id": 0,
+   "name": "Test Sweep",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "cooldownMultiplier": {
+    "raw": "65536",
+    "value": 1
+   },
+   "blankWeight": {
+    "raw": "0",
+    "value": 0
+   },
+   "blankXpValue": {
+    "raw": "0",
+    "value": 0
+   },
+   "status": "active",
+   "costs": [
+    {
+     "cargo": {
+      "categoryId": 9,
+      "id": 900,
+      "mint": "6cRetkp7rLAenLx49Ydfsn7zYkmStUMpSMiEuRZSnzW5",
+      "name": "Test Charge",
+      "storageCost": 256
+     },
+     "multiplier": {
+      "raw": "32768",
+      "value": 0.5
+     }
+    }
+   ],
+   "loot": [],
+   "noiseMapCount": 3
+  },
+  {
+   "kind": "scanPattern",
+   "address": "GTaqKhq1g6WtaHtUTQ7q491DHTndjoQEfR6ZafAaL7Ry",
+   "version": 0,
+   "bump": 253,
+   "id": 1,
+   "name": "Test Focus",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "cooldownMultiplier": {
+    "raw": "98304",
+    "value": 1.5
+   },
+   "blankWeight": {
+    "raw": "0",
+    "value": 0
+   },
+   "blankXpValue": {
+    "raw": "0",
+    "value": 0
+   },
+   "status": "active",
+   "costs": [
+    {
+     "cargo": {
+      "categoryId": 9,
+      "id": 900,
+      "mint": "6cRetkp7rLAenLx49Ydfsn7zYkmStUMpSMiEuRZSnzW5",
+      "name": "Test Charge",
+      "storageCost": 256
+     },
+     "multiplier": {
+      "raw": "65536",
+      "value": 1
+     }
+    }
+   ],
+   "loot": [],
+   "noiseMapCount": 3
+  },
+  {
+   "kind": "scanPattern",
+   "address": "6cQpcMpfNyc4cH5rypJWVXWPy8yqrixCojWxL1aeUDdG",
+   "version": 0,
+   "bump": 252,
+   "id": 2,
+   "name": "Test Draft",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "cooldownMultiplier": {
+    "raw": "131072",
+    "value": 2
+   },
+   "blankWeight": {
+    "raw": "0",
+    "value": 0
+   },
+   "blankXpValue": {
+    "raw": "0",
+    "value": 0
+   },
+   "status": "draft",
+   "costs": [],
+   "loot": [],
+   "noiseMapCount": 0
+  }
+ ],
+ "policies": [
+  {
+   "version": 0,
+   "patternId": 0,
+   "valueBudgetRaw": "10",
+   "allowedFocusCategories": [],
+   "status": "active",
+   "strategy": "broad",
+   "revision": 1,
+   "contentFingerprint": "4e6dc7715bb7e9cf99000eb0532d597ed9fb08d715fd886851910bc6da80d512",
+   "contactChanceBasisPoints": 8500,
+   "maximumRarity": "rare",
+   "requiredResearchTagIds": [],
+   "targetRadius": {
+    "raw": "72057594037927936",
+    "value": 1
+   },
+   "signalLifetimeSeconds": 1800,
+   "noContactXpRaw": "1",
+   "recoveryXpRaw": "10",
+   "exhaustionPerRecoveryBasisPoints": 400,
+   "maximumExhaustionBasisPoints": 5000,
+   "exhaustionDecaySeconds": 1800,
+   "kind": "scanPatternPolicy",
+   "address": "C93MBZcpeQ4gaXzEuXm8JnwCHJ42tk3f5AXXhfW1AAEH",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   }
+  },
+  {
+   "version": 0,
+   "patternId": 1,
+   "valueBudgetRaw": "40",
+   "allowedFocusCategories": [
+    "industrial",
+    "technology"
+   ],
+   "status": "active",
+   "strategy": "focused",
+   "revision": 1,
+   "contentFingerprint": "c5e52f090969e192192d23b7329f117e4aff687281d3be22065789df7637d1d0",
+   "contactChanceBasisPoints": 8000,
+   "maximumRarity": "epic",
+   "requiredResearchTagIds": [
+    904
+   ],
+   "targetRadius": {
+    "raw": "72057594037927936",
+    "value": 1
+   },
+   "signalLifetimeSeconds": 1800,
+   "noContactXpRaw": "1",
+   "recoveryXpRaw": "10",
+   "exhaustionPerRecoveryBasisPoints": 400,
+   "maximumExhaustionBasisPoints": 5000,
+   "exhaustionDecaySeconds": 1800,
+   "kind": "scanPatternPolicy",
+   "address": "5KyC59ZvLssbECexH313rKgtRLwxD5bb5YW6TEa9n1Tn",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   }
+  },
+  {
+   "version": 0,
+   "patternId": 2,
+   "valueBudgetRaw": "80",
+   "allowedFocusCategories": [],
+   "status": "draft",
+   "strategy": "enhanced",
+   "revision": 1,
+   "contentFingerprint": "a6a5f4f9a2b7abf3789006a0c920ffda465ac5764d7749c191ead62e32bfc452",
+   "contactChanceBasisPoints": 7200,
+   "maximumRarity": "legendary",
+   "requiredResearchTagIds": [
+    905
+   ],
+   "targetRadius": {
+    "raw": "72057594037927936",
+    "value": 1
+   },
+   "signalLifetimeSeconds": 1800,
+   "noContactXpRaw": "1",
+   "recoveryXpRaw": "10",
+   "exhaustionPerRecoveryBasisPoints": 400,
+   "maximumExhaustionBasisPoints": 5000,
+   "exhaustionDecaySeconds": 1800,
+   "kind": "scanPatternPolicy",
+   "address": "2RggJXmzbaYmF8uJ5peYtYRBq66Pp7WVwP3fGbF8VPff",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   }
+  }
+ ],
+ "profiles": [
+  {
+   "version": 0,
+   "regionId": 1,
+   "status": "active",
+   "revision": 1,
+   "contentFingerprint": "246f3c201aff4f87860f8c2e763929e8482406ee0ca554dcc0139bb0e18080c5",
+   "riskValueMultiplierBasisPoints": 10000,
+   "anchors": [
+    {
+     "x": {
+      "raw": "72057594037927936",
+      "value": 1
+     },
+     "y": {
+      "raw": "144115188075855872",
+      "value": 2
+     }
+    }
+   ],
+   "kind": "scanLootProfile",
+   "address": "78AbX9xuZAdATrcwGNXkVJWLLqZ3VQZkCPUmNhCj5Pvq",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "loot": [
+    {
+     "supportedPatternIds": [
+      0,
+      1
+     ],
+     "valueUnits": 2,
+     "baseQuantityRaw": "75",
+     "rollWeight": 393216,
+     "rarity": "common",
+     "category": "industrial",
+     "requiredResearchTagIds": [],
+     "cargo": {
+      "categoryId": 9,
+      "id": 910,
+      "mint": "77VtGKAqBkys5te1uL8m2Jz6MDhbk2CRAi2jyp6wQZdq",
+      "name": "Test Ore",
+      "storageCost": 256
+     }
+    },
+    {
+     "supportedPatternIds": [
+      0,
+      1
+     ],
+     "valueUnits": 5,
+     "baseQuantityRaw": "20",
+     "rollWeight": 131072,
+     "rarity": "uncommon",
+     "category": "technology",
+     "requiredResearchTagIds": [],
+     "cargo": {
+      "categoryId": 9,
+      "id": 911,
+      "mint": "HtAM6bk1f5itytUVVGR98vg5r7hjYz7i7WKwemyaJ9bk",
+      "name": "Test Chip",
+      "storageCost": 256
+     }
+    },
+    {
+     "supportedPatternIds": [
+      0,
+      1
+     ],
+     "valueUnits": 9,
+     "baseQuantityRaw": "10",
+     "rollWeight": 65536,
+     "rarity": "rare",
+     "category": "tactical",
+     "requiredResearchTagIds": [
+      901
+     ],
+     "cargo": {
+      "categoryId": 9,
+      "id": 912,
+      "mint": "5sfNNaP9Qkf91f8KjWnSVpKXbays1brJHU1XycNS4SXm",
+      "name": "Test Shell",
+      "storageCost": 256
+     }
+    },
+    {
+     "supportedPatternIds": [
+      1
+     ],
+     "valueUnits": 30,
+     "baseQuantityRaw": "2",
+     "rollWeight": 16384,
+     "rarity": "epic",
+     "category": "exotic",
+     "requiredResearchTagIds": [
+      902
+     ],
+     "cargo": {
+      "categoryId": 9,
+      "id": 913,
+      "mint": "8MT23wxNTrBBV4D11vzitoMTYjkkJT8oPh7hnatqqccJ",
+      "name": "Test Relic",
+      "storageCost": 256
+     }
+    },
+    {
+     "supportedPatternIds": [
+      0
+     ],
+     "valueUnits": 1,
+     "baseQuantityRaw": "40",
+     "rollWeight": 100000,
+     "rarity": "common",
+     "category": "industrial",
+     "requiredResearchTagIds": [],
+     "cargo": {
+      "categoryId": 9,
+      "id": 910,
+      "mint": "77VtGKAqBkys5te1uL8m2Jz6MDhbk2CRAi2jyp6wQZdq",
+      "name": "Test Ore",
+      "storageCost": 256
+     }
+    }
+   ]
+  },
+  {
+   "version": 0,
+   "regionId": 2,
+   "status": "active",
+   "revision": 1,
+   "contentFingerprint": "4a7aba52ebc3b064d8292b876c61ef206190c51e03e2614e859441daa77dc2d3",
+   "riskValueMultiplierBasisPoints": 12500,
+   "anchors": [
+    {
+     "x": {
+      "raw": "72057594037927936",
+      "value": 1
+     },
+     "y": {
+      "raw": "144115188075855872",
+      "value": 2
+     }
+    }
+   ],
+   "kind": "scanLootProfile",
+   "address": "J2ngcCdbRKNKZwjgxKZwABiy2Waog1rtMF7tAMZMXstw",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "loot": [
+    {
+     "supportedPatternIds": [
+      0,
+      1
+     ],
+     "valueUnits": 12,
+     "baseQuantityRaw": "50",
+     "rollWeight": 200000,
+     "rarity": "common",
+     "category": "industrial",
+     "requiredResearchTagIds": [],
+     "cargo": {
+      "categoryId": 9,
+      "id": 914,
+      "mint": "CUCNiugdPfBjCXaTn3uXEjjd4QtvhCks2DUSERrmu2fY",
+      "name": "Test Dust",
+      "storageCost": 256
+     }
+    },
+    {
+     "supportedPatternIds": [
+      0,
+      1
+     ],
+     "valueUnits": 13,
+     "baseQuantityRaw": "20",
+     "rollWeight": 100000,
+     "rarity": "uncommon",
+     "category": "technology",
+     "requiredResearchTagIds": [],
+     "cargo": {
+      "categoryId": 9,
+      "id": 911,
+      "mint": "HtAM6bk1f5itytUVVGR98vg5r7hjYz7i7WKwemyaJ9bk",
+      "name": "Test Chip",
+      "storageCost": 256
+     }
+    },
+    {
+     "supportedPatternIds": [
+      0,
+      1
+     ],
+     "valueUnits": 60,
+     "baseQuantityRaw": "1",
+     "rollWeight": 5000,
+     "rarity": "legendary",
+     "category": "exotic",
+     "requiredResearchTagIds": [
+      903
+     ],
+     "cargo": {
+      "categoryId": 9,
+      "id": 913,
+      "mint": "8MT23wxNTrBBV4D11vzitoMTYjkkJT8oPh7hnatqqccJ",
+      "name": "Test Relic",
+      "storageCost": 256
+     }
+    }
+   ]
+  },
+  {
+   "version": 0,
+   "regionId": 3,
+   "status": "active",
+   "revision": 1,
+   "contentFingerprint": "84c19de625b01ba0172b8227b5dc7589900e35e7d247530126cd19e817baacd6",
+   "riskValueMultiplierBasisPoints": 10000,
+   "anchors": [
+    {
+     "x": {
+      "raw": "72057594037927936",
+      "value": 1
+     },
+     "y": {
+      "raw": "144115188075855872",
+      "value": 2
+     }
+    }
+   ],
+   "kind": "scanLootProfile",
+   "address": "F7zL6txDMqBop6PeXwuHS2P4otids6KBhsKakZ1389iL",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "loot": [
+    {
+     "supportedPatternIds": [
+      1
+     ],
+     "valueUnits": 1,
+     "baseQuantityRaw": "5",
+     "rollWeight": 1000,
+     "rarity": "common",
+     "category": "industrial",
+     "requiredResearchTagIds": [],
+     "cargo": {
+      "categoryId": 9,
+      "id": 914,
+      "mint": "CUCNiugdPfBjCXaTn3uXEjjd4QtvhCks2DUSERrmu2fY",
+      "name": "Test Dust",
+      "storageCost": 256
+     }
+    }
+   ]
+  }
+ ],
+ "signals": [
+  {
+   "version": 0,
+   "sequence": "628",
+   "status": "contact",
+   "cooldownEndsAtUnixSeconds": "1700000900",
+   "recoveryHistory": {
+    "lastRegionId": 1,
+    "consecutiveRecoveries": 2,
+    "lastRecoveryAtUnixSeconds": "1700000000"
+   },
+   "kind": "scanSignal",
+   "address": "HHyMRnuoN2vqDNJ9bAA6p5q29tSczuifVKWVA3kN8GeN",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "fleet": {
+    "type": "fleet",
+    "address": "HVXusKC9o1DWQ9ELG3Axda8tadiAXt1t1HZR2sXkJeB1"
+   },
+   "ownerProfile": {
+    "type": "profile",
+    "address": "2pvnfcP8AdPWkmYsiizNXagC81mZeEa6y3MgxZv2p23Q"
+   },
+   "ownerCharacter": {
+    "type": "character",
+    "address": "2Xr7x5pAZTVwA5tsdiBNPEFC6BZTfgJ926N6qeDQZ2vn"
+   },
+   "controllerProfile": {
+    "type": "profile",
+    "address": "2pvnfcP8AdPWkmYsiizNXagC81mZeEa6y3MgxZv2p23Q"
+   },
+   "controllerCharacter": {
+    "type": "character",
+    "address": "2Xr7x5pAZTVwA5tsdiBNPEFC6BZTfgJ926N6qeDQZ2vn"
+   },
+   "attempt": {
+    "focus": "any",
+    "regionId": 1,
+    "patternId": 0,
+    "policyRevision": 1,
+    "policyContentFingerprint": "4e6dc7715bb7e9cf99000eb0532d597ed9fb08d715fd886851910bc6da80d512",
+    "lootProfileContentFingerprint": "246f3c201aff4f87860f8c2e763929e8482406ee0ca554dcc0139bb0e18080c5",
+    "eligibleLootRowIndexes": [
+     0,
+     1,
+     4
+    ],
+    "lootProfileRevision": 1,
+    "commitSlot": "100",
+    "revealSlots": [
+     "101",
+     "102"
+    ],
+    "location": {
+     "x": {
+      "raw": "72057594037927936",
+      "value": 1
+     },
+     "y": {
+      "raw": "144115188075855872",
+      "value": 2
+     }
+    },
+    "detectedAtUnixSeconds": "1700000100",
+    "effectiveScanPower": {
+     "raw": "111872",
+     "value": 1748
+    },
+    "contactChanceBasisPoints": 8160,
+    "exhaustionBasisPoints": 400
+   },
+   "contact": {
+    "rarity": "uncommon",
+    "category": "technology",
+    "target": {
+     "x": {
+      "raw": "216172782113783808",
+      "value": 3
+     },
+     "y": {
+      "raw": "288230376151711744",
+      "value": 4
+     }
+    },
+    "targetRadius": {
+     "raw": "72057594037927936",
+     "value": 1
+    },
+    "expiresAtUnixSeconds": "1700001900",
+    "baseQuantityRaw": "20",
+    "nominalQuantityRaw": "45",
+    "cargo": {
+     "categoryId": 9,
+     "id": 911,
+     "mint": "HtAM6bk1f5itytUVVGR98vg5r7hjYz7i7WKwemyaJ9bk",
+     "name": "Test Chip",
+     "storageCost": 256
+    }
+   }
+  },
+  {
+   "version": 0,
+   "sequence": "31",
+   "status": "no-contact",
+   "cooldownEndsAtUnixSeconds": "1700000900",
+   "recoveryHistory": {
+    "lastRegionId": 1,
+    "consecutiveRecoveries": 2,
+    "lastRecoveryAtUnixSeconds": "1700000000"
+   },
+   "kind": "scanSignal",
+   "address": "6DrnGMYWfgCDNBcFWL3VCyaTthrpV24JF6Y2Wb1QrZfW",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "fleet": {
+    "type": "fleet",
+    "address": "A8J5qYjmWcYRFeud3TuA3yKcHfEcKhuAdRH1j3E2nSB6"
+   },
+   "ownerProfile": {
+    "type": "profile",
+    "address": "3ssFVGoi6ps6BcEyv7DhapFgzju3B51vt2Y6ohbT8SWX"
+   },
+   "ownerCharacter": {
+    "type": "character",
+    "address": "B15AMTMvYyRrwb8W6rahrGWRxnUa1JEVhC9wtYdyGczb"
+   },
+   "controllerProfile": {
+    "type": "profile",
+    "address": "3ssFVGoi6ps6BcEyv7DhapFgzju3B51vt2Y6ohbT8SWX"
+   },
+   "controllerCharacter": {
+    "type": "character",
+    "address": "B15AMTMvYyRrwb8W6rahrGWRxnUa1JEVhC9wtYdyGczb"
+   },
+   "attempt": {
+    "focus": "any",
+    "regionId": 2,
+    "patternId": 1,
+    "policyRevision": 1,
+    "policyContentFingerprint": "c5e52f090969e192192d23b7329f117e4aff687281d3be22065789df7637d1d0",
+    "lootProfileContentFingerprint": "4a7aba52ebc3b064d8292b876c61ef206190c51e03e2614e859441daa77dc2d3",
+    "eligibleLootRowIndexes": [
+     0,
+     1
+    ],
+    "lootProfileRevision": 1,
+    "commitSlot": "100",
+    "revealSlots": [
+     "101",
+     "102"
+    ],
+    "location": {
+     "x": {
+      "raw": "72057594037927936",
+      "value": 1
+     },
+     "y": {
+      "raw": "144115188075855872",
+      "value": 2
+     }
+    },
+    "detectedAtUnixSeconds": "1700000100",
+    "effectiveScanPower": {
+     "raw": "111872",
+     "value": 1748
+    },
+    "contactChanceBasisPoints": 4000,
+    "exhaustionBasisPoints": 5000
+   },
+   "noContact": {
+    "entropyForfeited": false,
+    "xpRequestedRaw": "15748538021",
+    "xpAwardedRaw": "15",
+    "resolvedAtUnixSeconds": "1700000200",
+    "terminalAtUnixSeconds": "1700000200"
+   }
+  },
+  {
+   "version": 0,
+   "sequence": "2610",
+   "status": "empty",
+   "cooldownEndsAtUnixSeconds": "0",
+   "recoveryHistory": {
+    "lastRegionId": 1,
+    "consecutiveRecoveries": 2,
+    "lastRecoveryAtUnixSeconds": "1700000000"
+   },
+   "kind": "scanSignal",
+   "address": "8u9sXS9N247ukR5MUC9kgTUYoBgk9RceEddiCknFeJMJ",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "fleet": {
+    "type": "fleet",
+    "address": "9f3Laecakjg6cfjQoF5Z8ZNh6EbongkNGSQMykD98z6N"
+   },
+   "ownerProfile": {
+    "type": "profile",
+    "address": "HvCmjTaVQguoKZjwuQugM8dM95W82i8SuPxR5kcKWPBF"
+   },
+   "ownerCharacter": {
+    "type": "character",
+    "address": "2pbZa49Ha72xSLZbSpxsZkzZteixgTiNaa49u1AdFoTF"
+   },
+   "controllerProfile": {
+    "type": "profile",
+    "address": "HvCmjTaVQguoKZjwuQugM8dM95W82i8SuPxR5kcKWPBF"
+   },
+   "controllerCharacter": {
+    "type": "character",
+    "address": "2pbZa49Ha72xSLZbSpxsZkzZteixgTiNaa49u1AdFoTF"
+   }
+  },
+  {
+   "version": 0,
+   "sequence": "77",
+   "status": "recovered",
+   "cooldownEndsAtUnixSeconds": "1700000900",
+   "recoveryHistory": {
+    "lastRegionId": 1,
+    "consecutiveRecoveries": 2,
+    "lastRecoveryAtUnixSeconds": "1700000000"
+   },
+   "kind": "scanSignal",
+   "address": "4XEC1gnUVoxQVeH7he479ddDnT4EsqMewKsk81kekwck",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "fleet": {
+    "type": "fleet",
+    "address": "HXReRjAAfYDh5aZ6PUF62gfvpggFiYhDXEUdxLBW8Rte"
+   },
+   "ownerProfile": {
+    "type": "profile",
+    "address": "9b6b7vPqWWJ9b6k1f7uua1EfTWCPVYEAdzQkQi7BHMx9"
+   },
+   "ownerCharacter": {
+    "type": "character",
+    "address": "AVRgeq649dHqJtPNmcJZ56FcrrFfvzRF4rkijzpD83S1"
+   },
+   "controllerProfile": {
+    "type": "profile",
+    "address": "9b6b7vPqWWJ9b6k1f7uua1EfTWCPVYEAdzQkQi7BHMx9"
+   },
+   "controllerCharacter": {
+    "type": "character",
+    "address": "AVRgeq649dHqJtPNmcJZ56FcrrFfvzRF4rkijzpD83S1"
+   },
+   "attempt": {
+    "focus": "any",
+    "regionId": 1,
+    "patternId": 0,
+    "policyRevision": 1,
+    "policyContentFingerprint": "4e6dc7715bb7e9cf99000eb0532d597ed9fb08d715fd886851910bc6da80d512",
+    "lootProfileContentFingerprint": "246f3c201aff4f87860f8c2e763929e8482406ee0ca554dcc0139bb0e18080c5",
+    "eligibleLootRowIndexes": [
+     0,
+     1,
+     4
+    ],
+    "lootProfileRevision": 1,
+    "commitSlot": "100",
+    "revealSlots": [
+     "101",
+     "102"
+    ],
+    "location": {
+     "x": {
+      "raw": "72057594037927936",
+      "value": 1
+     },
+     "y": {
+      "raw": "144115188075855872",
+      "value": 2
+     }
+    },
+    "detectedAtUnixSeconds": "1700000100",
+    "effectiveScanPower": {
+     "raw": "111872",
+     "value": 1748
+    },
+    "contactChanceBasisPoints": 8500,
+    "exhaustionBasisPoints": 0
+   },
+   "receipt": {
+    "rarity": "common",
+    "category": "industrial",
+    "nominalQuantityRaw": "75",
+    "acceptedQuantityRaw": "70",
+    "clippedQuantityRaw": "5",
+    "xpRequestedRaw": "10",
+    "xpAwardedRaw": "10",
+    "resolvedAtUnixSeconds": "1700000300",
+    "terminalAtUnixSeconds": "1700000300",
+    "cargo": {
+     "categoryId": 9,
+     "id": 910,
+     "mint": "77VtGKAqBkys5te1uL8m2Jz6MDhbk2CRAi2jyp6wQZdq",
+     "name": "Test Ore",
+     "storageCost": 256
+    }
+   }
+  },
+  {
+   "version": 0,
+   "sequence": "9007199254740993",
+   "status": "empty",
+   "cooldownEndsAtUnixSeconds": "1700000900",
+   "recoveryHistory": {
+    "lastRegionId": 1,
+    "consecutiveRecoveries": 2,
+    "lastRecoveryAtUnixSeconds": "1700000000"
+   },
+   "kind": "scanSignal",
+   "address": "8KZn1nbviH94nuATsBjounp2TnY2Lv3jn6uhkvwAbMEZ",
+   "game": {
+    "type": "game",
+    "address": "Bo6VStvxm1AdtGGGtwrf3U1F78hFudKiy5xjKavDtois"
+   },
+   "fleet": {
+    "type": "fleet",
+    "address": "HGm8jVbeDFQwqakZLWtFZGecKf9ZiyhisirQi5YhTekk"
+   },
+   "ownerProfile": {
+    "type": "profile",
+    "address": "BUcD8TamFgi9qFkvAEjR2cnPeGHXMSfueFdq1JHp7msL"
+   },
+   "ownerCharacter": {
+    "type": "character",
+    "address": "7f7woWLR2F8cFxKhBwZJ9SkiyrkRH1hK9yeEDNZ9pzhr"
+   },
+   "controllerProfile": {
+    "type": "profile",
+    "address": "BUcD8TamFgi9qFkvAEjR2cnPeGHXMSfueFdq1JHp7msL"
+   },
+   "controllerCharacter": {
+    "type": "character",
+    "address": "7f7woWLR2F8cFxKhBwZJ9SkiyrkRH1hK9yeEDNZ9pzhr"
+   }
+  }
+ ]
+}

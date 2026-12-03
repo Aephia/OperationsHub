@@ -62,7 +62,7 @@
         // wide = the expanded dock (button in the dock head); wideUsed = the visitor pressed that button, ever.
         // The Analytics tab is always shown large (anBig) unless the visitor pressed the button while on it (anOff, this visit).
         dock: { collapsed: false, w: 440, anim: false, wide: false, wideUsed: false, anOff: false, lastW: 0 }, insets: null,
-        an: { ro: null, w: 0, t: 0 },                              // Analytics tab: the width observer, the width last drawn, the debounce timer
+        an: { ro: null, w: 0, t: 0, bal: { combat: null, scanning: null } },   // Analytics tab: the width observer, the width last drawn, the debounce timer; bal = the Combat / Scanning reads (once per page load)
         // DACs: state 'loading' | 'ok' | 'off'; list = the parsed hand-kept file (NEVER written after load); example = the
         // preview toggle (memory only); cache = the derived views for the current snapshot + toggle
         // lens (v7): the conquest lens - on = map coloured by DAC instead of faction; metrics = the selected power metrics
@@ -116,7 +116,7 @@
     function loadCollector() {
         return S.collectorP || (S.collectorP = new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'c4-collect.js?v=1247a0f461';
+            s.src = 'c4-collect.js?v=69d1a1d717';
             s.onload = resolve;
             s.onerror = () => { S.collectorP = null; reject(new Error('c4-collect.js failed to load')); };
             document.head.append(s);
@@ -650,7 +650,67 @@
     }
     // ---- Analytics tab (2026-11-22): c4-analytics.js builds the model from latest.json (+ bodies.json for planet types)
     // and draws it at the width the pane has now; it is drawn again when the pane changes width (expand, window resize)
-    const AN_LABEL = { governance: 'Governance', mining: 'Mining', council: 'Council rank', stakes: 'Claim stakes', compare: 'Ships vs stakes', economy: 'Emission', crafting: 'Crafting' };
+    const AN_LABEL = { governance: 'Governance', mining: 'Mining', council: 'Council rank', stakes: 'Claim stakes', compare: 'Ships vs stakes', economy: 'Emission', crafting: 'Crafting', combat: 'Combat', scanning: 'Scanning' };
+    // ---- Combat and Scanning (2026-12-02): each is read only when ITS section is first opened (c4-analytics.js calls
+    // opts.onOpen), never on page load or tab open. Combat loads c4-balance-model.js, the chain ship table
+    // (Data/ship-config-combat-data.js, ~100 KB gzipped) and ship-roles.json; Scanning makes one chain read through the
+    // browser collector (about 80 requests + 1 per fleet). The scanning document stays in memory only, never stored.
+    const SCAN_CAP = 150;   // every visitor who opens Scanning pays about 80 calls + 1 per fleet on the shared public RPC: 300 fleets was 379 calls and 42 s at 8 at once (measured 2026-12-02)
+    const loadScript = src => new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(src.split('?')[0] + ' did not load')); document.head.append(s); });
+    function loadBalance() { return S.an.balP || (S.an.balP = (window.C4Balance ? Promise.resolve() : loadScript('c4-balance-model.js?v=4fdb885d74')).catch(e => { S.an.balP = null; throw e; })); }
+    function anOpen(id) {
+        if (id === 'combat' && !S.an.bal.combat) startCombat();
+        else if (id === 'scanning' && !S.an.bal.scanning) startScanning();
+    }
+    function anRetry(id) { if (id === 'scanning' && S.an.bal.scanning && S.an.bal.scanning.failed) { S.an.bal.scanning = null; startScanning(); } }
+    const pxNow = () => (S.latest && S.latest.ref && S.latest.ref.px) || null;
+    function startCombat() {
+        S.an.bal.combat = { pending: true }; swapSection('combat');
+        const roles = fetch('ship-roles.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('ship-roles.json answered ' + r.status); return r.json(); });
+        const table = window.shipConfigCombat ? Promise.resolve() : loadScript('../Data/ship-config-combat-data.js?v=0c31897517');
+        // a file that did not load is passed as absent: the model then says which block it is missing, never zeros
+        Promise.allSettled([loadBalance(), roles, table]).then(([b, r, t]) => {
+            [b, r, t].forEach(x => { if (x.status === 'rejected') console.warn('C4 Live: combat input', x.reason); });
+            if (b.status === 'rejected' || !window.C4Balance) { S.an.bal.combat = { failed: true, why: 'the balance model did not load' }; return; }
+            S.an.rolesDoc = r.status === 'fulfilled' ? r.value : null;
+            S.an.bal.combat = { model: combatModel(), latest: S.latest };
+        }).catch(e => { console.warn('C4 Live: combat', e); S.an.bal.combat = { failed: true, why: 'the figures could not be computed' }; }).then(() => swapSection('combat'));
+    }
+    const combatModel = () => window.C4Balance.buildCombat({ latest: S.latest, events: S.events, table: window.shipConfigCombat || null, roles: S.an.rolesDoc || null, px: pxNow(), now: Math.floor(Date.now() / 1000) });
+    function startScanning() {
+        const L = S.latest || {};
+        const players = (L.fleets || []).filter(f => f && Number(f.npc) === 0 && typeof f.a === 'string');
+        const xp = new Map((L.owners || []).map(o => [o.p, (o.xp && o.xp.dataRunner && Number(o.xp.dataRunner.xp)) || 0]));
+        const fleets = players.slice().sort((a, b) => (xp.get(b.o) || 0) - (xp.get(a.o) || 0) || (a.a < b.a ? -1 : 1)).slice(0, SCAN_CAP).map(f => f.a);
+        S.an.bal.scanning = { pending: true, progress: null }; swapSection('scanning');
+        const onProgress = (done, total) => {
+            const s = S.an.bal.scanning; if (!s || !s.pending) return;
+            s.progress = { done, total };
+            const p = document.querySelector('#c4an-scanning [data-an-prog]');
+            if (p && Number.isFinite(done) && Number.isFinite(total)) p.textContent = `Reading scanning from the chain... ${done} of ${total}`;
+        };
+        Promise.all([loadBalance(), loadCollector()]).then(() => {
+            if (typeof window.C4Collect.scanning !== 'function') throw new Error('this collector build has no scanning read');
+            return window.C4Collect.scanning({ fleets, maxFleets: SCAN_CAP, concurrency: 8, onProgress });   // 8 at once: half the wait of 4 (300 fleets: 42 s against 80.5 s, no errors)
+        }).then(doc => {
+            const q = (doc && doc.quality) || {};
+            const od = Array.isArray(doc && doc.odds) ? doc.odds.find(o => o && o.status !== 'unavailable' && typeof o.basis === 'string') : null;
+            // a region is named by its systems in this read: the first two by name
+            const byR = new Map();
+            for (const s of L.systems || []) if (s && Number.isInteger(s.r) && typeof s.n === 'string') (byR.get(s.r) || byR.set(s.r, []).get(s.r)).push(s.n);
+            const regionNames = {};
+            for (const [r, n] of byR) { n.sort(); regionNames[r] = n.slice(0, 2).join(', ') + (n.length > 2 ? ', ...' : ''); }
+            S.an.bal.scanning = { model: window.C4Balance.buildScanning({ doc, latest: L, px: pxNow(), now: Math.floor(Date.now() / 1000) }), asked: Number.isFinite(q.fleetsAsked) ? q.fleetsAsked : fleets.length, players: players.length, quality: { capped: q.capped === true }, oddsBasisText: od ? od.basis : '', regionNames };
+        }).catch(e => { console.warn('C4 Live: scanning read', e); S.an.bal.scanning = { failed: true,   // .catch, not a second argument: a throw while building the model must also end in the failed state with its retry, never in "Reading..." for ever why: /timed out/.test(String(e && e.message)) ? 'the read took too long' : 'the chain did not answer every request' }; })
+            .then(() => swapSection('scanning'));
+    }
+    // the balance input of A.build; the combat figures follow a newer collector read
+    function anBalance() {
+        const c = S.an.bal.combat;
+        if (c && c.model && c.latest !== S.latest && window.C4Balance) { try { c.model = combatModel(); c.latest = S.latest; } catch (e) { console.warn('C4 Live: combat', e); } }
+        return S.an.bal;
+    }
+    const anBuild = A => A.build(S.latest, S.bodies ? { bodies: S.bodies } : null, S.an.craft || null, anBalance());
     function renderAnalytics(el) {
         const A = window.C4Analytics;
         if (S.an.ro) { S.an.ro.disconnect(); S.an.ro = null; }
@@ -688,16 +748,18 @@
         else if (p.kind === 'fleet') { const f = ((S.latest && S.latest.fleets) || []).find(x => x && x.a === p.id); if (f && f.o) openOwner(f.o); }
     }
     // the crafting read landed: draw the tab off-screen at the same width and move only its Crafting section into the page
-    function swapCrafting() {
-        const A = window.C4Analytics, m = $('#c4AnMount'), old = m && m.querySelector('#c4an-crafting');
+    function swapCrafting() { swapSection('crafting'); }
+    // the same for any one section (crafting, combat, scanning): the rest of the tab, and an open detail card, stay as they are
+    function swapSection(id) {
+        const A = window.C4Analytics, m = $('#c4AnMount'), old = m && m.querySelector('#c4an-' + id);
         if (!A || !m || !S.latest) return;
         if (!old || !m._c4an) { if (S.tab === 'analytics') paintAnalytics(); return; }
         try {
-            const tmp = document.createElement('div'), model = A.build(S.latest, S.bodies ? { bodies: S.bodies } : null, S.an.craft || null);
+            const tmp = document.createElement('div'), model = anBuild(A);
             A.render(tmp, model, { width: S.an.w || m.clientWidth || 360, reducedMotion: true, esc });
-            const fresh = tmp.querySelector('#c4an-crafting');
-            if (fresh) { old.replaceWith(fresh); m._c4an.model.crafting = model.crafting; }
-        } catch (e) { console.warn('C4 Live: crafting section', e); }
+            const fresh = tmp.querySelector('#c4an-' + id);
+            if (fresh) { old.replaceWith(fresh); m._c4an.model[id] = model[id]; }
+        } catch (e) { console.warn('C4 Live: ' + id + ' section', e); }
     }
     // mark the nav button of the section the reader is in: the last section whose top has passed the nav row
     function spyAnalytics() {
@@ -714,7 +776,7 @@
         // the pane may be hidden (clientWidth 0) while another tab fades out: use the width the dock is heading for
         const w = m.clientWidth > 0 ? m.clientWidth : Math.max(240, (S.dock.collapsed ? S.dock.w : dockW()) - 2 * 13 - 2);
         const main = $('#c4Main'), top = main ? main.scrollTop : 0;
-        try { A.render(m, A.build(S.latest, S.bodies ? { bodies: S.bodies } : null, S.an.craft || null), { width: w, reducedMotion: RM.matches, esc, onPick: anPick, isMine: p => !!p && S.mine.has(p) }); S.an.w = m.clientWidth > 0 ? m.clientWidth : w; }
+        try { A.render(m, anBuild(A), { width: w, reducedMotion: RM.matches, esc, onPick: anPick, onOpen: anOpen, onRetry: anRetry, isMine: p => !!p && S.mine.has(p) }); S.an.w = m.clientWidth > 0 ? m.clientWidth : w; }
         catch (e) { console.warn('C4 Live: analytics failed', e); m.innerHTML = note('The analytics charts could not be drawn from this data.'); }
         if (main) main.scrollTop = top;
     }

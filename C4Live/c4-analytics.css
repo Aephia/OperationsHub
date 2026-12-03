@@ -222,3 +222,18 @@
 /* a long bar list (research nodes: 28 to 43 rows) keeps a fixed height and scrolls inside the card; the card does not grow with it */
 .c4an-card .c4an-sc { max-height: 372px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
 .c4an-card .c4an-sc:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* Combat and Scanning (2026-12-02) */
+#c4an-combat { --an-acc: #ff6b6b; } #c4an-scanning { --an-acc: #6fe3ff; }
+.emb-combat { background-image: url(../Images/c4an/combat.webp); } .emb-scanning { background-image: url(../Images/c4an/scanning.webp); }
+.c4an-card .c4an-tw.c4an-sc { overflow-x: auto; }   /* a wide table that scrolls down still scrolls sideways on a phone */
+.c4an-lead { margin: 2px 0 10px; font-size: 0.95rem; line-height: 1.45; color: var(--an-ink); }
+.c4an-pickrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 10px; }
+.c4an-tg.c4an-pk2 { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; white-space: normal; }   /* five pattern names wrap on a phone */
+.c4an-sel { display: inline-flex; gap: 6px; align-items: center; font-size: 0.88rem; color: var(--an-ink3); }
+.c4an-sel select { font: inherit; color: var(--an-ink); background: var(--an-surface); border: 1px solid var(--an-line); border-radius: 6px; padding: 2px 6px; }
+.c4an-sel select:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.c4an-tbl tr.c4an-on th, .c4an-tbl tr.c4an-on td { background: rgba(111, 227, 255, 0.10); }
+.c4an-tbl td.c4an-warn { color: #ffb86b; font-weight: 700; }
+/* rarity: one colour per tier, the same in every Scanning table */
+.c4an-rar { font-weight: 600; }
+.r-common { color: #b8c2d6; } .r-uncommon { color: #4fd08a; } .r-rare { color: #5aa6ff; } .r-epic { color: #b58cff; } .r-legendary { color: #ffa94d; } .r-anomalous { color: #ff6fae; } .r-none { color: var(--an-ink3); }
