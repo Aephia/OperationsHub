@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PAGE = path.join(ROOT, 'C4Live');
@@ -31,6 +32,20 @@ export function restamp(file, baseDir) {
   if (!CHECK && out !== text) { fs.writeFileSync(file + '.tmp', out); fs.renameSync(file + '.tmp', file); }
   return stale;
 }
+
+// Syntax gate (2026-12-02): a script that does not parse is never stamped. On that day a comment typed mid-line in
+// app.js commented out the rest of a statement; every suite stayed green (none loads app.js as a whole) and the page
+// went to production unable to start. Stamping is the last step of every release, so the gate lives here.
+export function syntaxErrors(dir) {
+  const bad = [];
+  for (const name of fs.readdirSync(dir).filter(n => n.endsWith('.js')).sort()) {
+    const r = spawnSync(process.execPath, ['--check', path.join(dir, name)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (r.status !== 0) bad.push(`${name}: ${String(r.stderr || '').split('\n').filter(l => /Error/.test(l))[0] || 'does not parse'} (${String(r.stderr || '').split('\n')[0]})`);
+  }
+  return bad;
+}
+const broken = syntaxErrors(PAGE);
+if (broken.length) { console.error('REFUSED: a C4 Live script does not parse, nothing was stamped:\n  ' + broken.join('\n  ')); process.exit(1); }
 
 const stale = [...restamp(path.join(PAGE, 'app.js'), PAGE), ...restamp(path.join(PAGE, 'index.html'), PAGE)];
 if (CHECK) {
