@@ -63,8 +63,8 @@
     function balState(w) {
         var o = obj(w);
         if (!o) return { state: 'none' };
-        if (o.failed === true) return { state: 'failed', why: str(o.why) };
-        if (o.pending === true) return { state: 'pending', progress: obj(o.progress) };
+        if (o.failed === true) return { state: 'failed', why: str(o.why), page: o };
+        if (o.pending === true) return { state: 'pending', progress: obj(o.progress), page: o };
         var m = obj(o.model);
         if (!m || m.v !== 1) return { state: 'failed', why: 'the balance model gave no answer' };
         return { state: 'ok', m: m, page: o };
@@ -638,6 +638,28 @@
             if (xn !== yn) return xn ? 1 : -1;
             if (!xn && x !== y) return (x < y ? -1 : 1) * d;
             return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
+        });
+    }
+
+    // the Combat section's measured damage-per-second table (2026-12-03): any column, either way; a row with nothing in
+    // that column always stands last (the profitability table's rule, with its own state)
+    var OBS_COLS = ['name', 'flag', 'ships', 'attacks', 'hitRate', 'dmgPerHit', 'dmgPerAttack', 'gapMedian', 'dps', 'dpsPerShip'];
+    var obsSort = { k: 'dps', d: -1 };   // d: 1 = smallest first, -1 = largest first
+    function setObsSort(k, d) { if (OBS_COLS.indexOf(k) >= 0 && (d === 1 || d === -1)) obsSort = { k: k, d: d }; }
+    function getObsSort() { return { k: obsSort.k, d: obsSort.d }; }
+    function obsFirstDir(k) { return k === 'name' || k === 'flag' || k === 'gapMedian' ? 1 : -1; }   // A to Z, shortest wait, largest figure
+    function obsRows(rows) {
+        var k = obsSort.k, d = obsSort.d;
+        // the Flag ship column shows "size Role", so it sorts by size order, then role, then configuration name;
+        // a flag ship that resolved to no role stands after the resolved ones, by name
+        var val = function (r) { return k === 'name' ? String(r.n || '').toLowerCase() : k === 'flag' ? (r.role ? (100 + Math.min(sizeRank(r.size), 99)).toString().slice(1) + '|' + String(r.role).toLowerCase() + '|' + String(r.flag || '').toLowerCase() : null) : fin(r[k]) ? r[k] : null; };
+        return rows.slice().sort(function (a, b) {
+            var x = val(a), y = val(b), xn = x == null, yn = y == null;
+            if (xn !== yn) return xn ? 1 : -1;
+            if (!xn && x !== y) return (x < y ? -1 : 1) * d;
+            if (k === 'flag' && xn) { var af = String(a.flag || '').toLowerCase(), bf = String(b.flag || '').toLowerCase(); if (af !== bf) return af < bf ? -1 : 1; }
+            var an = String(a.n || ''), bn = String(b.n || '');
+            return an < bn ? -1 : an > bn ? 1 : 0;
         });
     }
 
@@ -1575,13 +1597,62 @@
         });
         return svg(ctx, W, H, 'Damage range and ammunition use by hull size', '<line class="an-axis" x1="' + labW + '" y1="0" x2="' + labW + '" y2="' + (H - 18) + '"/>' + b);
     }
+    // "Damage per second, measured on chain": one row per player fleet from the attack transactions (model.buildObserved).
+    // Nothing here comes from ship stats. Its own guard: a bad row costs this card, never the section.
+    var OBS_TITLE = 'Damage per second, measured on chain';
+    function observedCard(ctx, O) {
+        var E = ctx.esc;
+        if (!obj(O) || O.missing || !Array.isArray(O.rows)) return card(OBS_TITLE, note('No attack transactions have been read yet.'));
+        try {
+            // [column, heading, what it is (hover text)]
+            var heads = [['name', 'Fleet', 'Fleet name'], ['flag', 'Flag ship', 'Role and size of the fleet\'s flag ship'], ['ships', 'Ships', 'Ships in the fleet when the game was last read'], ['attacks', 'Attacks', 'Attacks the fleet made in the window'],
+                ['hitRate', 'Hit rate', 'Share of its attacks that hit'], ['dmgPerHit', 'Damage per hit', 'Median damage of its attacks that hit'], ['dmgPerAttack', 'Damage per attack', 'Average damage of an attack, misses counted as zero'],['gapMedian', 'Seconds between attacks', 'Median seconds between its attacks, counting only attacks close together'],
+                ['dps', 'Damage per second', 'Average damage of an attack, misses counted as zero, divided by the median seconds between its attacks'], ['dpsPerShip', 'Per ship', 'Damage per second divided by the ships in the fleet']];
+            var th = heads.map(function (h) {
+                var on = obsSort.k === h[0];
+                return '<th scope="col"' + (on ? ' aria-sort="' + (obsSort.d === 1 ? 'ascending' : 'descending') + '"' : '') + '><button type="button" class="c4an-sortb" data-an-osort="' + h[0] + '" title="' + E(h[2]) + '. Press to order the rows by it">' + h[1] + (on ? '<i aria-hidden="true">' + (obsSort.d === 1 ? ' &#9650;' : ' &#9660;') + '</i>' : '') + '</button></th>';
+            }).join('');
+            var dash = function (v, f) { return fin(v) ? f(v) : '-'; };
+            var body = obsRows(O.rows.filter(obj)).map(function (r) {
+                var flagTxt = r.role ? E((r.size ? r.size + ' ' : '') + r.role) : (r.flag ? E(String(r.flag)) : 'unknown');   // no role known (table or roles absent): the configuration name alone
+                var tip = String(r.n || 'Fleet') + ': ' + plN(fin(r.attacks) ? r.attacks : 0, 'attack') + ', ' + fnum(r.hits) + ' hit' + (fin(r.kills) && r.kills ? ', ' + plN(r.kills, 'kill') : '') + '; flag ship ' + String(r.flag || 'unknown');
+                return '<tr title="' + E(tip) + '"><th scope="row"><i class="c4an-sw f-' + fac(r.fa) + '" title="' + E(FAC_NAME[fac(r.fa)]) + '"></i>' + E(r.n || 'Unnamed fleet') + '</th>' +
+                    '<td class="c4an-l" title="' + E(r.flag || '') + '"><i class="c4an-sw ' + roleCls(r.role) + '"></i> ' + flagTxt + '</td>' +
+                    '<td>' + dash(r.ships, fnum) + '</td><td>' + dash(r.attacks, fnum) + '</td><td>' + dash(r.hitRate, function (v) { return pctTxt(v * 100); }) + '</td><td>' + dash(r.dmgPerHit, fnum) + '</td><td>' + dash(r.dmgPerAttack, fnum) + '</td><td>' + dash(r.gapMedian, fnum) + '</td><td>' + dash(r.dps, fnum) + '</td><td>' + dash(r.dpsPerShip, fnum) + '</td></tr>';
+            }).join('');
+            if (!body) return card(OBS_TITLE, note(fin(O.attacks) && O.attacks > 0 ? plN(O.attacks, 'attack') + (O.attacks === 1 ? ' was' : ' were') + ' read, none by a fleet in this read.' : 'No attack transactions have been read yet.'));
+            // the lead sentence: one clause per hull size where a Fighter and a Bomber flag ship are both measured (the model's
+            // sameSize); never a comparison across sizes. No such size: no sentence.
+            var cap1 = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+            var one = function (g, role) { return role + ' fleets ' + fnum(g.medianDpsPerShip) + ' damage per second per ship (' + plN(g.fleets, 'fleet') + (fin(g.hitRate) ? ', ' + pctTxt(g.hitRate * 100) + ' of attacks hit' : '') + ')'; };
+            var clauses = arr(O.sameSize).filter(function (x) { return obj(x) && obj(x.bomber) && obj(x.fighter) && fin(x.bomber.medianDpsPerShip) && fin(x.fighter.medianDpsPerShip); }).map(function (x) {
+                return cap1(String(x.size)) + ' flag ships: ' + one(x.bomber, 'bomber') + ', ' + one(x.fighter, 'fighter') + '.';
+            });
+            var leadHtml = clauses.length ? '<p class="c4an-lead">' + E(clauses.join(' ') + ' The role is the flag ship\'s; a fleet can mix ships.') + '</p>' : '';
+            var w = obj(O.window) ? O.window : {};
+            var gap = fin(O.burstGapSec) && O.burstGapSec > 0 ? ', using only gaps of ' + (O.burstGapSec % 60 === 0 ? plN(O.burstGapSec / 60, 'minute') : plN(O.burstGapSec, 'second')) + ' or less (a longer gap is time spent not fighting)' : '';
+            var cap = (fin(O.attacks) ? plN(O.attacks, 'attack') + ' read in all' : 'Attacks read') + ', ' + utcText(w.from) + ' to ' + utcText(w.to) + '. ' +
+                (fin(O.tableAttacks) ? plN(O.tableAttacks, 'attack') + ' by the ' + plN(O.rows.length, 'player fleet') + ' in the table. ' : plN(O.rows.length, 'player fleet') + ' in the table. ') +
+                (fin(O.leftOut) && O.leftOut > 0 ? plN(O.leftOut, 'attack') + ' left out because the fleet is an NPC, was not scanned or is not known to this page. ' : '') +
+                (fin(O.fleetsCapped) && O.fleetsCapped > 0 ? plN(O.fleetsCapped, 'fleet') + ' ' + (O.fleetsCapped === 1 ? 'has' : 'have') + ' older attacks that have not been read yet. ' : '') +
+                'Damage per second is the average damage of an attack, misses counted as zero damage, divided by the median seconds between the fleet\'s attacks' + gap + '. ' +
+                'Ships and flag ship are those of the fleet when the game was last read, not necessarily when it attacked. Read ' + utcText(O.asOf) + '.';
+            return card(OBS_TITLE, leadHtml + chart('', '<div class="c4an-tw c4an-tall"><table class="c4an-tbl c4an-profit"><thead><tr>' + th + '</tr></thead><tbody>' + body + '</tbody></table></div>', E(cap)));
+        } catch (e) {
+            return card(OBS_TITLE, note('The measured damage per second could not be drawn from this read.'));
+        }
+    }
     function secCombat(ctx, M) {
         var c = M.combat, E = ctx.esc, title = 'Combat';
         var intro = 'What a ship spends on ammunition against the damage it deals, how the roles compare at the same size, what players fly and what was destroyed. From the chain\'s ship table and the collector\'s read.';
+        // the measured table needs neither the ship table nor the model: it draws whenever the observed data loaded
+        var obsHtml = function () { return observedCard(ctx, obj(c.page) ? c.page.observed : null).replace('<figure class="c4an-card"', '<figure class="c4an-card c4an-full"'); };   // nine columns: the full row
+        var obsLoaded = function () { var O = obj(c.page) ? c.page.observed : null; return obj(O) && !O.missing && Array.isArray(O.rows); };
         if (!c || c.state === 'none') return section('combat', title, intro, [card('Combat balance', note('Opening this section loads the chain\'s ship table (about 100 KB) and draws it here.'))]);
-        if (c.state === 'pending') return section('combat', title, intro, [card('Combat balance', note('Loading the chain\'s ship table...'))]);
-        if (c.state === 'failed') return section('combat', title, intro, [card('Combat balance', note('The chain\'s ship table could not be loaded this time' + (c.why ? ' (' + E(c.why) + ')' : '') + '. Reload the page to try again.'))]);
+        if (c.state === 'pending') return section('combat', title, intro, (obsLoaded() ? [obsHtml()] : []).concat([card('Combat balance', note('Loading the chain\'s ship table...'))]));
+        if (c.state === 'failed') return section('combat', title, intro, (obsLoaded() ? [obsHtml()] : []).concat([card('Combat balance', note('The chain\'s ship table could not be loaded this time' + (c.why ? ' (' + E(c.why) + ')' : '') + '. Reload the page to try again.'))]));
         var m = c.m, A = m.ammunition, R = m.roles, U = m.inUse, L = m.losses, cards = [];
+        cards.push(obsHtml());
         // a. ammunition against damage
         if (!okB(A)) cards.push(card('Ammunition against damage', missNote(A, 'Ammunition against damage')));
         else {
@@ -1980,6 +2051,17 @@
                 if (nps && typeof nps.focus === 'function') nps.focus();
                 return;
             }
+            var os = t.closest('[data-an-osort]');
+            if (os) {
+                closePop(false);
+                var ok0 = os.getAttribute('data-an-osort'), ob0 = el._c4an;
+                if (OBS_COLS.indexOf(ok0) < 0) return;
+                obsSort = { k: ok0, d: obsSort.k === ok0 ? -obsSort.d : obsFirstDir(ok0) };   // the same column again: the other way
+                if (ob0) { var ob1 = {}; Object.keys(ob0.opts || {}).forEach(function (k) { ob1[k] = ob0.opts[k]; }); ob1.reducedMotion = true; render(el, ob0.model, ob1); }
+                var nos = typeof el.querySelector === 'function' ? el.querySelector('[data-an-osort="' + ok0 + '"]') : null;
+                if (nos && typeof nos.focus === 'function') nos.focus();
+                return;
+            }
             var rs = t.closest('[data-an-rsort]');
             if (rs) {
                 closePop(false);
@@ -2032,7 +2114,7 @@
         }
     }
 
-    var api = { version: '1', kfmt: kfmt, setFolded: setFolded, isFolded: isFolded, build: build, render: render, sections: SECTIONS.slice(), setMode: setMode, getMode: getMode, setStat: setStat, getStat: getStat, setRateSort: setRateSort, getRateSort: getRateSort, setProfitSort: setProfitSort, getProfitSort: getProfitSort, msrpIndex: msrpIndex, msrpOf: msrpOf, setScanPick: setScanPick, getScanPick: getScanPick, shareCards: SHARE_CARDS.slice(), card: cardHtml, shortModel: shortModel, close: function () { closePop(false); } };
+    var api = { version: '1', kfmt: kfmt, setFolded: setFolded, isFolded: isFolded, build: build, render: render, sections: SECTIONS.slice(), setMode: setMode, getMode: getMode, setStat: setStat, getStat: getStat, setRateSort: setRateSort, getRateSort: getRateSort, setProfitSort: setProfitSort, getProfitSort: getProfitSort, setObsSort: setObsSort, getObsSort: getObsSort, msrpIndex: msrpIndex, msrpOf: msrpOf, setScanPick: setScanPick, getScanPick: getScanPick, shareCards: SHARE_CARDS.slice(), card: cardHtml, shortModel: shortModel, close: function () { closePop(false); } };
     if (typeof window === 'undefined' && typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.C4Analytics = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

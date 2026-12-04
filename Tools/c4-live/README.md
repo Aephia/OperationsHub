@@ -101,7 +101,10 @@ definitions, 3,901 bodies; a pass took 13 s. The pre-reset local copy (2026-11-0
 
 ## What the chain gives vs what is derived
 
-The chain keeps **no combat log and no mining history**, so the collector derives both by diffing runs:
+Account state keeps **no combat log and no mining history**, so the collector derives both by diffing runs.
+(Attack TRANSACTIONS do log their outcome since the 2026-12-01 update: `combat-observed.mjs` reads the
+`COMBAT_V2_FLEET_OUTCOME` program log of each `attackFleet` transaction for the Analytics damage-per-second table;
+see the main README. It is a separate, manual read, not part of the hourly collector.)
 
 - **Combat event**: a fleet's `lastCombatUpdate` moved forward since the last run, dated at that chain time.
   The stamp moves for **both sides** of a fight: attacker and defender share the exact second (verified

@@ -1,0 +1,24 @@
+{
+ "about": "Synthetic, worked by hand in Test/c4-balance-check.js and Test/c4-analytics-check.js. Invented fleet names, addresses and figures; flag ship names resolve against Test/fixtures/c4-balance-fixture.json. Self-consistent under spec v2: dmgPerAttack = damage / attacks and dps = dmgPerAttack / gapMedian (null with no gapMedian). Not chain data.",
+ "meta": {
+  "what": "Synthetic attack record in the shape of Data/c4-combat-observed-data.js",
+  "source": "attack transactions on test.invalid, program log COMBAT_V2_FLEET_OUTCOME",
+  "generatedAt": 1799999500,
+  "snapshotAt": 1799999000,
+  "window": { "from": 1799990000, "to": 1799999000 },
+  "burstGapSec": 300,
+  "fleetsScanned": 9,
+  "transactionsRead": 80,
+  "attacks": 74,
+  "attackersUnknown": 3
+ },
+ "rows": [
+  { "a": "FleetCcc", "n": "Ccc Bombers", "fa": "mud", "npc": 0, "flag": "Alpha Bomb Default Config", "ships": 5, "types": { "Alpha Bomb Default Config": 5 }, "attacks": 20, "hits": 5, "crits": 0, "kills": 1, "damage": 68000, "dmgPerHit": 13600, "gapMedian": 34, "burstSeconds": 600, "burstDamage": 60000, "dmgPerAttack": 3400, "dps": 100, "taken": 10, "first": 1799990000, "last": 1799998000 },
+  { "a": "FleetDdd", "n": "Ddd Bombers", "fa": "oni", "npc": 0, "flag": "Beta Bomb Default Config", "ships": 10, "types": { "Beta Bomb Default Config": 10 }, "attacks": 20, "hits": 10, "crits": 1, "kills": 0, "damage": 43200, "dmgPerHit": 4320, "gapMedian": 36, "burstSeconds": 500, "burstDamage": 30000, "dmgPerAttack": 2160, "dps": 60, "taken": 20, "first": 1799990100, "last": 1799998100 },
+  { "a": "FleetBbb", "n": "Raid <b>Two</b>", "fa": "ustur", "npc": 0, "flag": "Delta Fight Default Config", "ships": 2, "types": { "Delta Fight Default Config": 2 }, "attacks": 10, "hits": 5, "crits": 0, "kills": 0, "damage": 9900, "dmgPerHit": 1980, "gapMedian": 33, "burstSeconds": 300, "burstDamage": 9000, "dmgPerAttack": 990, "dps": 30, "taken": 5, "first": 1799990200, "last": 1799998200 },
+  { "a": "FleetAaa", "n": "Aaa Fighters", "fa": "mud", "npc": 0, "flag": "Gamma Fight Default Config", "ships": 4, "types": { "Gamma Fight Default Config": 4 }, "attacks": 10, "hits": 4, "crits": 0, "kills": 0, "damage": 6400, "dmgPerHit": 1600, "gapMedian": 32, "burstSeconds": 250, "burstDamage": 5000, "dmgPerAttack": 640, "dps": 20, "taken": 0, "first": 1799990300, "last": 1799998300 },
+  { "a": "FleetUnk", "n": "Unk Hull", "fa": "oni", "npc": 0, "flag": "Mystery Hull Default Config", "ships": 2, "types": { "Mystery Hull Default Config": 2 }, "attacks": 5, "hits": 1, "crits": 0, "kills": 0, "damage": 1480, "dmgPerHit": 1480, "gapMedian": 37, "burstSeconds": 100, "burstDamage": 800, "dmgPerAttack": 296, "dps": 8, "taken": 0, "first": 1799990400, "last": 1799998400 },
+  { "a": "FleetNpc", "n": "Npc Raiders", "fa": "unaligned", "npc": 1, "flag": "Alpha Bomb Default Config", "ships": 6, "types": { "Alpha Bomb Default Config": 6 }, "attacks": 8, "hits": 8, "crits": 0, "kills": 0, "damage": 140000, "dmgPerHit": 17500, "gapMedian": 35, "burstSeconds": 200, "burstDamage": 100000, "dmgPerAttack": 17500, "dps": 500, "taken": 0, "first": 1799990500, "last": 1799998500 },
+  { "a": "FleetEee", "n": "Eee Single", "fa": "mud", "npc": 0, "flag": "Gamma Fight Default Config", "ships": 3, "types": { "Gamma Fight Default Config": 3 }, "attacks": 1, "hits": 1, "crits": 0, "kills": 0, "damage": 40, "dmgPerHit": 40, "gapMedian": null, "burstSeconds": 0, "burstDamage": 0, "dmgPerAttack": 40, "dps": null, "taken": 0, "first": 1799990600, "last": 1799990600 }
+ ]
+}

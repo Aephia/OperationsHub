@@ -657,7 +657,7 @@
     // browser collector (about 80 requests + 1 per fleet). The scanning document stays in memory only, never stored.
     const SCAN_CAP = 150;   // every visitor who opens Scanning pays about 80 calls + 1 per fleet on the shared public RPC: 300 fleets was 379 calls and 42 s at 8 at once (measured 2026-12-02)
     const loadScript = src => new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(src.split('?')[0] + ' did not load')); document.head.append(s); });
-    function loadBalance() { return S.an.balP || (S.an.balP = (window.C4Balance ? Promise.resolve() : loadScript('c4-balance-model.js?v=d306a98eb3')).catch(e => { S.an.balP = null; throw e; })); }
+    function loadBalance() { return S.an.balP || (S.an.balP = (window.C4Balance ? Promise.resolve() : loadScript('c4-balance-model.js?v=61a4b9b9ae')).catch(e => { S.an.balP = null; throw e; })); }
     function anOpen(id) {
         if (id === 'combat' && !S.an.bal.combat) startCombat();
         else if (id === 'scanning' && !S.an.bal.scanning) startScanning();
@@ -669,14 +669,17 @@
         const roles = fetch('ship-roles.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('ship-roles.json answered ' + r.status); return r.json(); });
         const table = window.shipConfigCombat ? Promise.resolve() : loadScript('../Data/ship-config-combat-data.js?v=0c31897517');
         // a file that did not load is passed as absent: the model then says which block it is missing, never zeros
-        Promise.allSettled([loadBalance(), roles, table]).then(([b, r, t]) => {
-            [b, r, t].forEach(x => { if (x.status === 'rejected') console.warn('C4 Live: combat input', x.reason); });
+        const observed = window.c4CombatObserved ? Promise.resolve() : loadScript('../Data/c4-combat-observed-data.js?v=02b37155ed');
+        Promise.allSettled([loadBalance(), roles, table, observed]).then(([b, r, t, o]) => {
+            [b, r, t, o].forEach(x => { if (x.status === 'rejected') console.warn('C4 Live: combat input', x.reason); });
             if (b.status === 'rejected' || !window.C4Balance) { S.an.bal.combat = { failed: true, why: 'the balance model did not load' }; return; }
             S.an.rolesDoc = r.status === 'fulfilled' ? r.value : null;
-            S.an.bal.combat = { model: combatModel(), latest: S.latest };
-        }).catch(e => { console.warn('C4 Live: combat', e); S.an.bal.combat = { failed: true, why: 'the figures could not be computed' }; }).then(() => swapSection('combat'));
+            S.an.bal.combat = { model: combatModel(), latest: S.latest, observed: observedModel() };
+        }).catch(e => { console.warn('C4 Live: combat', e); S.an.bal.combat = { failed: true, why: 'the figures could not be computed', observed: observedModel() }; }).then(() => swapSection('combat'));
     }
     const combatModel = () => window.C4Balance.buildCombat({ latest: S.latest, events: S.events, table: window.shipConfigCombat || null, roles: S.an.rolesDoc || null, px: pxNow(), now: Math.floor(Date.now() / 1000) });
+    // the measured damage table's input; a read that fails here must not take the rest of the section down
+    const observedModel = () => { try { return window.C4Balance.buildObserved({ observed: window.c4CombatObserved || null, table: window.shipConfigCombat || null, roles: S.an.rolesDoc || null }); } catch (e) { console.warn('C4 Live: observed combat', e); return null; } };
     function startScanning() {
         const L = S.latest || {};
         const players = (L.fleets || []).filter(f => f && Number(f.npc) === 0 && typeof f.a === 'string');

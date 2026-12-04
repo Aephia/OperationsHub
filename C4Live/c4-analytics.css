@@ -164,6 +164,8 @@
 #c4an-governance .c4an-kpi { flex: 1 1 0; min-width: 0; }
 #c4an-governance .c4an-kpi dt { white-space: normal; }
 .c4an-tw { overflow-x: auto; max-width: 100%; }
+.c4an-tw.c4an-tall { max-height: 30rem; overflow-y: auto; }   /* the measured damage table: every fleet, scrolls past about 25 rows */
+.c4an-tw.c4an-tall thead th { position: sticky; top: 0; background: var(--an-surface); z-index: 1; }
 .c4an-tbl { border-collapse: collapse; width: 100%; font-size: 0.88rem; color: var(--an-ink2); }
 .c4an-tbl th, .c4an-tbl td { padding: 4px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--an-line); font-variant-numeric: tabular-nums; }
 .c4an-tbl thead th { color: var(--an-ink3); font-weight: 600; white-space: normal; }

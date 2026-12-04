@@ -84,6 +84,25 @@
 //       nominalQuantity, regionId, patternId, expiresAt, expired, atlasAtBid }] (status 'contact' only),
 //       misses:{ signals, xpAwarded }, recovered:{ signals, byCargo:[{ cargo, rarity, finds, accepted, clipped,
 //       atlasAtBid }] } (signals[].receipt; never counted as contacts) }
+//
+// buildObserved({ observed, table, roles }) -> { source, asOf, window, burstGapSec, attacks, fleetsScanned,
+//     attackersUnknown, attackersNotScanned, fleetsCapped, tableAttacks, npcAttacks, leftOut, npcRows, rows,
+//     byRoleSize, sameSize }   |   { missing: true, why }   (added 2026-12-03; byRole replaced by byRoleSize/sameSize in v3)
+//   observed = window.c4CombatObserved (Data/c4-combat-observed-data.js: attack transactions read from the chain;
+//     { meta:{ source, generatedAt, window:{from,to}, burstGapSec, fleetsScanned, attacks, attackersUnknown,
+//       attackersNotScanned?, fleetsCapped? }, rows:[...] }; the two optional fields are null when a v2 file lacks them).
+//     Absent, or with no rows array: { missing: true, why } - never zeros. table / roles as in buildCombat; either may be null.
+//   rows: the PLAYER fleets of observed.rows (npc 0), in the file's order; npc rows are left out and counted in npcRows.
+//     Each row is the file's row plus: role, size (from the flag ship's hull, null when it resolves to no hull),
+//     hitRate (hits / attacks, null with no attacks), dpsPerShip (dps / ships; null when dps is null or ships is 0).
+//   byRoleSize: [{ size, role, fleets (rows with a non-null dps), medianDps, medianDpsPerShip, hitRate (sum of hits /
+//     sum of attacks over ALL rows of that role at that size) }], one per size and role with at least one row, in size
+//     order (xx-small..titan) then role name. A median is NEVER taken across sizes. Rows whose flag ship has no known
+//     role are in rows and in no entry.
+//   sameSize: [{ size, fighter:{ fleets, medianDpsPerShip, hitRate }, bomber:{...} }] only for sizes where a Fighter AND
+//     a Bomber flag ship each have at least one row with a dps, in size order. The one fair role comparison.
+//   tableAttacks: attacks of the player rows; npcAttacks: attacks of the NPC rows left out; leftOut: npcAttacks +
+//     attackersUnknown + attackersNotScanned (the last two 0 when the file lacks them): attacks that are in no table row.
 // ==============================================================
 (function (root) {
     'use strict';
@@ -548,7 +567,56 @@
         };
     }
 
-    const api = { version: VERSION, buildCombat, buildScanning, _median: median };
+    // attack transactions read from the chain, per player fleet; see the CONTRACT block at the top
+    function buildObserved({ observed, table, roles } = {}) {
+        if (!observed || typeof observed !== 'object' || !Array.isArray(observed.rows)) return missing('no attack transactions have been read');
+        const meta = observed.meta && typeof observed.meta === 'object' ? observed.meta : {};
+        const hullOf = hullResolver(table, roles);
+        const rows = [];
+        let npcRows = 0;
+        for (const r of observed.rows) {
+            if (!r || typeof r !== 'object') continue;
+            if (Number(r.npc) !== 0) { npcRows++; continue; }
+            const hull = typeof r.flag === 'string' ? hullOf(r.flag) : null, hr = hull && hullRole(roles, hull);
+            const dps = num(r.dps), ships = num(r.ships), attacks = num(r.attacks), hits = num(r.hits);
+            rows.push(Object.assign({}, r, {
+                role: hr ? hr.role : null, size: hr ? hr.size : null,
+                hitRate: attacks > 0 && hits != null ? hits / attacks : null,
+                dpsPerShip: dps != null && ships > 0 ? dps / ships : null
+            }));
+        }
+        const by = new Map();
+        for (const r of rows) if (r.role) { const k = (r.size || '') + '|' + r.role; const g = by.get(k) || by.set(k, { size: r.size, role: r.role, list: [] }).get(k); g.list.push(r); }
+        const sum = (list, k) => list.reduce((t, r) => t + (num(r[k]) || 0), 0);
+        const byRoleSize = [...by.values()].map(({ size, role, list }) => {
+            const att = sum(list, 'attacks');
+            return {
+                size, role, fleets: list.filter(r => num(r.dps) != null).length,
+                medianDps: median(list.map(r => num(r.dps))), medianDpsPerShip: median(list.map(r => r.dpsPerShip)),
+                hitRate: att > 0 ? sum(list, 'hits') / att : null
+            };
+        }).sort((a, b) => sizeOrder(a.size) - sizeOrder(b.size) || (a.role < b.role ? -1 : a.role > b.role ? 1 : 0));
+        // the only fair comparison: a size where a Fighter flag ship and a Bomber flag ship each have a row with a dps
+        const sameSize = [];
+        for (const s of SIZES) {
+            const f = byRoleSize.find(g => g.size === s && g.role === 'Fighter' && g.fleets > 0), b = byRoleSize.find(g => g.size === s && g.role === 'Bomber' && g.fleets > 0);
+            const pick = g => ({ fleets: g.fleets, medianDpsPerShip: g.medianDpsPerShip, hitRate: g.hitRate });
+            if (f && b) sameSize.push({ size: s, fighter: pick(f), bomber: pick(b) });
+        }
+        // what the caption says: attacks of the table's fleets, and attacks left out (NPC rows, fleets not scanned, unknown fleets)
+        const npcAttacks = observed.rows.reduce((t, r) => t + (r && typeof r === 'object' && Number(r.npc) !== 0 ? (num(r.attacks) || 0) : 0), 0);
+        const tableAttacks = sum(rows, 'attacks');
+        const attackersUnknown = num(meta.attackersUnknown), attackersNotScanned = num(meta.attackersNotScanned);
+        return {
+            source: typeof meta.source === 'string' ? meta.source : 'attack transactions', asOf: num(meta.generatedAt),
+            window: meta.window && typeof meta.window === 'object' ? { from: num(meta.window.from), to: num(meta.window.to) } : null,
+            burstGapSec: num(meta.burstGapSec), attacks: num(meta.attacks), fleetsScanned: num(meta.fleetsScanned), attackersUnknown, attackersNotScanned,
+            fleetsCapped: num(meta.fleetsCapped), tableAttacks, npcAttacks, leftOut: npcAttacks + (attackersUnknown || 0) + (attackersNotScanned || 0),
+            npcRows, rows, byRoleSize, sameSize
+        };
+    }
+
+    const api = { version: VERSION, buildCombat, buildScanning, buildObserved, _median: median };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) root.C4Balance = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

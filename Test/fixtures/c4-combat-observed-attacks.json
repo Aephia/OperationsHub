@@ -1,0 +1,126 @@
+{
+ "fleets": [
+  {
+   "a": "AlphaFleet1111111111111111111111111111111111",
+   "n": "Alpha",
+   "fa": "mud",
+   "npc": 0,
+   "flag": "Hull X Config",
+   "ships": 2,
+   "types": {
+    "Hull X Config": 2
+   }
+  },
+  {
+   "a": "BetaFleet22222222222222222222222222222222222",
+   "n": "Beta",
+   "fa": "ustur",
+   "npc": 1,
+   "flag": "Hull Y Config",
+   "ships": 1,
+   "types": {
+    "Hull Y Config": 1
+   }
+  },
+  {
+   "a": "GammaFleet3333333333333333333333333333333333",
+   "n": "Gamma",
+   "fa": "oni",
+   "npc": 0,
+   "flag": "Hull Z Config",
+   "ships": 1,
+   "types": {
+    "Hull Z Config": 1
+   }
+  },
+  {
+   "a": "DeltaFleet4444444444444444444444444444444444",
+   "n": "Delta",
+   "fa": "oni",
+   "npc": 0,
+   "flag": "Hull Z Config",
+   "ships": 1,
+   "types": {
+    "Hull Z Config": 1
+   }
+  },
+  {
+   "a": "VictimFleet666666666666666666666666666666666",
+   "n": "Victim",
+   "fa": "mud",
+   "npc": 0,
+   "flag": "Hull X Config",
+   "ships": 1,
+   "types": {
+    "Hull X Config": 1
+   }
+  }
+ ],
+ "attacks": [
+  {
+   "sig": "a1",
+   "t": 1000,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=true attacker_raw_damage=105 attacker_blocked_damage=5 attacker_effective_damage=100 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=10 defender_blocked_damage=0 defender_effective_damage=10 attacker_hp_damage=0 defender_hp_damage=100 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "a2",
+   "t": 1030,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=205 attacker_blocked_damage=5 attacker_effective_damage=200 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=20 defender_blocked_damage=0 defender_effective_damage=20 attacker_hp_damage=0 defender_hp_damage=200 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "a3",
+   "t": 1060,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=false attacker_dodged=false attacker_crit=false attacker_raw_damage=0 attacker_blocked_damage=0 attacker_effective_damage=0 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=30 defender_blocked_damage=0 defender_effective_damage=30 attacker_hp_damage=0 defender_hp_damage=0 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "a4",
+   "t": 1360,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=305 attacker_blocked_damage=5 attacker_effective_damage=300 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=0 defender_blocked_damage=0 defender_effective_damage=0 attacker_hp_damage=0 defender_hp_damage=300 attacker_destroyed=false defender_destroyed=true"
+  },
+  {
+   "sig": "a5",
+   "t": 1661,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=55 attacker_blocked_damage=5 attacker_effective_damage=50 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=5 defender_blocked_damage=0 defender_effective_damage=5 attacker_hp_damage=0 defender_hp_damage=50 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "a6",
+   "t": 1661,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=75 attacker_blocked_damage=5 attacker_effective_damage=70 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=5 defender_blocked_damage=0 defender_effective_damage=5 attacker_hp_damage=0 defender_hp_damage=70 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "a7",
+   "t": 1700,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=false attacker_dodged=false attacker_crit=false attacker_raw_damage=0 attacker_blocked_damage=0 attacker_effective_damage=0 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=0 defender_blocked_damage=0 defender_effective_damage=0 attacker_hp_damage=0 defender_hp_damage=0 attacker_destroyed=false defender_destroyed=false some_future_key=whatever"
+  },
+  {
+   "sig": "a2",
+   "t": 1030,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=AlphaFleet1111111111111111111111111111111111 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=205 attacker_blocked_damage=5 attacker_effective_damage=200 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=20 defender_blocked_damage=0 defender_effective_damage=20 attacker_hp_damage=0 defender_hp_damage=200 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "b1",
+   "t": 2000,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=BetaFleet22222222222222222222222222222222222 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=45 attacker_blocked_damage=5 attacker_effective_damage=40 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=7 defender_blocked_damage=0 defender_effective_damage=7 attacker_hp_damage=0 defender_hp_damage=40 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "b2",
+   "t": 2100,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=BetaFleet22222222222222222222222222222222222 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=65 attacker_blocked_damage=5 attacker_effective_damage=60 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=3 defender_blocked_damage=0 defender_effective_damage=3 attacker_hp_damage=0 defender_hp_damage=60 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "g1",
+   "t": 3000,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=GammaFleet3333333333333333333333333333333333 defender=VictimFleet666666666666666666666666666666666 attacker_hit=false attacker_dodged=false attacker_crit=false attacker_raw_damage=0 attacker_blocked_damage=0 attacker_effective_damage=0 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=1 defender_blocked_damage=0 defender_effective_damage=1 attacker_hp_damage=0 defender_hp_damage=0 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "d1",
+   "t": 3050,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=DeltaFleet4444444444444444444444444444444444 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=17.5 attacker_blocked_damage=5 attacker_effective_damage=12.5 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=2 defender_blocked_damage=0 defender_effective_damage=2 attacker_hp_damage=0 defender_hp_damage=12.5 attacker_destroyed=false defender_destroyed=false"
+  },
+  {
+   "sig": "u1",
+   "t": 500,
+   "line": "Program log: COMBAT_V2_FLEET_OUTCOME: attacker=UnknownFleet555555555555555555555555555555555 defender=VictimFleet666666666666666666666666666666666 attacker_hit=true attacker_dodged=false attacker_crit=false attacker_raw_damage=14 attacker_blocked_damage=5 attacker_effective_damage=9 defender_hit=true defender_dodged=false defender_crit=false defender_raw_damage=1 defender_blocked_damage=0 defender_effective_damage=1 attacker_hp_damage=0 defender_hp_damage=9 attacker_destroyed=false defender_destroyed=false"
+  }
+ ]
+}

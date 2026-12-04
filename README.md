@@ -891,9 +891,25 @@ the live chain; every other module reads the static uber-export. It has two halv
     player fleets fly and how long their ammunition lasts, and destroyed fleets by role. Figures come from
     `C4Live/c4-balance-model.js` (`window.C4Balance`, pure; `node Test/c4-balance-check.js`), which reads the
     published ship table `Data/ship-config-combat-data.js` and `C4Live/ship-roles.json`
-    (`RefreshData/ship-roles.mjs`), both loaded only when the section is first opened. The chain keeps no record of
-    ammunition burned or damage dealt in a fight, and no attacker: "who was there" is fleets stamped in the same
-    combat second); scanning (2026-12-02: the five scan patterns' policies, every region's loot table, the kit's
+    (`RefreshData/ship-roles.mjs`), both loaded only when the section is first opened. Account state keeps no
+    record of ammunition burned or damage dealt in a fight, and no attacker: "who was there" is fleets stamped in
+    the same combat second. **Damage per second, measured on chain (2026-12-03, asked for after a player asked
+    whether the section measures DPS):** the first card of the section is a sortable table of what fleets really
+    did, not what ship stats say. Every `attackFleet` transaction logs `COMBAT_V2_FLEET_OUTCOME` with the damage
+    each side dealt, hit, dodge, crit, block and kill; `node Tools/c4-live/combat-observed.mjs --max-sigs 400`
+    reads those transactions for every player fleet that has fought (from the local `Data/c4-live/latest.json`),
+    keeps them in the local cache `Data/c4-live/combat-attacks.json` and publishes
+    `Data/c4-combat-observed-data.js` (committed; `--publish-only` rebuilds it from the cache with no network).
+    Each run reads what is new and then further back; run it again until the totals line says "still capped 0".
+    It is too heavy for a visitor's browser (tens of thousands of transactions), so the page only loads the
+    published file, when the Combat section is first opened. One row per player fleet: attacks, hit rate, median
+    damage per hit, average damage per attack (misses count as zero), median seconds between attacks (gaps of 5
+    minutes or less), damage per second = damage per attack / seconds between attacks, and the same per ship.
+    The sentence above the table compares bomber and fighter flag ships only at hull sizes both fly. Ships and
+    flag ship are the fleet's at the last game read, not necessarily when it attacked; the caption counts the
+    attacks left out (NPC, unknown or unscanned fleets) and the fleets with older attacks not read yet.
+    `node Test/c4-combat-observed-check.js` (reader, fake chain) and the "observed" checks of
+    `Test/c4-balance-check.js` and `Test/c4-analytics-check.js`); scanning (2026-12-02: the five scan patterns' policies, every region's loot table, the kit's
     odds per pattern and region with all research unlocked and no exhaustion, where scanning pays in ATLAS at bid
     with the share of the chance that has no price beside it, and the last scan of up to 300 player fleets, those
     whose owners have the most data runner experience: scans done, exhaustion, contacts waiting, receipts of

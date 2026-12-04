@@ -152,6 +152,62 @@ function run(modelSrc, quiet) {
         check('every scanning block carries source and asOf (the read time 1799999500)', ['patterns', 'lootTable', 'activity'].every(k => typeof S[k].source === 'string' && S[k].asOf === 1799999500));
     });
 
+    // ---- measured damage per second (buildObserved), Test/fixtures/c4-combat-observed-fixture.json, worked by hand:
+    // player rows (npc 0) in file order: Ccc Bombers (Alpha Bomb: Bomber small; 20 attacks, 5 hits, 5 ships, dps 100),
+    //   Ddd Bombers (Beta Bomb: Bomber; 20, 10, 10 ships, dps 60), Raid <b>Two</b> (Delta Fight: Fighter; 10, 5, 2 ships, dps 30),
+    //   Aaa Fighters (Gamma Fight: Fighter; 10, 4, 4 ships, dps 20), Unk Hull (Mystery Hull: in no roles file; 5, 1, 2 ships, dps 8),
+    //   Eee Single (Gamma Fight: Fighter; 1, 1, 3 ships, dps null). One NPC row (Npc Raiders, dps 500) is left out: npcRows 1.
+    // Fighter: dps 30, 20 (Eee's null is not a fleet) -> fleets 2, median 25; per ship 15, 5 -> median 10;
+    //   hit rate = (5 + 4 + 1 hits) / (10 + 10 + 1 attacks) = 10/21 (Eee's row counts: ALL rows of the role)
+    // Bomber: dps 100, 60 -> fleets 2, median 80; per ship 20, 6 -> median 13; hit rate (5 + 10) / (20 + 20) = 0.375
+    // every hull of the fixture is "small", so byRoleSize holds two entries, small Bomber then small Fighter (role name order),
+    // and sameSize holds one: small. Unk Hull is in rows but in no byRoleSize entry.
+    // Variants (the roles document cloned, hull sizes moved; nothing else changes), worked by hand:
+    //   A: Beta Bomb -> large, Delta Fight -> medium. Entries in size order: small Bomber (Ccc only: 1 fleet, per ship 20, hit 5/20),
+    //      small Fighter (Aaa 5 per ship; Eee's null dps is not a fleet: 1 fleet, hit (4+1)/(10+1) = 5/11), medium Fighter (Bbb: 1, 15, 5/10),
+    //      large Bomber (Ddd: 1, 6, 10/20). sameSize: small ONLY (medium has no Bomber, large no Fighter). A median across sizes would
+    //      give Bomber (20 + 6) / 2 = 13 - the number the base case also has, so the check also reads per-size values 20 and 6.
+    //   B: Beta Bomb and Delta Fight -> medium. small: Bomber 20 / Fighter 5; medium: Bomber 6 / Fighter 15; sameSize = small, medium.
+    //   C: Aaa and Bbb given no dps: no Fighter has a dps (Eee neither), so no size is shared: sameSize empty although Fighter rows exist.
+    //   D: meta gains attackersNotScanned 4 and fleetsCapped 2: tableAttacks 20+20+10+10+5+1 = 66, npcAttacks 8,
+    //      leftOut = 8 + 3 (unknown) + 4 = 15; the plain fixture (a v2 file) has leftOut 8 + 3 = 11 and null for the two new fields.
+    guard('observed', () => {
+        const OB = JSON.parse(read('Test/fixtures/c4-combat-observed-fixture.json'));
+        const O = M.buildObserved({ observed: OB, table: FX.table, roles: FX.roles });
+        const row = n => O.rows.find(r => r.n === n) || {};
+        const fighter = O.byRoleSize.find(g => g.role === 'Fighter') || {}, bomber = O.byRoleSize.find(g => g.role === 'Bomber') || {};
+        const withSizes = (sizes, obs) => { const R2 = clone(FX.roles); Object.keys(sizes).forEach(h => { R2.hulls[h].size = sizes[h]; }); return M.buildObserved({ observed: obs || OB, table: FX.table, roles: R2 }); };
+        const entry = (X, size, role) => X.byRoleSize.find(g => g.size === size && g.role === role) || {};
+        // spec v2 (task 6): the file's rows are self-consistent: dmgPerAttack = damage / attacks, dps = dmgPerAttack / gapMedian
+        // (null when gapMedian is null). The model passes both through unchanged (it does not recompute dps).
+        const v2ok = rs => rs.every(r => near(r.dmgPerAttack, r.damage / r.attacks) && (r.gapMedian == null ? r.dps === null : near(r.dps, r.dmgPerAttack / r.gapMedian)));
+        const OBbad = clone(OB); OBbad.rows[0].dps = 99;
+        check('observed v2: the fixture is self-consistent (control: a row with dps 99 is not) and the model passes dmgPerAttack and dps through unchanged', v2ok(OB.rows) && !v2ok(OBbad.rows) && O.rows.every(r => { const f = OB.rows.find(x => x.a === r.a); return r.dmgPerAttack === f.dmgPerAttack && r.dps === f.dps; }) && row('Ccc Bombers').dmgPerAttack === 3400 && row('Ccc Bombers').dps === 100);
+        check('observed: player rows only, in file order, the NPC row left out and counted', !O.missing && O.rows.map(r => r.a).join() === 'FleetCcc,FleetDdd,FleetBbb,FleetAaa,FleetUnk,FleetEee' && O.npcRows === 1, O.rows && O.rows.map(r => r.a).join());
+        check('observed: the meta passes through (asOf, window, gap, attacks, fleetsScanned, attackersUnknown)', O.asOf === 1799999500 && O.window.from === 1799990000 && O.window.to === 1799999000 && O.burstGapSec === 300 && O.attacks === 74 && O.fleetsScanned === 9 && O.attackersUnknown === 3 && /^attack transactions/.test(O.source), JSON.stringify([O.asOf, O.window, O.burstGapSec]));
+        check('observed: a row carries its flag ship role and size, hit rate and dps per ship (Ccc: Bomber small, 5/20, 100/5)', row('Ccc Bombers').role === 'Bomber' && row('Ccc Bombers').size === 'small' && near(row('Ccc Bombers').hitRate, 0.25) && near(row('Ccc Bombers').dpsPerShip, 20), JSON.stringify(row('Ccc Bombers')).slice(0, 200));
+        check('observed: a flag ship in no roles file has role and size null and is in no role entry; a null dps has no dps per ship', row('Unk Hull').role === null && row('Unk Hull').size === null && O.byRoleSize.length === 2 && row('Eee Single').dps === null && row('Eee Single').dpsPerShip === null && near(row('Eee Single').hitRate, 1));
+        check('observed: Fighter = 2 fleets with a dps, median 25, per ship 10, hit rate 10/21 over all its rows', fighter.fleets === 2 && near(fighter.medianDps, 25) && near(fighter.medianDpsPerShip, 10) && near(fighter.hitRate, 10 / 21), JSON.stringify(fighter));
+        check('observed: Bomber = 2 fleets, median 80, per ship 13, hit rate 0.375', bomber.fleets === 2 && near(bomber.medianDps, 80) && near(bomber.medianDpsPerShip, 13) && near(bomber.hitRate, 0.375), JSON.stringify(bomber));
+        check('observed: entries of one size are ordered by role name (small Bomber, small Fighter); no byRole any more', O.byRoleSize.map(g => g.size + ' ' + g.role).join() === 'small Bomber,small Fighter' && !('byRole' in O));
+        check('observed sameSize: the all-small fixture shares one size, small, with Bomber (2 fleets, 13, 0.375) and Fighter (2 fleets, 10, 10/21)', O.sameSize.length === 1 && O.sameSize[0].size === 'small' && O.sameSize[0].bomber.fleets === 2 && near(O.sameSize[0].bomber.medianDpsPerShip, 13) && near(O.sameSize[0].bomber.hitRate, 0.375) && O.sameSize[0].fighter.fleets === 2 && near(O.sameSize[0].fighter.medianDpsPerShip, 10) && near(O.sameSize[0].fighter.hitRate, 10 / 21), JSON.stringify(O.sameSize));
+        const VA = withSizes({ 'Beta Bomb': 'large', 'Delta Fight': 'medium' });
+        check('observed sameSize A: entries in size order with their own medians (small Bomber 20, small Fighter 5 with the null-dps row not a fleet, medium Fighter 15, large Bomber 6)', VA.byRoleSize.map(g => g.size + ' ' + g.role).join() === 'small Bomber,small Fighter,medium Fighter,large Bomber' && entry(VA, 'small', 'Bomber').fleets === 1 && near(entry(VA, 'small', 'Bomber').medianDpsPerShip, 20) && entry(VA, 'small', 'Fighter').fleets === 1 && near(entry(VA, 'small', 'Fighter').medianDpsPerShip, 5) && near(entry(VA, 'small', 'Fighter').hitRate, 5 / 11) && near(entry(VA, 'medium', 'Fighter').medianDpsPerShip, 15) && near(entry(VA, 'large', 'Bomber').medianDpsPerShip, 6), JSON.stringify(VA.byRoleSize.map(g => [g.size, g.role, g.fleets, g.medianDpsPerShip])));
+        check('observed sameSize A: only small is shared (medium has no Bomber, large no Fighter) and its numbers are the small ones, not a median across sizes (13)', VA.sameSize.length === 1 && VA.sameSize[0].size === 'small' && VA.sameSize[0].bomber.fleets === 1 && near(VA.sameSize[0].bomber.medianDpsPerShip, 20) && near(VA.sameSize[0].fighter.medianDpsPerShip, 5), JSON.stringify(VA.sameSize));
+        const VB = withSizes({ 'Beta Bomb': 'medium', 'Delta Fight': 'medium' });
+        check('observed sameSize B: two shared sizes in size order, small then medium, each with its own medians (20 / 5 and 6 / 15)', VB.sameSize.map(x => x.size).join() === 'small,medium' && near(VB.sameSize[0].bomber.medianDpsPerShip, 20) && near(VB.sameSize[0].fighter.medianDpsPerShip, 5) && near(VB.sameSize[1].bomber.medianDpsPerShip, 6) && near(VB.sameSize[1].fighter.medianDpsPerShip, 15), JSON.stringify(VB.sameSize));
+        const OBc = clone(OB); OBc.rows.find(r => r.n === 'Aaa Fighters').dps = null; OBc.rows.find(r => r.n === 'Raid <b>Two</b>').dps = null;
+        const VC = withSizes({}, OBc);
+        check('observed sameSize C: Fighter rows without any dps do not make a shared size (control: the Fighter entry exists with 0 fleets)', VC.sameSize.length === 0 && entry(VC, 'small', 'Fighter').fleets === 0 && entry(VC, 'small', 'Fighter').medianDpsPerShip === null && entry(VC, 'small', 'Bomber').fleets === 2);
+        const OBd = clone(OB); OBd.meta.attackersNotScanned = 4; OBd.meta.fleetsCapped = 2;
+        const VD = withSizes({}, OBd);
+        check('observed caption counts: a v3 file gives tableAttacks 66, npcAttacks 8, leftOut 15, fleetsCapped 2, attackersNotScanned 4; a v2 file leftOut 11 with both fields null', VD.tableAttacks === 66 && VD.npcAttacks === 8 && VD.leftOut === 15 && VD.fleetsCapped === 2 && VD.attackersNotScanned === 4 && O.tableAttacks === 66 && O.leftOut === 11 && O.fleetsCapped === null && O.attackersNotScanned === null, JSON.stringify([VD.tableAttacks, VD.npcAttacks, VD.leftOut, O.leftOut]));
+        const O0 = clone(OB); O0.rows.find(r => r.n === 'Ccc Bombers').ships = 0;
+        check('observed: a fleet with no ships has no dps per ship (never a division by zero)', M.buildObserved({ observed: O0, table: FX.table, roles: FX.roles }).rows.find(r => r.n === 'Ccc Bombers').dpsPerShip === null);
+        check('observed: absent, empty or malformed input is { missing: true }, never zeros', [undefined, null, {}, { rows: 'x' }, { meta: {} }].every(x => { const m = M.buildObserved({ observed: x, table: FX.table, roles: FX.roles }); return m.missing === true && typeof m.why === 'string' && !('rows' in m); }) && M.buildObserved().missing === true);
+        check('observed: a table and roles that are absent still give rows, with role null', (() => { const m = M.buildObserved({ observed: OB, table: null, roles: null }); return !m.missing && m.rows.length === 6 && m.rows.every(r => r.role === null) && m.byRoleSize.length === 0 && m.sameSize.length === 0; })());
+    });
+
     guard('purity', () => {
         const src = modelSrc.replace(/\/\/[^\n]*/g, '');
         check('the model is pure: no document, fetch, Date.now or new Date', !/\bdocument\s*\.|\bfetch\s*\(|Date\.now|new Date\b|localStorage/.test(src));
@@ -249,7 +305,15 @@ const MUTANTS = [
     ['a missing ship table returned as zeros', "!T ? missing('no chain ship table with ammunition, hull and damage stats')", '!T ? { configurations: 0, flat: false }', /missing/],
     ['damage includes the Variance columns', 'DAMAGE_RE.test(k) && !VARIANCE_RE.test(k) ? i : -1', 'DAMAGE_RE.test(k) ? i : -1', /Variance/],
     ['damage spread over the zero-damage minimum', 'damageSpread: loNz ? hi.damage / loNz.damage : null', 'damageSpread: lo.damage > 0 ? hi.damage / lo.damage : null', /spread/],
-    ['no price read as 0 ATLAS', 'return v != null && v > 0 ? v : null;', 'return v != null && v > 0 ? v : 0;', /null/]
+    ['no price read as 0 ATLAS', 'return v != null && v > 0 ? v : null;', 'return v != null && v > 0 ? v : 0;', /null/],
+    ['NPC rows counted as player fleets in the observed table', 'if (Number(r.npc) !== 0) { npcRows++; continue; }', '', /observed: player rows only/],
+    ['observed hit rate by role taken as the median of the rows\' rates', "hitRate: att > 0 ? sum(list, 'hits') / att : null", 'hitRate: median(list.map(r => r.hitRate))', /observed: Fighter/],
+    ['observed null dps counted as zero in the role median', 'medianDps: median(list.map(r => num(r.dps))),', 'medianDps: median(list.map(r => num(r.dps) || 0)),', /observed: Fighter/],
+    ['observed input without rows returned as an empty table', "return missing('no attack transactions have been read');", 'return { rows: [], byRoleSize: [], sameSize: [], npcRows: 0 };', /observed: absent/],
+    ['observed sameSize including a size with one role only', 'if (f && b) sameSize.push({ size: s, fighter: pick(f), bomber: pick(b) });', 'if (f || b) sameSize.push({ size: s, fighter: pick(f || b), bomber: pick(b || f) });', /observed sameSize A/],
+    ['observed role medians taken across sizes', "const k = (r.size || '') + '|' + r.role;", 'const k = r.role;', /observed sameSize A/],
+    ['observed a size with Fighter rows but no dps counted as shared', "g.role === 'Fighter' && g.fleets > 0", "g.role === 'Fighter'", /observed sameSize C/],
+    ['observed NPC attacks not counted as left out', 'leftOut: npcAttacks + (attackersUnknown', 'leftOut: (attackersUnknown', /observed caption counts/]
 ];
 
 if (process.argv.includes('--mutants')) {

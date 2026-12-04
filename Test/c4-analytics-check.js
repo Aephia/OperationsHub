@@ -458,6 +458,97 @@ function suite(A, quiet) {
         ok('combat: missing inputs show the model\'s reasons and no headline tiles', ['ammunition', 'roles', 'inUse', 'losses'].every(k => CM[k].missing && cmt.includes('cannot be shown: ' + CM[k].why)) && !cm.includes('c4an-kpi'), cmt.slice(0, 400));
         const stc = w => txt(cut(draw({ combat: w }), 'combat'));
         ok('combat: never read, loading and failed each say so', stc(null).includes('Opening this section loads') && stc({ pending: true }).includes('Loading the chain') && stc({ failed: true, why: 'x' }).includes('could not be loaded this time (x)'));
+        // measured damage per second (2026-12-03): Test/fixtures/c4-combat-observed-fixture.json worked in c4-balance-check.js
+        // default order dps 100, 60, 30, 20, 8, null = Ccc, Ddd, Raid <b>Two</b>, Aaa, Unk, Eee (Eee has no dps and stands last)
+        {
+            const OBF = JSON.parse(fs.readFileSync(path.join(ROOT, 'Test', 'fixtures', 'c4-combat-observed-fixture.json'), 'utf8'));
+            const OB = BALM.buildObserved({ observed: OBF, table: FB.table, roles: FB.roles });
+            const clone = o => JSON.parse(JSON.stringify(o));
+            const mkEl = () => ({ handlers: [], innerHTML: '', addEventListener(t, f) { if (t === 'click') this.handlers.push(f); } });
+            const OBT = 'Damage per second, measured on chain';
+            const obsCard = h => { const i = h.indexOf(OBT); return i < 0 ? '' : h.slice(i, h.indexOf('</figure>', i)); };
+            const names = h => [...obsCard(h).matchAll(/<th scope="row"><i class="c4an-sw f-[a-z]+" title="[^"]*"><\/i>([^<]*(?:<[^>]*>[^<]*)*?)<\/th>/g)].map(x => x[1]);
+            const press = (e, k) => { const btn = { getAttribute: a => (a === 'data-an-osort' ? k : null) }; e.handlers.forEach(hd => hd({ target: { closest: sel => (sel === '[data-an-osort]' ? btn : null) } })); };
+            const ESC = { 'Raid <b>Two</b>': 'Raid &lt;b&gt;Two&lt;/b&gt;' };
+            const order = (...n) => n.map(x => ESC[x] || x).join('|');
+            A.setFolded({}, 'combat', false); A.setObsSort('dps', -1);
+            const el = mkEl(); A.render(el, A.build({}, null, null, { combat: { model: C, observed: OB } }), { width: 900 });
+            const h0 = el.innerHTML, oc = obsCard(h0), ot = txt(oc);
+            ok('observed control: the fixture model has 6 player rows and both roles', !OB.missing && OB.rows.length === 6 && OB.byRoleSize.length === 2 && OB.sameSize.length === 1);
+            ok('observed: the card is the first of the Combat section', oc !== '' && cut(h0, 'combat').indexOf(OBT) > 0 && cut(h0, 'combat').indexOf(OBT) < cut(h0, 'combat').indexOf('Ammunition against damage'));
+            ok('observed: one row per player fleet, damage per second largest first, the row with none last', names(h0).join('|') === order('Ccc Bombers', 'Ddd Bombers', 'Raid <b>Two</b>', 'Aaa Fighters', 'Unk Hull', 'Eee Single') && !oc.includes('Npc Raiders'), names(h0).join('|'));
+            ok('observed: the active header carries aria-sort descending and the other nine none; ten sort buttons, Damage per attack next to Damage per hit', (oc.match(/aria-sort=/g) || []).length === 1 && /<th scope="col" aria-sort="descending"><button type="button" class="c4an-sortb" data-an-osort="dps"/.test(oc) && (oc.match(/data-an-osort=/g) || []).length === 10 && /data-an-osort="dmgPerHit"[^]*?data-an-osort="dmgPerAttack"[^]*?data-an-osort="gapMedian"/.test(oc));
+            // task 6 (spec v2): the Damage per attack cell of every row is the file's figure (Ccc 3,400; Eee 40), in its column after Damage per hit
+            ok('observed v2: each row shows its damage per attack right after its damage per hit (Ccc 13,600 then 3,400)', />Ccc Bombers<\/th>[^]*?<td>13,600<\/td><td>3,400<\/td><td>34<\/td><td>100<\/td>/.test(oc) && />Eee Single<\/th>[^]*?<td>40<\/td><td>40<\/td><td>-<\/td><td>-<\/td>/.test(oc), oc.slice(oc.indexOf('Ccc Bombers'), oc.indexOf('Ccc Bombers') + 400));
+            ok('observed: a row with no value shows a dash, a fleet name with markup is escaped', /Eee Single<\/th>[^]*?<td>-<\/td><td>-<\/td><\/tr>/.test(oc) && oc.includes('Raid &lt;b&gt;Two&lt;/b&gt;') && !oc.includes('<b>Two'));
+            const ex2 = v => String(Number(v.toPrecision(6)));
+            const fi = OB.sameSize[0].fighter, bo = OB.sameSize[0].bomber;
+            ok('observed F2: the lead sentence is one clause for the shared size from sameSize (per ship damage per second, fleets, hit rate) and says the role is the flag ship\'s', ot.includes('Small flag ships: bomber fleets ' + ex2(bo.medianDpsPerShip) + ' damage per second per ship (2 fleets, ' + pc(bo.hitRate * 100) + ' of attacks hit), fighter fleets ' + ex2(fi.medianDpsPerShip) + ' damage per second per ship (2 fleets, ' + pc(fi.hitRate * 100) + ' of attacks hit).') && ot.includes('The role is the flag ship\'s; a fleet can mix ships.') && !ot.includes('median of'), ot.slice(0, 400));
+            const utc = s => new Date(s * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+            ok('observed: the caption gives the window, the counts, the rule, the ships caveat and says misses count as zero', ot.includes(utc(OBF.meta.window.from) + ' to ' + utc(OBF.meta.window.to)) && ot.includes('74 attacks read in all') && ot.includes('66 attacks by the 6 player fleets in the table') && ot.includes('11 attacks left out because the fleet is an NPC, was not scanned or is not known to this page') && !ot.includes('older attacks') && !/undefined|NaN/.test(ot) && ot.includes('misses counted as zero damage') && ot.includes('Damage per second is the average damage of an attack, misses counted as zero damage, divided by the median seconds between the fleet\'s attacks, using only gaps of 5 minutes or less (a longer gap is time spent not fighting)') && !ot.includes('that landed') && ot.includes('when the game was last read') && !/paper/i.test(oc), ot.slice(-700));
+            press(el, 'dps');
+            ok('observed: a second press on the same header reverses it; the row with none is still last', A.getObsSort().d === 1 && names(el.innerHTML).join('|') === order('Unk Hull', 'Aaa Fighters', 'Raid <b>Two</b>', 'Ddd Bombers', 'Ccc Bombers', 'Eee Single') && /aria-sort="ascending"><button type="button" class="c4an-sortb" data-an-osort="dps"/.test(el.innerHTML), names(el.innerHTML).join('|'));
+            press(el, 'name');
+            ok('observed: the Fleet header orders A to Z', A.getObsSort().k === 'name' && A.getObsSort().d === 1 && names(el.innerHTML).join('|') === order('Aaa Fighters', 'Ccc Bombers', 'Ddd Bombers', 'Eee Single', 'Raid <b>Two</b>', 'Unk Hull'), names(el.innerHTML).join('|'));
+            press(el, 'gapMedian');
+            ok('observed: seconds between attacks opens shortest first, the fleet with none last; aria-sort moved to it', names(el.innerHTML).join('|') === order('Aaa Fighters', 'Raid <b>Two</b>', 'Ccc Bombers', 'Ddd Bombers', 'Unk Hull', 'Eee Single') && (obsCard(el.innerHTML).match(/aria-sort=/g) || []).length === 1 && /aria-sort="ascending"><button type="button" class="c4an-sortb" data-an-osort="gapMedian"/.test(el.innerHTML), names(el.innerHTML).join('|'));
+            press(el, 'dmgPerAttack');
+            ok('observed v2: the Damage per attack header opens largest first (3,400 2,160 990 640 296 40), a click sorts the table', A.getObsSort().k === 'dmgPerAttack' && A.getObsSort().d === -1 && names(el.innerHTML).join('|') === order('Ccc Bombers', 'Ddd Bombers', 'Raid <b>Two</b>', 'Aaa Fighters', 'Unk Hull', 'Eee Single') && /aria-sort="descending"><button type="button" class="c4an-sortb" data-an-osort="dmgPerAttack"/.test(el.innerHTML), names(el.innerHTML).join('|'));
+            press(el, 'gapMedian');
+            const el2 = mkEl(); A.render(el2, A.build({}, null, null, { combat: { model: C, observed: OB } }), { width: 900 });
+            ok('observed: the order survives a fresh draw of the page', names(el2.innerHTML).join('|') === names(el.innerHTML).join('|'));
+            A.setObsSort('bogus', 1); ok('observed: an unknown column or direction is refused', A.getObsSort().k === 'gapMedian' && A.getObsSort().d === 1);
+            A.setObsSort('dps', -1);
+            const absent = [null, { missing: true, why: 'x' }, undefined].map(o => cut(draw({ combat: { model: C, observed: o } }), 'combat'));
+            ok('observed: absent or missing says so in one note and the other Combat cards still draw', absent.every(s => txt(s).includes('No attack transactions have been read yet.') && !s.includes('data-an-osort') && s.includes('Ammunition against damage') && s.includes('Roles at the same size') && s.includes('Losses')));
+            const bad = clone(OBF); bad.rows[0].n = { toString() { throw new Error('bad row'); } };
+            const BADM = BALM.buildObserved({ observed: bad, table: FB.table, roles: FB.roles });
+            const badS = cut(draw({ combat: { model: C, observed: BADM } }), 'combat');
+            ok('observed: a row that cannot be drawn costs the card, never the section', txt(badS).includes('could not be drawn from this read') && badS.includes('Roles at the same size') && badS.includes('Losses'));
+            const many = clone(OBF); for (let i = 0; i < 60; i++) many.rows.push(Object.assign({}, OBF.rows[3], { a: 'X' + i, n: 'Extra ' + i, dps: i + 1 }));
+            const MN = BALM.buildObserved({ observed: many, table: FB.table, roles: FB.roles });
+            ok('observed: a long table keeps every fleet inside the scrolling wrapper', (obsCard(draw({ combat: { model: C, observed: MN } })).match(/<th scope="row">/g) || []).length === 66 && obsCard(draw({ combat: { model: C, observed: MN } })).includes('c4an-tw c4an-tall') && /\.c4an-tw\.c4an-tall\s*\{[^}]*overflow-y:\s*auto/.test(CSS));
+            // ---- review round 1 (2026-12-03), worked by hand against the fixture in c4-balance-check.js
+            const withSizes = (sizes, obs) => { const R2 = clone(FB.roles); Object.keys(sizes).forEach(h => { R2.hulls[h].size = sizes[h]; }); return BALM.buildObserved({ observed: obs || OBF, table: FB.table, roles: R2 }); };
+            const drawObs = (O2, extra) => obsCard(draw(Object.assign({ combat: { model: C, observed: O2 } }, extra || {})));
+            // F2: variant A (Beta Bomb large, Delta Fight medium) shares small only: one clause, the small medians 20 and 5, nothing about large or medium
+            const tA = txt(drawObs(withSizes({ 'Beta Bomb': 'large', 'Delta Fight': 'medium' })));
+            ok('observed F2: two sizes each holding one role give a sentence about the shared size only (small: bomber 20, fighter 5), no clause for large or medium, no cross-size figure', tA.includes('Small flag ships: bomber fleets 20 damage per second per ship (1 fleet, ' + pc(25) + ' of attacks hit), fighter fleets 5 damage per second per ship (1 fleet, ' + pc(5 / 11 * 100) + ' of attacks hit).') && !/Large flag ships|Medium flag ships/.test(tA) && !tA.includes('13 damage per second per ship'), tA.slice(0, 300));
+            // two shared sizes (variant B) give two clauses in size order, small then medium
+            const tB = txt(drawObs(withSizes({ 'Beta Bomb': 'medium', 'Delta Fight': 'medium' })));
+            ok('observed F2: two shared sizes give two clauses in size order (small, then medium) and the closing sentence once', tB.indexOf('Small flag ships: bomber fleets 20') >= 0 && tB.indexOf('Small flag ships') < tB.indexOf('Medium flag ships: bomber fleets 6 damage per second per ship (1 fleet, ' + pc(50) + ' of attacks hit), fighter fleets 15') && (tB.match(/The role is the flag ship's/g) || []).length === 1, tB.slice(0, 400));
+            // no shared size: no lead sentence at all (the card still holds its table)
+            const OBnodps = clone(OBF); OBnodps.rows.find(r => r.n === 'Aaa Fighters').dps = null; OBnodps.rows.find(r => r.n === 'Raid <b>Two</b>').dps = null;
+            const hNone = drawObs(withSizes({}, OBnodps));
+            ok('observed F2: no size with both roles measured gives no lead sentence and no mention of a role comparison, the table stays', !hNone.includes('c4an-lead') && !/flag ships:|The role is/.test(txt(hNone)) && (hNone.match(/<th scope="row">/g) || []).length === 6);
+            // F5: a v3 file (both new meta fields) says how many fleets have older attacks and counts the not-scanned attacks as left out
+            const OB3 = clone(OBF); OB3.meta.attackersNotScanned = 4; OB3.meta.fleetsCapped = 2;
+            const t3 = txt(drawObs(withSizes({}, OB3)));
+            ok('observed F5: a v3 file: 74 read in all, 66 by the 6 player fleets, 15 left out (8 NPC + 3 unknown + 4 not scanned), 2 fleets have older attacks not read yet', t3.includes('74 attacks read in all') && t3.includes('66 attacks by the 6 player fleets in the table') && t3.includes('15 attacks left out because the fleet is an NPC, was not scanned or is not known to this page') && t3.includes('2 fleets have older attacks that have not been read yet') && !/undefined|NaN/.test(t3), t3.slice(-600));
+            // F3 (page half): rows empty, attacks read
+            const OBnone = clone(OBF); OBnone.rows = [];
+            const tN = txt(drawObs(withSizes({}, OBnone)));
+            ok('observed F3: attacks read but no player row says so, and never "No attack transactions have been read yet"', tN.includes('74 attacks were read, none by a fleet in this read.') && !tN.includes('No attack transactions have been read yet'), tN.slice(0, 200));
+            const OBnone0 = clone(OBnone); OBnone0.meta.attacks = 0;
+            ok('observed F3: control - a file with rows [] and 0 attacks still says nothing has been read', txt(drawObs(withSizes({}, OBnone0))).includes('No attack transactions have been read yet.'));
+            // F6: the Flag ship column sorts by what it shows. Variant A: size order small(Ccc Bomber; Aaa, Eee Fighter), medium(Raid Fighter), large(Ddd Bomber);
+            // by configuration name it would be Alpha(Ccc) Beta(Ddd) Delta(Raid) Gamma(Aaa Eee). Two unresolved: Unk (Mystery Hull) and Zed (Aardvark Hull) - flag name order puts Zed first.
+            const OBz = clone(OBF); OBz.rows.push(Object.assign({}, OBF.rows[4], { a: 'FleetZed', n: 'Zed Fleet', flag: 'Aardvark Hull Default Config' }));
+            const VZ = withSizes({ 'Beta Bomb': 'large', 'Delta Fight': 'medium' }, OBz);
+            const elF = mkEl(); A.setObsSort('flag', 1); A.render(elF, A.build({}, null, null, { combat: { model: C, observed: VZ } }), { width: 900 });
+            ok('observed F6: Flag ship ascending = size order, then role, then configuration; unresolved last, by flag name (Zed before Unk)', names(elF.innerHTML).join('|') === order('Ccc Bombers', 'Aaa Fighters', 'Eee Single', 'Raid <b>Two</b>', 'Ddd Bombers', 'Zed Fleet', 'Unk Hull'), names(elF.innerHTML).join('|'));
+            A.setObsSort('flag', -1); const elG = mkEl(); A.render(elG, A.build({}, null, null, { combat: { model: C, observed: VZ } }), { width: 900 });
+            ok('observed F6: descending reverses the resolved ones and the unresolved still stand last, by flag name', names(elG.innerHTML).join('|') === order('Ddd Bombers', 'Raid <b>Two</b>', 'Aaa Fighters', 'Eee Single', 'Ccc Bombers', 'Zed Fleet', 'Unk Hull'), names(elG.innerHTML).join('|'));
+            A.setObsSort('dps', -1);
+            // F7: a failed or loading ship table still shows the measured card when the observed data is there
+            const OBnoRoles = BALM.buildObserved({ observed: OBF, table: null, roles: null });
+            const sF = cut(draw({ combat: { failed: true, why: 'x', observed: OBnoRoles } }), 'combat'), sP = cut(draw({ combat: { pending: true, observed: OBnoRoles } }), 'combat');
+            ok('observed F7: a failed ship table with observed data draws the card with its six rows, the configuration name alone in the Flag ship cell, no lead sentence, and the failure note too', sF.includes(OBT) && (obsCard(sF).match(/<th scope="row">/g) || []).length === 6 && /<\/i> Alpha Bomb Default Config<\/td>/.test(obsCard(sF)) && !/<\/i> unknown<\/td>/.test(obsCard(sF)) && !obsCard(sF).includes('c4an-lead') && txt(sF).includes('could not be loaded this time (x)'), txt(sF).slice(0, 300));
+            ok('observed F7: a loading ship table with observed data draws the card and the loading note', sP.includes(OBT) && (obsCard(sP).match(/<th scope="row">/g) || []).length === 6 && txt(sP).includes('Loading the chain'));
+            ok('observed F7: control - a failed or loading ship table with no observed data shows what it showed before (no measured card)', [{ failed: true, why: 'x' }, { pending: true }, { failed: true, why: 'x', observed: { missing: true, why: 'y' } }].every(w => { const s = cut(draw({ combat: w }), 'combat'); return !s.includes(OBT) && !s.includes('data-an-osort'); }));
+            // a v2 file (no new meta fields) draws: no "undefined", no "NaN" anywhere in the card
+            ok('observed v2 file: the card shows no "undefined" and no "NaN"', !/undefined|NaN/.test(txt(drawObs(OB))));
+        }
         // scanning
         ok('scanning: one row per pattern of the model', SC.patterns.rows.every(r => st.includes(r.name)) && (ss.match(/data-an-spat="/g) || []).length === SC.patterns.rows.length * 2);
         const pick = A.getScanPick().pattern, regs = SC.lootTable.regions.filter(r => r.patternId === pick);
@@ -1703,6 +1794,23 @@ const MUTANTS = [
     ["balance: a missing combat block drawn from nothing (fails: missing inputs show the model's reasons)","if (!okB(A)) cards.push(card('Ammunition against damage', missNote(A, 'Ammunition against damage')));\n        else {","if (false) cards.push(0);\n        else if (okB(A)) {"],
     ["balance: chain key in a caption (fails: no chain key names)","Quantity is the ' + E(T.quantityBasis.replace(/\\s*\\(.*\\)$/, '')) + '.'","Quantity is the ' + E(T.quantityBasis) + '.'"],
     ["balance: Scanning progress line dropped (fails: reading (with progress))","'<p class=\"c4an-empty\" data-an-prog=\"1\" aria-live=\"polite\">Reading scanning from the chain... ' + pt + '</p>'","''"],
+    ["observed: fleet name not escaped (fails: a fleet name with markup is escaped)", "E(r.n || 'Unnamed fleet')", "(r.n || 'Unnamed fleet')"],
+    ["observed: the same header pressed again does not reverse (fails: a second press on the same header reverses it)", "obsSort = { k: ok0, d: obsSort.k === ok0 ? -obsSort.d : obsFirstDir(ok0) };", "obsSort = { k: ok0, d: obsFirstDir(ok0) };"],
+    ["observed: rows with no value sorted first (fails: the row with none last)", "if (xn !== yn) return xn ? 1 : -1;\n            if (!xn && x !== y) return (x < y ? -1 : 1) * d;\n            if (k === 'flag' && xn)", "if (xn !== yn) return xn ? -1 : 1;\n            if (!xn && x !== y) return (x < y ? -1 : 1) * d;\n            if (k === 'flag' && xn)"],
+    ["observed F6: the Flag ship column sorted by the configuration name alone (fails: the Flag ship column sorts by size, then role, then configuration)", "(100 + Math.min(sizeRank(r.size), 99)).toString().slice(1) + '|' + String(r.role).toLowerCase() + '|' + String(r.flag || '').toLowerCase()", "String(r.flag || '').toLowerCase()"],
+    ["observed F6: unresolved flag ships ordered by fleet name instead of flag name (fails: unresolved flag ships stand last, by flag name)", "if (k === 'flag' && xn) { var af", "if (false) { var af"],
+    ["observed F7: the card not drawn when the ship table failed (fails: failed ship table still shows the measured card)", "if (c.state === 'failed') return section('combat', title, intro, (obsLoaded() ? [obsHtml()] : [])", "if (c.state === 'failed') return section('combat', title, intro, ([])"],
+    ["observed F7: the card not drawn while the ship table is loading (fails: loading ship table still shows the measured card)", "if (c.state === 'pending') return section('combat', title, intro, (obsLoaded() ? [obsHtml()] : [])", "if (c.state === 'pending') return section('combat', title, intro, ([])"],
+    ["observed F7: a failed read drops the observed data (fails: failed ship table still shows the measured card)", "return { state: 'failed', why: str(o.why), page: o };", "return { state: 'failed', why: str(o.why) };"],
+    ["observed F2: the lead sentence compares across sizes (fails: one clause per shared size)", "return cap1(String(x.size)) + ' flag ships: '", "return 'All flag ships: '"],
+    ["observed F2: a lead sentence with no shared size (fails: no shared size no lead sentence)", "var leadHtml = clauses.length ?", "var leadHtml = true ?"],
+    ["observed F3: no player row says nothing was read (fails: attacks read but none by a fleet in this read)", "fin(O.attacks) && O.attacks > 0 ? plN(O.attacks, 'attack')", "false ? plN(O.attacks, 'attack')"],
+    ["observed F5: the caption counts attacks as player attacks (fails: the caption separates attacks read, in the table and left out)", "plN(O.tableAttacks, 'attack') + ' by the '", "plN(fin(O.attacks) ? O.attacks : 0, 'attack') + ' by the '"],
+    ["observed F5: capped fleets not said (fails: the caption says how many fleets have older attacks)", "(fin(O.fleetsCapped) && O.fleetsCapped > 0 ?", "(false ?"],
+    ["observed F6: a Flag ship cell with no role says unknown (fails: no role shows the configuration name alone)", ": (r.flag ? E(String(r.flag)) : 'unknown');", ": 'unknown';"],
+    ["observed v2: the Damage per attack cell dropped (fails: each row shows its damage per attack)", "dash(r.dmgPerHit, fnum) + '</td><td>' + dash(r.dmgPerAttack, fnum) + '</td><td>'", "dash(r.dmgPerHit, fnum) + '</td><td>'"],
+    ["observed v2: the caption keeps the v1 rule (fails: the caption gives the window, the counts, the rule)", "'Damage per second is the average damage of an attack, misses counted as zero damage, divided by the median seconds between the fleet\\'s attacks' + gap", "'Damage per second is the damage that landed, misses counted as zero damage, divided by the seconds between a fleet\\'s attacks' + gap"],
+    ["observed: the card is not guarded (fails: a row that cannot be drawn costs the card)", "} catch (e) {\n            return card(OBS_TITLE, note('The measured damage per second could not be drawn from this read.'));", "} catch (e) {\n            throw e;"],
     ['script tag in output', "return '<div class=\"c4an-chart\">'", "return '<script></script><div class=\"c4an-chart\">'"]
 ];
 
