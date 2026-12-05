@@ -91,6 +91,7 @@
         };
         model.compare = buildCompare(fleets, owners, stakes, ownerFac, model.mining.rows, model.stakes, ownerName);
         model.compare.profit = buildProfit(model.mining.rows, stakes, obj(L.ref), fleets, L.statKeys);
+        priceRate(model.compare.rate, obj(L.ref));
         model.economy = buildEconomy(arr(L.systems).filter(obj), model.mining.rows, stakes, ownerName);
         return model;
     }
@@ -528,6 +529,17 @@
     // day per ship or per stake at best bids / best asks (the MEDIAN over the fleets or stakes); cover = share of the units
     // produced that had a price; usdBid / usdAsk = the same in dollars (null without an ATLAS price); payBid / payAsk = days
     // of that output to equal the origination price.
+    // the per-dollar view of the ship-models-against-stake-tiers chart: each row's origination price (latest.ref.msrp, a
+    // ship in any configuration priced as its hull, a tier and its extractor rows as "Claim Stake Tier N"); usd = null when
+    // not listed. R.priced = false when this copy of the data has no origination prices (the toggle is then absent)
+    function priceRate(R, ref) {
+        var idx = msrpIndex(ref && ref.msrp);
+        R.priced = idx.length > 0;
+        R.rows.forEach(function (r) { r.usd = R.priced ? msrpOf(idx, r.kind === 'model' ? r.model : 'Claim Stake Tier ' + r.tier) : null; });
+    }
+    // a tier's "at its extraction cap" row: the no-processor stakes within CAP_BAND of the tier's highest one, drawn only when
+    // at least CAP_MIN of them are that close (a cluster is the evidence of a cap; one tall stake is not)
+    var CAP_BAND = 0.03, CAP_MIN = 3;
     function buildProfit(mrows, stakes, ref, fleets, statKeys) {
         var P = { state: 'unread', rows: [], rate: null, rateAt: null, pricesAt: null, pricedRes: 0, shipCosts: false, unpricedCost: [] };
         var pxo = obj(ref && ref.px), idx = msrpIndex(ref && ref.msrp);
@@ -612,33 +624,69 @@
             (byModel[m.pure] = byModel[m.pure] || []).push(v);
         });
         Object.keys(byModel).forEach(function (k) { P.rows.push(row('model', shortModel(k), k, byModel[k], msrpOf(idx, k))); });
-        var byTier = dict();
+        // a tier row counts BUILT stakes only (owner-approved 2026-12-04): at least one extractor, processor or farm. A stake
+        // whose building list was not read (an older copy of the data) is counted as before, and the caption says so
+        var byTier = dict(), capPool = dict();
+        P.unbuilt = 0; P.noBl = 0; P.blRead = 0; P.capTiers = []; P.noCapTiers = [];
         stakes.forEach(function (s) {
             if (!Array.isArray(s.out) || !fin(s.tier)) return;
-            var v = value(s.out.filter(function (o) { return obj(o) && str(o.r) && fin(o.ps); }).map(function (o) { return { r: o.r, u: o.ps }; }));
+            var outL = s.out.filter(function (o) { return obj(o) && str(o.r) && fin(o.ps); });
+            var v = value(outL.map(function (o) { return { r: o.r, u: o.ps }; }));
             if (!(v.total > 0)) return;
+            var ex = kindCount(s, 'extractor'), pr = kindCount(s, 'processor'), fm = kindCount(s, 'farm');
+            if (ex === null) P.noBl++;
+            else { P.blRead++; if (!(ex + pr + fm > 0)) { P.unbuilt++; return; } }
             // what the stake consumes; a stake whose consumption was not read (an older copy) has an unknown cost
             v.cost = Array.isArray(s.use) ? cost(s.use.filter(function (o) { return obj(o) && str(o.r) && fin(o.ps); }).map(function (o) { return { r: o.r, u: o.ps }; })) : null;
             (byTier[s.tier] = byTier[s.tier] || []).push(v);
+            // the extraction-cap pool: built stakes known to have NO processor, by their stored output (sum of out[].ps)
+            if (pr === 0) (capPool[s.tier] = capPool[s.tier] || []).push({ v: v, ps: sum(outL.map(function (o) { return o.ps; })) });
         });
-        Object.keys(byTier).forEach(function (k) { P.rows.push(row('tier', 'Claim stake tier ' + k, 'Claim Stake Tier ' + k, byTier[k], msrpOf(idx, 'Claim Stake Tier ' + k))); });
+        Object.keys(byTier).forEach(function (k) {
+            var tr = row('tier', 'Claim stake tier ' + k, 'Claim Stake Tier ' + k, byTier[k], msrpOf(idx, 'Claim Stake Tier ' + k));
+            tr.tier = Number(k); P.rows.push(tr);
+            // one more row when the tier has a CLUSTER: the anchor is the highest no-processor stake with CAP_MIN - 1 others at or
+            // below it and within CAP_BAND of it (stakes above the anchor are not in the row), so one tall stake cannot hide a cluster
+            var srt = (capPool[k] || []).slice().sort(function (a, b) { return b.ps - a.ps; }), band = [], top = 0;
+            for (var ci = 0; ci < srt.length && !band.length; ci++) {
+                var lo = srt[ci].ps * (1 - CAP_BAND), bi = srt.slice(ci).filter(function (e) { return e.ps >= lo; });
+                if (srt[ci].ps > 0 && bi.length >= CAP_MIN) { band = bi; top = srt[ci].ps; }
+            }
+            if (band.length >= CAP_MIN) {
+                var cr = row('cap', 'Tier ' + k + ' at its extraction cap', 'Claim Stake Tier ' + k, band.map(function (e) { return e.v; }), msrpOf(idx, 'Claim Stake Tier ' + k));
+                cr.tier = Number(k); cr.top = top;
+                P.rows.push(cr); P.capTiers.push(Number(k));
+            } else P.noCapTiers.push(Number(k));
+        });
+        P.capTiers.sort(function (a, b) { return a - b; }); P.noCapTiers.sort(function (a, b) { return a - b; });
         P.unpricedCost = Object.keys(noCost).sort();
         return P;
     }
     // the table's order: any column, either way; a row with nothing in that column always stands last
     var PROFIT_COLS = ['name', 'usd', 'usdBid', 'usdCost', 'usdNetBid', 'roiBid', 'payBid', 'payAsk'];
-    var profitSort = { k: 'payBid', d: 1 };   // d: 1 = smallest first, -1 = largest first
+    var PROFIT_DEFAULT = { k: 'payBid', d: 1 };
+    var profitSort = { k: PROFIT_DEFAULT.k, d: PROFIT_DEFAULT.d };   // d: 1 = smallest first, -1 = largest first
     function setProfitSort(k, d) { if (PROFIT_COLS.indexOf(k) >= 0 && (d === 1 || d === -1)) profitSort = { k: k, d: d }; }
     function getProfitSort() { return { k: profitSort.k, d: profitSort.d }; }
     function profitFirstDir(k) { return k === 'name' || k === 'payBid' || k === 'payAsk' ? 1 : -1; }   // fastest payback, largest value, A to Z
     function profitRows(P) {
         var k = profitSort.k, d = profitSort.d, val = function (r) { return k === 'name' ? r.label.toLowerCase() : r[k]; };
-        return P.rows.slice().sort(function (a, b) {
+        var out = P.rows.slice().sort(function (a, b) {
             var x = val(a), y = val(b), xn = x == null, yn = y == null;
             if (xn !== yn) return xn ? 1 : -1;
             if (!xn && x !== y) return (x < y ? -1 : 1) * d;
             return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
         });
+        // in the opening order a tier's cap row stands directly under its tier row; any other order sorts it as an ordinary row
+        if (k !== PROFIT_DEFAULT.k || d !== PROFIT_DEFAULT.d) return out;
+        var caps = dict(), res = [];
+        out.forEach(function (r) { if (r.kind === 'cap') caps[r.tier] = r; });
+        out.forEach(function (r) {
+            if (r.kind === 'cap' && out.some(function (t) { return t.kind === 'tier' && t.tier === r.tier; })) return;
+            res.push(r);
+            if (r.kind === 'tier' && caps[r.tier]) res.push(caps[r.tier]);
+        });
+        return res;
     }
 
     // the Combat section's measured damage-per-second table (2026-12-03): any column, either way; a row with nothing in
@@ -823,6 +871,11 @@
     var rateSort = 'day';
     function setRateSort(v) { if (v === 'med' || v === 'day') rateSort = v; }
     function getRateSort() { return rateSort; }
+    // the ship-models-against-stake-tiers chart's unit (owner-approved 2026-12-04): 'unit' = units a second, 'usd' = units a
+    // day per dollar of origination price. Daily total stays per unit (a tier total per dollar has no meaning)
+    var ratePer = 'unit';
+    function setRatePer(v) { if (v === 'unit' || v === 'usd') ratePer = v; }
+    function getRatePer() { return ratePer; }
     function isPct(id) { return modes[id] === 'pct'; }
     function setMode(m) { if (m !== 'pct' && m !== 'num') return; SHARE_CARDS.concat(RESEARCH_CARDS).forEach(function (id) { modes[id] = m; }); }
     function getMode() {
@@ -1008,18 +1061,24 @@
     }
 
     // ship models and stake tiers on one linear axis from zero. rows: model.compare.rate.rows. Every row is one hit area keyed to its card.
-    function rateBars(ctx, rows, day) {
-        var W = ctx.W, IND = 14, rowH = 22, H = rows.length * rowH + 4, b = '';
+    // per dollar: units a day per USDC of origination price (rows: the chart's rows with usd set by priceRate)
+    function perUsd(r) { return r.usd > 0 ? r.v * DAY / r.usd : null; }
+    function perFmt(v) { return !fin(v) ? '-' : Math.abs(v) >= 100 ? v.toFixed(1).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : String(Number(v.toPrecision(3))); }
+    function rateBars(ctx, rows, day, per) {
+        per = !!per && !day;   // the daily totals stay per unit
         // by median (owner rule 2026-12-01): one line per ship model and one per tier and extractor count, each placed by its
         // OWN median; the tier's median over all its stakes is not drawn (a tier with no extractor rows keeps its line)
         var flat = !day || rateSort === 'med';
-        var lab = function (r) { return flat && r.kind === 'ext' ? r.full : r.label; };
-        var val = function (r) { return day ? r.day : r.v; };
+        // a configuration's label drops its trailing "Config" so two configs of one hull do not clip to the same text (the hover keeps the full name)
+        var lab = function (r) { return flat && r.kind === 'ext' ? r.full : r.kind === 'model' ? String(r.label).replace(/\s+Config$/, '') : r.label; };
+        var val = function (r) { return day ? r.day : per ? perUsd(r) : r.v; };
+        if (per) rows = rows.filter(function (r) { return perUsd(r) !== null; });   // no origination price: left out (the caption counts them)
         if (flat) {
             var split = {};
             rows.forEach(function (r) { if (r.kind === 'ext') split[r.tier] = 1; });
-            rows = rows.filter(function (r) { return !(r.kind === 'tier' && split[r.tier]); }).sort(function (a, b) { return b.v - a.v || (lab(a) < lab(b) ? -1 : lab(a) > lab(b) ? 1 : 0); });
+            rows = rows.filter(function (r) { return !(r.kind === 'tier' && split[r.tier]); }).sort(function (a, b) { var sv = function (r) { return per ? perUsd(r) : r.v; }; return sv(b) - sv(a) || (lab(a) < lab(b) ? -1 : lab(a) > lab(b) ? 1 : 0); });
         }
+        var W = ctx.W, IND = 14, rowH = 22, H = rows.length * rowH + 4, b = '';
         var labW = maxLabelPx(rows.map(function (r) { return { label: lab(r) + (r.kind === 'ext' && !flat ? '    ' : '') }; }), W, day ? (flat ? 0.42 : 0.36) : 0.5), valW = 6, max = 0;   // daily rows carry longer text: the names give way (less so on the one-line-per-tier layout, whose stake labels are longer)
         if (!flat) {   // largest daily total first; a tier keeps its extractor rows under it (the rows arrive largest median first)
             var groups = [];
@@ -1027,18 +1086,18 @@
             groups.sort(function (a, b) { return b[0].day - a[0].day || (a[0].label < b[0].label ? -1 : a[0].label > b[0].label ? 1 : 0); });
             rows = []; groups.forEach(function (g) { g.forEach(function (r) { rows.push(r); }); });
         }
-        var vt = function (r) { return day ? kfmt(val(r)) + ' med ' + kfmt(r.v * DAY) + ', n=' + r.n : fnum(r.v) + ' n=' + r.n; };
+        var vt = function (r) { return day ? kfmt(val(r)) + ' med ' + kfmt(r.v * DAY) + ', n=' + r.n : per ? perFmt(val(r)) + ' n=' + r.n : fnum(r.v) + ' n=' + r.n; };
         rows.forEach(function (r) { valW = Math.max(valW, vt(r).length * (day ? DAYCW : 6.2) + 8); max = Math.max(max, val(r)); });
         var plotW = Math.max(40, W - labW - valW);
         rows.forEach(function (r, i) {
             var y = 2 + i * rowH, len = max > 0 ? val(r) / max * plotW : 0, ind = r.kind === 'ext' && !flat ? IND : 0;
-            var tip = (r.kind === 'model' ? r.model : r.kind === 'ext' ? r.full : r.label) + ': ' + (day ? fnum(r.day) + ' a day in total, median ' + fnum(r.v * DAY) + ' a day per ' : 'median ' + fnum(r.v) + ' per second per ') + (r.kind === 'model' ? 'ship' : 'stake') + ', ' + plural(r.n, r.kind === 'model' ? 'fleet' : 'stake');
+            var tip = (r.kind === 'model' ? r.model : r.kind === 'ext' ? r.full : r.label) + ': ' + (day ? fnum(r.day) + ' a day in total, median ' + fnum(r.v * DAY) + ' a day per ' : per ? perFmt(val(r)) + ' units a day per dollar of origination price ($' + fnum(r.usd) + '), median ' + fnum(r.v) + ' per second per ' : 'median ' + fnum(r.v) + ' per second per ') + (r.kind === 'model' ? 'ship' : 'stake') + ', ' + plural(r.n, r.kind === 'model' ? 'fleet' : 'stake');
             b += tx(2 + ind, y + 14, clip(lab(r), labW - 8 - ind), 'an-lab', 'start', ctx);
             b += hbar(labW, y + 3, Math.max(len, val(r) > 0 ? 2 : 0), 14, 1, r.kind === 'model' ? 'f-s1' : 'f-s2', '', ctx);
             b += tx(labW + Math.max(len, 0) + 6, y + 14, vt(r), 'an-val', 'start', ctx);
             b += '<rect class="an-hit" data-an-k="' + r.k + '" tabindex="0" role="button" aria-label="' + ctx.esc(tip) + '" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"><title>' + ctx.esc(tip) + '</title></rect>';
         });
-        return svg(ctx, W, H, day ? 'Total units per day: ship models and claim stake tiers' : 'Median units per second: ship models and claim stake tiers', '<line class="an-axis" x1="' + labW + '" y1="0" x2="' + labW + '" y2="' + H + '"/>' + b);
+        return svg(ctx, W, H, day ? 'Total units per day: ship models and claim stake tiers' : per ? 'Median units a day per dollar of origination price: ship models and claim stake tiers' : 'Median units per second: ship models and claim stake tiers', '<line class="an-axis" x1="' + labW + '" y1="0" x2="' + labW + '" y2="' + H + '"/>' + b);
     }
 
     // ---------------------------------------------------------------- detail cards (pure: model + key -> html or null)
@@ -1143,6 +1202,13 @@
         };
         return '<span class="c4an-tg" role="group" aria-label="Sort rows by">' + one('day', 'Sort: total', 'Largest daily total first') + one('med', 'Sort: median', 'Largest median per ship or per stake first') + '</span>';
     }
+    // the Per unit / Per dollar pair on the same card; off (disabled, saying why) while the charts show daily totals
+    function perToggle(off) {
+        var one = function (v, text, name) {
+            return '<button type="button" class="c4an-tgb" data-an-rper="' + v + '" aria-pressed="' + ((off ? 'unit' : ratePer) === v ? 'true' : 'false') + '"' + (off ? ' disabled' : '') + ' title="' + (off ? 'Per dollar works on the Median view only: a tier\'s daily total per dollar of one stake\'s price has no meaning' : name) + '">' + text + '</button>';
+        };
+        return '<span class="c4an-tg" role="group" aria-label="Units or units per dollar">' + one('unit', 'Per unit', 'Units a second per ship or per stake') + one('usd', 'Per dollar', 'Units a day per dollar of origination price') + '</span>';
+    }
     function utcText(sec) { return fin(sec) && sec > 0 ? new Date(sec * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'an unknown time'; }
     function money(v) { return v == null || !fin(v) ? '-' : '$' + (Math.abs(v) >= 100 ? kfmt(Math.round(v)) : Math.abs(v) >= 1 ? v.toFixed(2) : String(Number(v.toPrecision(2)))); }
     function daysText(v) { return v == null || !fin(v) ? '-' : v >= 100 ? kfmt(Math.round(v)) : v >= 10 ? v.toFixed(0) : v.toFixed(1); }
@@ -1169,7 +1235,15 @@
             return '<tr title="' + E(tip) + '"><th scope="row"><i class="c4an-sw ' + (r.kind === 'model' ? 'f-s1' : 'f-s2') + '"></i>' + E(r.label) + ' <em class="c4an-n">n=' + r.n + '</em></th><td>' + (r.usd ? money(r.usd) : '-') + '</td><td>' + money(r.usdBid) + '</td><td>' + money(r.usdCost) + '</td><td>' + money(r.usdNetBid) + '</td><td>' + roiText(r.roiBid) + '</td><td>' + paybackText(r.payBid) + '</td><td>' + paybackText(r.payAsk) + '</td></tr>';
         }).join('');
         var noUsd = P.rows.filter(function (r) { return !r.usd; }).length, noCostRows = P.rows.filter(function (r) { return r.cost === null; }).length;
-        var cap = 'One ship of the model, or one stake of the tier. Earns = what it produces in a day at the best bid on the Galactic Marketplace (sell now): units a second x price in ATLAS x 86,400, the median over the mining fleets made only of that model (per ship) or over the stakes of the tier with production. ' +
+        var tiersTxt = function (l) { return l.length === 1 ? 'tier ' + l[0] : 'tiers ' + l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
+        var anyTier = P.capTiers.length + P.noCapTiers.length > 0;
+        var built = !anyTier && !P.unbuilt ? '' : !P.blRead ? 'The building list was not read in this copy of the data, so a tier row counts every stake of the tier with production, built or not. ' :
+            'A tier row counts built stakes only: those with at least one extractor, processor or farm (n = built stakes); ' + plural(P.unbuilt, 'stake') + ' with production but no extractor, processor or farm ' + (P.unbuilt === 1 ? 'was' : 'were') + ' left out as unbuilt' +
+            (P.noBl ? '; ' + plural(P.noBl, 'stake') + ' with no building list ' + (P.noBl === 1 ? 'is' : 'are') + ' counted as before' : '') + '. ';
+        var capTxt = !anyTier ? '' : '"Tier N at its extraction cap" = the built stakes of the tier with no processor whose stored output is within ' + (CAP_BAND * 100) + ' % of the highest group of at least ' + CAP_MIN + ' (a cluster marks a cap; one tall stake does not)' +
+            (P.capTiers.length ? '; in the opening order a cap row stands under its tier' : '') +
+            (P.noCapTiers.length ? '; ' + tiersTxt(P.noCapTiers) + ' ' + (P.noCapTiers.length === 1 ? 'has' : 'have') + ' no such row' : '') + '. ';
+        var cap = 'One ship of the model, or one stake of the tier. Earns = what it produces in a day at the best bid on the Galactic Marketplace (sell now): units a second x price in ATLAS x 86,400, the median over the mining fleets made only of that model (per ship) or over the ' + (P.blRead ? 'built stakes of the tier' : 'stakes of the tier with production') + '. ' + built + capTxt +
             'Costs = what the chain says it burns, bought at the best ask: for a stake everything it consumes (fuel and the rest); for a ship the food and ammunition its fleet uses while mining. ' +
             'A ship\'s fuel for travelling and hauling is NOT in the costs (a snapshot does not show trips), nor are crew, rent, repairs or a stake\'s buildings. ' +
             (noCostRows ? plural(noCostRows, 'row') + ' ' + (noCostRows === 1 ? 'has' : 'have') + ' no cost figure in this copy of the data (refresh to read it), so no net and no payback. ' : '') +
@@ -1495,12 +1569,22 @@
                 'Ship row: total units per day from the mining fleets made only of that model (n = fleets); ' + plural(R.mixed, 'mining fleet') + ' with more than one model or no composition read ' + (R.mixed === 1 ? 'is' : 'are') + ' counted, not drawn. ' +
                 'Stake row: total units per day from the stakes of that tier with any production (n = stakes); ' + (rateSort === 'med' ? 'one row per tier and number of extractors installed, each placed by its own median.' + unc : 'indented rows split a tier by the extractors installed.') + ' med = the median per ship or per stake a day. Rows run largest ' + (rateSort === 'med' ? 'median' : 'total') + ' first. One linear axis from zero; ' + DAYNOTE + '.' +
                 like + tail + extNote + ' ' + base + ' read.');
+            else if (R.priced && ratePer === 'usd') {
+                var unp = R.rows.filter(function (r) { return !(r.usd > 0) && !(r.kind === 'tier' && R.rows.some(function (x) { return x.kind === 'ext' && x.tier === r.tier; })); }).length;
+                rc = chart('', legend([['f-s1', 'Ship models, units a day per dollar of the hull\'s origination price'], ['f-s2', 'Claim stake tiers, units a day per dollar of the tier\'s origination price']]) + rateBars(ctx, R.rows, false, true),
+                    'Units a day per dollar of origination price: the row\'s median units a second x 86,400 / the price in USDC the marketplace lists for the first sale (latest origination price). A ship in any configuration is priced as its hull; a stake tier, and each of its extractor rows, as "Claim Stake Tier N". ' +
+                    'Ship row: median per ship over the mining fleets made only of that model (n = fleets); stake row: median per stake over the stakes with any production (n = stakes), one row per tier and number of extractors installed. Largest first.' +
+                    (unp ? ' ' + plural(unp, 'row') + ' with no origination price listed ' + (unp === 1 ? 'is' : 'are') + ' left out.' : '') + unc + ' One linear axis from zero. Daily total stays per unit.' +
+                    like + tail + extNote + ' ' + base + ' read.');
+            }
             else rc = chart('', legend([['f-s1', 'Ship models, per ship'], ['f-s2', 'Claim stake tiers, per stake']]) + rateBars(ctx, R.rows),
                 'Ship row: median units per second per ship over the mining fleets made only of that model (n = fleets); ' + plural(R.mixed, 'mining fleet') + ' with more than one model or no composition read ' + (R.mixed === 1 ? 'is' : 'are') + ' counted, not drawn. ' +
                 'Stake row: median units per second per stake over the stakes with any production (n = stakes), the production rate the chain stores for each stake; one row per tier and number of extractors installed, each placed by its own median, largest first.' + unc + ' One linear axis from zero.' +
                 like + tail + extNote + ' ' + base + ' read.');
         }
-        cards.push(card('Ship models against stake tiers', rc, null, R.rows.length && isDay() ? sortToggle() : ''));
+        var rctl = !R.rows.length ? '' : (isDay() ? sortToggle() : '') + (R.priced ? perToggle(isDay()) : '');
+        if (isDay() && R.priced && R.rows.length) rctl = '<span class="c4an-tgs">' + rctl + '</span>';   // two pairs side by side
+        cards.push(card('Ship models against stake tiers', rc, null, rctl));
         // the table takes the whole row: eight columns do not fit one cell of the grid
         cards.push(profitCard(ctx, c.profit || { state: 'unread', rows: [] }, base).replace('<figure class="c4an-card"', '<figure class="c4an-card c4an-full"'));
         // per resource
@@ -2062,6 +2146,17 @@
                 if (nos && typeof nos.focus === 'function') nos.focus();
                 return;
             }
+            var rp = t.closest('[data-an-rper]');
+            if (rp) {
+                closePop(false);
+                var pv0 = rp.getAttribute('data-an-rper'), rp0 = el._c4an;
+                if ((pv0 !== 'unit' && pv0 !== 'usd') || pv0 === ratePer || isDay()) return;   // off while the charts show daily totals
+                ratePer = pv0;
+                if (rp0) { var o8 = {}; Object.keys(rp0.opts || {}).forEach(function (k) { o8[k] = rp0.opts[k]; }); o8.reducedMotion = true; render(el, rp0.model, o8); }
+                var nrp = typeof el.querySelector === 'function' ? el.querySelector('[data-an-rper="' + pv0 + '"]') : null;
+                if (nrp && typeof nrp.focus === 'function') nrp.focus();
+                return;
+            }
             var rs = t.closest('[data-an-rsort]');
             if (rs) {
                 closePop(false);
@@ -2114,7 +2209,7 @@
         }
     }
 
-    var api = { version: '1', kfmt: kfmt, setFolded: setFolded, isFolded: isFolded, build: build, render: render, sections: SECTIONS.slice(), setMode: setMode, getMode: getMode, setStat: setStat, getStat: getStat, setRateSort: setRateSort, getRateSort: getRateSort, setProfitSort: setProfitSort, getProfitSort: getProfitSort, setObsSort: setObsSort, getObsSort: getObsSort, msrpIndex: msrpIndex, msrpOf: msrpOf, setScanPick: setScanPick, getScanPick: getScanPick, shareCards: SHARE_CARDS.slice(), card: cardHtml, shortModel: shortModel, close: function () { closePop(false); } };
+    var api = { version: '1', kfmt: kfmt, setFolded: setFolded, isFolded: isFolded, build: build, render: render, sections: SECTIONS.slice(), setMode: setMode, getMode: getMode, setStat: setStat, getStat: getStat, setRateSort: setRateSort, getRateSort: getRateSort, setRatePer: setRatePer, getRatePer: getRatePer,setProfitSort: setProfitSort, getProfitSort: getProfitSort, setObsSort: setObsSort, getObsSort: getObsSort, msrpIndex: msrpIndex, msrpOf: msrpOf, setScanPick: setScanPick, getScanPick: getScanPick, shareCards: SHARE_CARDS.slice(), card: cardHtml, shortModel: shortModel, close: function () { closePop(false); } };
     if (typeof window === 'undefined' && typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.C4Analytics = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

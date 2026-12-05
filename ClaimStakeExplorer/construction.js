@@ -3,7 +3,12 @@
 // and the production ledger, then play the construction sequence. Replaces the 2025 GaliaViewer port.
 //
 // Rules the data does not state (owner-confirmed, see the star-atlas-sage-research skill):
-//   - a stake is bought per tier and holds tier-N buildings only; the export's "-tN" upgrade-path tags are ignored
+//   - a stake is bought per tier and holds buildings UP TO its tier (2026-12-04, the chain's rule: a building stands where
+//     the stake's tier >= its minimum tier and its required tags are provided; tags are cumulative by tier, so a tier-K
+//     extractor needs an extraction hub of tier K or higher). The export's "-tN" upgrade-path tags are ignored.
+//   - every figure a building has on chain (slots, power, crew, storage, build time, rates, cost) comes from
+//     Data/stake-chain-data.js (window.stakeChain, generated from the on-chain table); a building it lacks, or a page
+//     without the bundle, keeps the export's values and says so
 //   - asteroid belts cannot hold a stake (no central hub exists for them)
 //   - a processor's on-chain placement tag is its INPUT's cargo id: every input must be a deposit on the planet;
 //     an input made by another building in the plan is shown as an unverified "chain"
@@ -45,10 +50,21 @@
     // for one), 50-54 storage hub. null = no runtime block on this building: the descriptive tags decide, as before.
     const RT_HUB = id => (id >= 20 && id <= 24 ? 'extraction_hub' : id >= 30 && id <= 34 ? 'processing_hub' : id >= 40 && id <= 44 ? 'farm_hub' : id >= 50 && id <= 54 ? 'storage_hub' : null);
     const hubsNeeded = b => (b && b.c4_runtime ? Array.from(new Set((b.c4_runtime.required_tags || []).map(RT_HUB).filter(Boolean))) : null);
+    // the runtime tags themselves: the chain bundle's first, else the export's copy (equal for all 1,625 on 2026-11-29)
+    const reqTags = b => (b && b.chainReq) || (b && b.c4_runtime ? b.c4_runtime.required_tags || [] : null);
+    const provTags = b => (b && b.chainProv) || (b && b.c4_runtime && b.c4_runtime.added_tags) || [];
     const HUB_CELL = { extraction_hub: [1, -1], processing_hub: [-1, 1], storage_hub: [1, 0], farm_hub: [-1, 0], power_plant: [0, -1], crew_quarters: [0, 1] };
     const GROUPS = [['all', 'All'], ['hubs', 'Hubs'], ['extractors', 'Extractors'], ['processors', 'Processors'], ['farms', 'Farms'], ['support', 'Support']];
     const BUILD_RANK = { central_hub: 0, cultivation_hub: 0, power_plant: 1, crew_quarters: 1, extraction_hub: 2, processing_hub: 2, storage_hub: 2, farm_hub: 2 };
     const STORE_KEY = 'csx.stakePlan';
+    // FUEL IS A STAKE RULE, NOT A BUILDING FIGURE (2026-12-04). The chain's netResourceProduction carries no Fuel; a live
+    // stake burns Fuel per 1,024 s = ceil(0.002 x its stored output per 1,024 s) (906 -> 2, 6,856 -> 14, 91,439 -> 183).
+    // Measured on the C4 Live reads: 417 of 417 stakes without a processor on 2026-12-03, 431 of 431 on 2026-12-04;
+    // stakes WITH a processor fit only 4 of 26, so for a plan with one the figure is an estimate.
+    // Test/stake-builder-chain-rules-check.js re-measures the fit on Data/c4-live/latest.json.
+    const FUEL_PER_OUTPUT = 0.002, FUEL_WINDOW_S = 1024;
+    const FUEL_FIT = { stakes: '431 of 431 stakes without a processor', read: '2026-12-04', withProcessor: '4 of 26' };
+    const fuelBurn = out => (out > 0 ? Math.ceil(FUEL_PER_OUTPUT * Math.round(out * FUEL_WINDOW_S) - 1e-9) / FUEL_WINDOW_S : 0);
 
     // ---- pad geometry (pointy-top axial hexes, squashed by the tile camera's elevation)
     const R = 54, RINGS = 3, SQRT3 = Math.sqrt(3);
@@ -84,7 +100,24 @@
         ready: false,
         init() {
             if (this.ready) return;
-            this.buildings = (window.rawBuildingData && window.rawBuildingData.buildings) || [];
+            // the export's buildings, each overlaid with the chain's figures when Data/stake-chain-data.js is loaded
+            // (owner rule 2026-11-29: the chain is always right). Matched by name + " Tier " + tier, as the tests do.
+            const exp = (window.rawBuildingData && window.rawBuildingData.buildings) || [];
+            const sc = window.stakeChain && window.stakeChain.buildings ? window.stakeChain : null;
+            this.chain = sc ? { readAt: (sc.meta && sc.meta.chainReadAt) || '', matched: 0, missed: [] } : null;
+            this.chainName = new Map();   // cargo slug -> the chain's own cargo name (5 chain cargos are not in resources-data)
+            this.buildings = sc ? exp.map(b => this.overlay(b, sc.buildings)) : exp;
+            // tag -> the lowest tier of a building that provides it (the chain's tags are cumulative by tier)
+            this.provTier = new Map();
+            this.buildings.forEach(b => provTags(b).forEach(t => { if (!this.provTier.has(t) || b.tier < this.provTier.get(t)) this.provTier.set(t, b.tier); }));
+            // the stake-kind tags: what the hub that comes with a stake requires beyond its planet type (8 standard, 9 cultivation)
+            this.stakeTags = new Set();
+            this.buildings.forEach(b => { if (b.comesWithStake) (reqTags(b) || []).forEach(t => { if (!(t >= 0 && t < CAT_TAG.length)) this.stakeTags.add(t); }); });
+            // cargo tag -> resource, read off the extractors (one resource extracted, one cargo tag required)
+            this.cargoRes = new Map();
+            // and off the one-input processors (Zinc Processor: Zinc Ore, whose extractor names no single cargo)
+            this.buildings.forEach(b => { const e = Object.keys(b.resourceExtractionRate || {}), c = (reqTags(b) || []).filter(t => this.cargoTag(t)); if (!b.comesWithStake && e.length === 1 && c.length === 1) this.cargoRes.set(c[0], e[0]); });
+            this.buildings.forEach(b => { const i = this.inputs(b), c = (reqTags(b) || []).filter(t => this.cargoTag(t)); if (!b.comesWithStake && i.length === 1 && c.length === 1 && !this.cargoRes.has(c[0])) this.cargoRes.set(c[0], i[0]); });
             const defs = (window.rawBuildingData && window.rawBuildingData.claimStakeDefinitions) || [];
             this.slots = { standard: {}, cultivation: {} };
             defs.forEach(d => { const k = d.id.startsWith('cultivation') ? 'cultivation' : 'standard'; this.slots[k][d.tier] = d.slots; });
@@ -99,11 +132,45 @@
             }));
             this.ready = true;
         },
-        resName(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.name : id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); },
+        // a tag no building and no stake provides and that is not a planet type: a cargo the planet must hold
+        cargoTag(t) { return !this.provTier.has(t) && !this.stakeTags.has(t) && !(t >= 0 && t < CAT_TAG.length); },
+        overlay(b, cb) {
+            const key = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+            const c = cb[key(b.name + ' Tier ' + b.tier)] || cb[key(b.name)];
+            if (!c) { this.chain.missed.push(b.id); return Object.assign({}, b, { chain: false }); }
+            this.chain.matched++;
+            const per = (list, f) => { const o = {}; (list || []).forEach(x => { const k = slug(x.r); if (!this.chainName.has(k)) this.chainName.set(k, String(x.r)); o[k] = (o[k] || 0) + f(x); }); return o; };
+            // never blank a key the chain does not carry: the chain's rows carry no Fuel (a stake-level rule, compute()),
+            // so the export's fuel figure stays on the building, marked as the export's
+            const rate = per(c.net, x => Number(x.ps)), rateFromExport = [];
+            if (b.resourceRate && b.resourceRate.fuel != null && rate.fuel == null) { rate.fuel = b.resourceRate.fuel; rateFromExport.push('fuel'); }
+            const o = Object.assign({}, b, {
+                chain: true, chainId: c.id, chainReq: c.req || [], chainProv: c.prov || [],
+                slots: Number(c.slots), power: Number(c.power), neededCrew: Number(c.neededCrew), crewSlots: Number(c.crewSlots),
+                storage: Number(c.storage), constructionTime: Number(c.buildSeconds),
+                resourceExtractionRate: per(c.extract, x => Number(x.ps)), resourceRate: rate, rateFromExport
+            });
+            // the same-named Storage Modules (one chain row per planet type, the row does not say which) differ only in
+            // cost; the bundle lists them as variants. The variant whose materials are the export building's materials is
+            // this planet type's row; when none or several fit, the export's per-planet cost stays (and the tip says so)
+            let cost = c.cost;
+            if (Array.isArray(c.variants) && c.variants.length > 1) {
+                const want = Object.keys(b.constructionCost || {}).sort().join('|');
+                const fit = c.variants.filter(v => (v.cost || []).map(x => slug(x.r)).sort().join('|') === want);
+                cost = fit.length === 1 ? fit[0].cost : null;
+                if (fit.length === 1) o.chainId = fit[0].id;
+            }
+            if (Array.isArray(cost)) o.constructionCost = per(cost, x => Number(x.q)); else o.costFromExport = true;
+            return o;
+        },
+        resName(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.name : this.chainName && this.chainName.has(id) ? this.chainName.get(id) : id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); },
         resTier(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.tier : null; },
         resCat(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.category : ''; },
-        inputs(b) { return Object.entries(b.resourceRate || {}).filter(([, v]) => v < 0).map(([k]) => k); },
-        outputs(b) { return Object.entries(b.resourceRate || {}).filter(([, v]) => v > 0).map(([k]) => k).concat(Object.keys(b.resourceExtractionRate || {})); }
+        // a building's own rates: a key kept from the export beside the chain's figures (rateFromExport: the fuel, a stake
+        // rule on chain - compute()) is not one of them (review 2026-12-04: the tip showed it as a chain figure)
+        rates(b) { const x = b.rateFromExport || []; return Object.entries(b.resourceRate || {}).filter(([k]) => !x.includes(k)); },
+        inputs(b) { return this.rates(b).filter(([, v]) => v < 0).map(([k]) => k); },
+        outputs(b) { return this.rates(b).filter(([, v]) => v > 0).map(([k]) => k).concat(Object.keys(b.resourceExtractionRate || {})); }
     };
     window.StakeData = StakeData;
 
@@ -114,7 +181,7 @@
             this.plan = null;              // { key, system, planet, index, tier, kind, items: [{uid, b, cell}] }
             this.uid = 0;
             this.filters = { q: '', factions: new Set(), cats: new Set() };
-            this.cat = { q: '', group: 'all' };
+            this.cat = { q: '', group: 'all', tier: null };   // tier: null = the stake's own tier (the page opens as before), 'all', or 1..5
             this.listLimit = 60;
             this.sequence = null;
             StakeData.init();
@@ -176,6 +243,7 @@
                     <div class="sb-side-head"><h3>Catalogue</h3><span class="sb-count" id="sbCatCount"></span></div>
                     <input type="text" id="sbCatSearch" class="sb-input" placeholder="Search buildings" autocomplete="off">
                     <div class="chips" id="sbGroups">${GROUPS.map(([k, n]) => `<button type="button" class="chip${k === 'all' ? ' on' : ''}" data-g="${k}">${n}</button>`).join('')}</div>
+                    <div class="chips sb-tierf" id="sbTierF" title="Building tier shown (the stake holds every tier up to its own)"></div>
                     <div class="sb-cat-list" id="sbCatList"></div>
                 </aside>
             </div>
@@ -202,6 +270,7 @@
             });
             this.$('sbCatSearch').addEventListener('input', e => { this.cat.q = e.target.value.trim().toLowerCase(); this.renderCatalogue(); });
             this.$('sbGroups').addEventListener('click', e => { const c = e.target.closest('[data-g]'); if (!c) return; this.cat.group = c.dataset.g; this.$('sbGroups').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); snd('select'); this.renderCatalogue(); });
+            this.$('sbTierF').addEventListener('click', e => { const c = e.target.closest('[data-ft]'); if (!c) return; this.cat.tier = c.dataset.ft === 'all' ? 'all' : +c.dataset.ft; snd('select'); this.renderCatalogue(); });
             const list = this.$('sbCatList');
             list.addEventListener('click', e => {
                 const add = e.target.closest('[data-add]'); if (add) { e.stopPropagation(); this.addBuilding(add.dataset.add, true); return; }
@@ -275,12 +344,30 @@
 
         setTier(tier) {
             if (!this.plan || this.plan.tier === tier) return;
-            const old = this.plan.items.filter(i => !i.b.comesWithStake).map(i => i.b.id.replace(/-t\d$/, '-t' + tier));
-            this.plan.tier = tier; this.plan.items = []; delete this.plan.onChain; delete this.plan.rings; this.renderMine();
+            // a building AT the old stake tier follows the stake up and down; one below it keeps its tier when the new stake
+            // holds it and comes down to the new tier when it does not (review 2026-12-04: T3 -> T1 -> T3 came back all T1)
+            const from = this.plan.tier;
+            const rank = b => (BUILD_RANK[kindOf(b)] != null ? BUILD_RANK[kindOf(b)] : 3);   // hubs first: a dependent finds its hub placed
+            const old = this.plan.items.filter(i => !i.b.comesWithStake).sort((a, b) => rank(a.b) - rank(b.b) || a.uid - b.uid).map(i => {
+                const to = i.b.tier === from || i.b.tier > tier ? tier : i.b.tier;
+                return { id: to === i.b.tier ? i.b.id : i.b.id.replace(/-t\d$/, '-t' + to), moved: to !== i.b.tier };
+            });
+            this.plan.tier = tier; this.plan.items = []; this.cat.tier = null; delete this.plan.onChain; delete this.plan.rings; this.renderMine();
             this.addStakeBuildings();
-            let kept = 0;
-            old.forEach(id => { const b = this.byId(id); if (b && this.catalogue().includes(b) && this.addBuilding(id, false)) kept++; });
-            this.toast(`Tier ${tier} stake: ${StakeData.slots[this.plan.kind][tier].toLocaleString()} slots. ${kept ? kept + ' building' + (kept > 1 ? 's' : '') + ' carried over at tier ' + tier + '.' : 'A stake is bought per tier, so the pad holds tier ' + tier + ' buildings.'}`);
+            let kept = 0, moved = 0, merged = 0;
+            old.forEach(o => {
+                const b = this.byId(o.id);
+                // a hub whose every tag the hubs already placed provide adds nothing (review 2026-12-04: T3 -> T1 turned an
+                // Extraction Hub T1 and an Extraction Hub T3 into two Extraction Hub T1)
+                const pt = b && BUILD_RANK[kindOf(b)] === 2 ? provTags(b) : [];
+                if (pt.length) { const have = this.ctx().tags; if (pt.every(t => have.has(t))) { merged++; return; } }
+                if (b && this.catalogue().includes(b) && this.addBuilding(o.id, false)) { kept++; if (o.moved) moved++; }
+            });
+            const lost = old.length - kept - merged, said = [];
+            if (kept) said.push(kept + ' building' + (kept > 1 ? 's' : '') + ' carried over' + (moved ? ', ' + moved + ' changed tier' : ''));
+            if (merged) said.push(merged + ' duplicate hub' + (merged > 1 ? 's' : '') + ' merged');
+            if (lost) said.push(lost + ' did not fit');
+            this.toast(`Tier ${tier} stake: ${StakeData.slots[this.plan.kind][tier].toLocaleString()} slots. ${said.length ? said.join('; ') + '.' : 'It holds buildings up to tier ' + tier + '.'}`);
             this.renderAll(); this.save();
         }
 
@@ -384,7 +471,7 @@
             if (!p) { this.toast('The planet of this stake could not be matched to the planet data.', 'bad'); return null; }
             const kind = /^Cultivation/i.test(st.defName || '') ? 'cultivation' : 'standard', tier = [1, 2, 3, 4, 5].includes(st.tier) ? st.tier : 1;
             this.stopSequence(); this.hideTip();
-            this.plan = { key: p.key, system: p.system, planet: p.planet, index: p.index, tier, kind, items: [] };
+            this.plan = { key: p.key, system: p.system, planet: p.planet, index: p.index, tier, kind, items: [] }; this.cat.tier = null;
             const who = this.ownerOf(st);
             const res = { a: st.a, at: this.mine.latest.generatedAt || 0, state: st.st || '', placed: 0, total: 0, missing: 0, overflow: 0, offTier: 0, mine: who.mine, owner: who.name, rings: RINGS };
             const want = [];
@@ -394,7 +481,7 @@
                 const cands = StakeData.buildings.filter(b => b.name + ' Tier ' + b.tier === x.n);
                 const b = cands.find(c => this.planetOK(c)) || cands[0];
                 if (!b) { res.missing += q; continue; }
-                if (b.tier !== tier) res.offTier += q;
+                if (b.tier > tier) res.offTier += q;   // lower tiers stand on a higher-tier stake (the chain's rule)
                 want.push({ b, q });
             }
             // the pad grows by whole rings until what the stake holds fits (the stake's own hub counts once if the read names none)
@@ -421,7 +508,7 @@
             if (c.overflow) parts.push(c.overflow + ' more do not fit on the pad, so the gauges below leave them out');
             else if (c.rings > RINGS) parts.push('the pad is drawn ' + c.rings + ' rings wide (' + cellsOf(c.rings) + ' cells) to hold them all');
             if (c.missing) parts.push(c.missing + ' are not in the building data');
-            if (c.offTier) parts.push(c.offTier + ' are of another tier than the stake');
+            if (c.offTier) parts.push(c.offTier + ' are of a higher tier than the stake');
             const whose = c.mine || c.owner == null ? 'Your claim stake' : 'Claim stake of ' + esc(c.owner);
             return '<div class="sb-onchain"><b>' + whose + '</b> as read from the chain ' + ago + (c.state && c.state !== 'active' ? ' (' + esc(c.state) + ')' : '') + ': ' + c.placed + ' of ' + c.total + ' buildings on the pad' + (parts.length ? '; ' + parts.join('; ') : '') + '. Anything you change here is a plan, not the chain.</div>';
         }
@@ -444,7 +531,7 @@
             const d = this.deposits();
             return e.filter(([k]) => d.has(k));
         }
-        outputsOf(b) { return Object.entries(b.resourceRate || {}).filter(([, v]) => v > 0).map(([k]) => k).concat(this.extOf(b).map(([k]) => k)); }
+        outputsOf(b) { return StakeData.rates(b).filter(([, v]) => v > 0).map(([k]) => k).concat(this.extOf(b).map(([k]) => k)); }
         stakeGrants() {
             const g = new Set([this.plan.kind === 'cultivation' ? 'cultivation-stake-only' : 'standard-stake-only']);
             if (this.plan.kind === 'cultivation') g.add('organic-focused');
@@ -453,6 +540,8 @@
         }
         planetOK(b) {
             const pg = this.planetGrants(), sg = this.stakeGrants();
+            // faction tags still gate (owner decision 2026-12-04): the chain's tag table has none, but a row's research
+            // requirements may carry a faction lock, which the tag table cannot rule out
             return (b.requiredTags || []).every(t => {
                 if (/-t\d$/.test(t)) return true;
                 if (t.endsWith('-planet') || t === 'asteroid-belt' || FACTION.includes(t)) return pg.has(t);
@@ -463,27 +552,42 @@
         catalogue() {
             const k = this.plan.key + '|' + this.plan.tier + '|' + this.plan.kind;
             if (this._catKey === k) return this._cat;
-            this._cat = StakeData.buildings.filter(b => b.tier === this.plan.tier && !b.comesWithStake && this.planetOK(b));
+            // every tier up to the stake's (the chain's minimum-tier rule); the tier chips only narrow what is SHOWN
+            this._cat = StakeData.buildings.filter(b => b.tier <= this.plan.tier && !b.comesWithStake && this.planetOK(b));
             this._catKey = k;
             return this._cat;
         }
         ctx() {
-            const grants = new Set(), produced = new Set();
-            this.plan.items.forEach(i => { (i.b.addedTags || []).forEach(t => grants.add(t)); (KIND_GRANTS[kindOf(i.b)] || []).forEach(t => grants.add(t)); this.outputsOf(i.b).forEach(o => produced.add(o)); });
-            return { pg: this.planetGrants(), sg: this.stakeGrants(), grants, produced, deposits: this.deposits(), kinds: new Set(this.plan.items.map(i => kindOf(i.b))) };
+            const grants = new Set(), produced = new Set(), tags = new Set();
+            this.plan.items.forEach(i => { (i.b.addedTags || []).forEach(t => grants.add(t)); (KIND_GRANTS[kindOf(i.b)] || []).forEach(t => grants.add(t)); provTags(i.b).forEach(t => tags.add(t)); this.outputsOf(i.b).forEach(o => produced.add(o)); });
+            return { pg: this.planetGrants(), sg: this.stakeGrants(), grants, produced, deposits: this.deposits(), kinds: new Set(this.plan.items.map(i => kindOf(i.b))), tags };
         }
         status(b, ctx) {
             const missing = []; let chain = false;
-            // hubs: from the chain's runtime tags when the building has them; the descriptive hub tags are then skipped
-            const rtHubs = hubsNeeded(b);
-            if (rtHubs) rtHubs.forEach(h => { if (!(ctx.kinds || new Set()).has(h)) missing.push({ tag: h, hub: h, text: 'needs a ' + KIND_LABEL[h] }); });
+            // hubs and tiers: from the chain's runtime tags when the building has them (the descriptive hub tags are then
+            // skipped). A required tag some building provides must be provided by a PLACED one: a hub-block tag (20-54) is a
+            // hub to add - of the tier the tag names or higher, since hub tags are cumulative - and any other (10-14 central,
+            // 60-64 cultivation hub) means the stake's own hub is of too low a tier.
+            const rtHubs = reqTags(b), have = ctx.tags || new Set();
+            if (rtHubs) rtHubs.forEach(t => {
+                if (have.has(t) || !StakeData.provTier.has(t)) return;
+                const h = RT_HUB(t), n = StakeData.provTier.get(t);
+                if (h) missing.push({ tag: t, hub: h, text: 'needs a ' + KIND_LABEL[h] + (n > 1 ? ' of tier ' + n + '+' : '') });
+                else missing.push({ tag: t, text: 'needs a tier ' + n + '+ stake' });
+            });
             for (const t of b.requiredTags || []) {
                 if (/-t\d$/.test(t)) continue;
                 if (rtHubs && (HUB_FOR[t] || t === 'tier-3-plus')) continue;   // tier-3-plus is not a chain rule: Fuel Processor T1 has minimum tier one on chain
                 if (ctx.pg.has(t) || ctx.sg.has(t) || ctx.grants.has(t)) continue;
                 let m;
                 if ((m = /^enables-(.+)-processing$/.exec(t))) {
-                    const ins = StakeData.inputs(b);
+                    // the chain asks a processor for a cargo on the planet only when its row names one (Chromite Processor:
+                    // Chromite Ore); most (Focus Booster: tags 8 and 30 alone) take inputs hauled in
+                    // (Barrier Material: Silica only, not its Iron). With no runtime tags, every input, as before.
+                    const cargo = rtHubs ? rtHubs.filter(x => StakeData.cargoTag(x)) : null;
+                    if (cargo && StakeData.inputs(b).some(x => !ctx.deposits.has(x))) chain = true;   // an input hauled in: the amber state
+                    if (cargo && !cargo.length) continue;
+                    const ins = cargo ? cargo.map(x => StakeData.cargoRes.get(x) || 'cargo-' + x) : StakeData.inputs(b);
                     const bad = ins.filter(x => !ctx.deposits.has(x) && !ctx.produced.has(x));
                     if (bad.length) missing.push({ tag: t, text: 'needs ' + bad.map(x => StakeData.resName(x)).join(' + ') + ' on this planet' });
                     else if (ins.some(x => !ctx.deposits.has(x))) chain = true;
@@ -498,24 +602,45 @@
             const hubs = [...new Set(missing.filter(x => x.hub).map(x => x.hub))];
             return { ok: !missing.length, chain, missing, hubs, hard: missing.some(x => !x.hub) };
         }
+        // the cheapest hub of a kind that provides a tag and can stand here now: lowest tier, then fewest slots, then the
+        // smallest bill (a Tier 2 extractor brings an Extraction Hub Tier 2, not Tier 5)
+        hubFor(kind, tag, ctx) {
+            const bill = b => Object.values(b.constructionCost || {}).reduce((a, v) => a + v, 0);
+            return this.catalogue().filter(x => kindOf(x) === kind && (tag == null || provTags(x).includes(tag)) && this.status(x, ctx).ok)
+                .sort((a, b) => a.tier - b.tier || (a.slots || 0) - (b.slots || 0) || bill(a) - bill(b))[0] || null;
+        }
 
         compute() {
             const p = this.plan, bs = p.items.map(i => i.b);
             const slotsMax = StakeData.slots[p.kind][p.tier];
             const sum = f => bs.reduce((a, b) => a + (f(b) || 0), 0);
             const prod = {}, cons = {}, cost = {};
+            // with the chain bundle loaded: a building not on it (marked *) has the export's rates, in other units (~15x),
+            // so they stay out of the totals; and the export's per-building fuel gives way to the chain's stake rule
+            const onChain = !!StakeData.chain, outside = [];
             bs.forEach(b => {
-                this.extOf(b).forEach(([k, v]) => { prod[k] = (prod[k] || 0) + v; });
-                Object.entries(b.resourceRate || {}).forEach(([k, v]) => { if (v > 0) prod[k] = (prod[k] || 0) + v; else cons[k] = (cons[k] || 0) + -v; });
                 Object.entries(b.constructionCost || {}).forEach(([k, v]) => { cost[k] = (cost[k] || 0) + v; });
+                if (onChain && b.chain === false) { outside.push(b); return; }
+                this.extOf(b).forEach(([k, v]) => { prod[k] = (prod[k] || 0) + v; });
+                Object.entries(b.resourceRate || {}).forEach(([k, v]) => {
+                    if (onChain && v < 0 && (b.rateFromExport || []).includes(k)) return;
+                    if (v > 0) prod[k] = (prod[k] || 0) + v; else cons[k] = (cons[k] || 0) + -v;
+                });
             });
+            let fuelRule = null;
+            if (onChain) {
+                const out = Object.keys(prod).reduce((a, k) => a + Math.max(0, prod[k] - (cons[k] || 0)), 0);
+                const burn = fuelBurn(out);
+                fuelRule = { out, burn, estimate: bs.some(b => kindOf(b) === 'processor') };
+                if (burn) cons.fuel = (cons.fuel || 0) + burn;
+            }
             const keys = [...new Set([...Object.keys(prod), ...Object.keys(cons)])];
             const ledger = keys.map(k => ({ id: k, name: StakeData.resName(k), prod: prod[k] || 0, cons: cons[k] || 0, net: (prod[k] || 0) - (cons[k] || 0), passive: !!(prod[k] && !bs.some(b => kindOf(b) !== 'central_hub' && kindOf(b) !== 'cultivation_hub' && ((b.resourceExtractionRate || {})[k] || ((b.resourceRate || {})[k] > 0)))) }))
                 .sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name));
             const v = {
                 slotsUsed: sum(b => b.slots), slotsMax, power: sum(b => b.power), powerIn: sum(b => Math.max(0, b.power)), powerOut: sum(b => Math.max(0, -b.power)),
                 crewSlots: sum(b => b.crewSlots), crewNeeded: sum(b => b.neededCrew), storage: sum(b => b.storage), time: sum(b => b.constructionTime),
-                cost: Object.entries(cost).sort((a, b) => b[1] - a[1]), ledger, fuel: cons.fuel || 0
+                cost: Object.entries(cost).sort((a, b) => b[1] - a[1]), ledger, fuel: cons.fuel || 0, fuelRule, outside
             };
             v.slotsOk = v.slotsUsed <= slotsMax; v.powerOk = v.power >= 0; v.crewOk = v.crewNeeded <= v.crewSlots;
             v.valid = v.slotsOk && v.powerOk && v.crewOk;
@@ -535,13 +660,20 @@
             const st = this.status(b, this.ctx());
             if (st.hard) { this.toast(`${b.name}: ${st.missing.filter(x => !x.hub).map(x => x.text).join('; ')}.`, 'bad'); return false; }
             const added = [];
-            for (const hubKind of st.hubs) {
-                const hub = this.catalogue().find(x => kindOf(x) === hubKind && this.status(x, this.ctx()).ok);
-                if (!hub) { this.toast(`${b.name} needs a ${KIND_LABEL[hubKind]}, and none fits this stake.`, 'bad'); return false; }
-                if (!this.place(hub)) return false;
+            // a hub added here is taken back out when the building itself then does not fit (review 2026-12-04: it stayed
+            // in plan.items, unrendered and unsaved). place() only pushes, so cutting back to the old length undoes it.
+            const before = this.plan.items.length, rollback = () => { this.plan.items.length = before; return false; };
+            // a hub is added only when no placed hub already provides the tag (status() lists only unprovided ones)
+            const byKind = new Set();   // a building with no runtime tags names a hub by descriptive tag: one per kind
+            for (const need of st.missing.filter(x => x.hub)) {
+                const ctx = this.ctx(); if (typeof need.tag === 'number' ? ctx.tags.has(need.tag) : byKind.has(need.hub)) continue;
+                byKind.add(need.hub);
+                const hub = this.hubFor(need.hub, typeof need.tag === 'number' ? need.tag : null, ctx);
+                if (!hub) { this.toast(`${b.name} ${need.text}, and none fits this stake.`, 'bad'); return rollback(); }
+                if (!this.place(hub)) return rollback();
                 added.push(hub.name);
             }
-            if (!this.place(b)) return false;
+            if (!this.place(b)) return rollback();
             if (announce) {
                 if (window.spaceSounds) window.spaceSounds.success();
                 this.toast(added.length ? `Added ${b.name} with ${added.join(' and ')}.` : `Added ${b.name}.`, st.chain ? 'warn' : 'ok');
@@ -588,7 +720,17 @@
             if (i < 0) return;
             if (this.plan.items[i].b.comesWithStake) { this.toast('The hub comes with the stake and cannot be removed.', 'bad'); return; }
             const b = this.plan.items[i].b;
-            this.plan.items.splice(i, 1);
+            // a hub that placed buildings still need stays (review 2026-12-04): unless another placed hub serves them, a
+            // building that needed no hub before the removal and needs one after it is a dependent
+            const needsHub = (it, ctx) => this.status(it.b, ctx).missing.some(x => x.hub);
+            const ctx0 = this.ctx(), fine = this.plan.items.filter(it => it.uid !== uid && !it.b.comesWithStake && !needsHub(it, ctx0));
+            const [gone] = this.plan.items.splice(i, 1);
+            const ctx1 = this.ctx(), dependents = fine.filter(it => needsHub(it, ctx1)).length;
+            if (dependents) {
+                this.plan.items.splice(i, 0, gone);
+                this.toast(`${b.name} cannot be removed: ${dependents} building${dependents === 1 ? ' depends' : 's depend'} on it. Remove ${dependents === 1 ? 'it' : 'them'} first.`, 'bad');
+                return;
+            }
             if (window.spaceSounds) window.spaceSounds.deselect();
             this.toast(`Removed ${b.name}.`);
             this.renderAll(); this.save();
@@ -654,7 +796,20 @@
             el.innerHTML = `
                 <div class="sb-kind">${['standard', 'cultivation'].map(k => `<button type="button" class="chip${p.kind === k ? ' on' : ''}" data-kind="${k}">${k === 'standard' ? 'Standard stake' : 'Cultivation stake'}</button>`).join('')}</div>
                 <div class="sb-tiers">${[1, 2, 3, 4, 5].map(t => `<button type="button" class="sb-tier${p.tier === t ? ' on' : ''}" data-tier="${t}"><b>T${t}</b><span>${StakeData.slots[p.kind][t].toLocaleString()}</span><small>slots</small></button>`).join('')}</div>
-                <div class="sb-rule">A stake is bought per tier and holds tier ${p.tier} buildings. The ${p.kind === 'cultivation' ? 'cultivation' : 'central'} hub comes with it.</div>${this.onChainNote()}`;
+                <div class="sb-rule">A stake is bought per tier and holds buildings up to tier ${p.tier}. The ${p.kind === 'cultivation' ? 'cultivation' : 'central'} hub comes with it.${this.sourceNote()}</div>${this.onChainNote()}`;
+        }
+        // the hover text of the fuel line: where the figure comes from
+        fuelNote(v) {
+            const r = v.fuelRule;
+            if (!r) return 'Fuel from the export (buildings.json): the on-chain building table is not loaded.';
+            return 'Fuel rule measured on live stakes: Fuel per ' + FUEL_WINDOW_S.toLocaleString() + ' s = ceil(' + FUEL_PER_OUTPUT + ' x the stake\'s output per ' + FUEL_WINDOW_S.toLocaleString() + ' s). It fit ' + FUEL_FIT.stakes + ' in the C4 Live read of ' + FUEL_FIT.read + '; stakes with a processor fit ' + FUEL_FIT.withProcessor + (r.estimate ? ', so for this plan it is an estimate' : '') + '. This plan: output ' + num(r.out) + ' / tick (no richness applied).';
+        }
+        // where the figures come from: one line, never one per building (a building the chain lacks carries a quiet mark)
+        sourceNote() {
+            const c = StakeData.chain;
+            if (!c) return ' <span class="sb-src" title="Data/stake-chain-data.js did not load">Figures are the export\'s: the on-chain building table is not loaded.</span>';
+            const when = c.readAt ? String(c.readAt).slice(0, 10) : '';
+            return ' <span class="sb-src">Figures from the on-chain table' + (when ? ' read ' + esc(when) : '') + (c.missed.length ? '; ' + c.missed.length + ' building' + (c.missed.length === 1 ? '' : 's') + ' not on it keep the export\'s (marked *), and their rates, in other units, are left out of the production totals' : ', 0 buildings unmatched') + '.</span>';
         }
 
         gauge(label, used, max, ok, unit, hint) {
@@ -745,10 +900,14 @@
 
         renderCatalogue() {
             const list = this.$('sbCatList'), count = this.$('sbCatCount');
-            if (!this.plan) { list.innerHTML = '<p class="sb-muted">Pick a planet to see what can be built there.</p>'; count.textContent = ''; return; }
+            const tf = this.$('sbTierF');
+            if (!this.plan) { list.innerHTML = '<p class="sb-muted">Pick a planet to see what can be built there.</p>'; count.textContent = ''; tf.innerHTML = ''; return; }
             const ctx = this.ctx();
             const q = this.cat.q, g = this.cat.group;
+            const ft = this.cat.tier === 'all' || (this.cat.tier >= 1 && this.cat.tier <= this.plan.tier) ? this.cat.tier : this.plan.tier;
+            tf.innerHTML = this.plan.tier > 1 ? [['all', 'All tiers']].concat(Array.from({ length: this.plan.tier }, (_, i) => [i + 1, 'T' + (i + 1)])).map(([k, n]) => `<button type="button" class="chip${ft === k ? ' on' : ''}" data-ft="${k}">${n}</button>`).join('') : '';
             let rows = this.catalogue().map(b => ({ b, kind: kindOf(b), st: this.status(b, ctx) }));
+            if (ft !== 'all') rows = rows.filter(r => r.b.tier === ft);
             if (g !== 'all') rows = rows.filter(r => KIND_GROUP[r.kind] === g);
             if (q) rows = rows.filter(r => r.b.name.toLowerCase().includes(q) || StakeData.outputs(r.b).some(o => StakeData.resName(o).toLowerCase().includes(q)) || StakeData.inputs(r.b).some(o => StakeData.resName(o).toLowerCase().includes(q)));
             const rank = r => (r.st.ok ? (r.st.chain ? 1 : 0) : (r.st.hard ? 3 : 2));
@@ -765,12 +924,12 @@
                 else if (b.storage) line = `${b.storage.toLocaleString()} storage`;
                 else if (b.crewSlots) line = `houses ${b.crewSlots} crew`;
                 else if (b.power > 0) line = `+${b.power} power`;
-                const why = st.ok ? (st.chain ? 'input made on this stake (chain not verified in game)' : '') : st.missing.map(x => x.text).join('; ');
+                const why = st.ok ? (st.chain ? 'an input is not a deposit here: hauled in or made on this stake' : '') : st.missing.map(x => x.text).join('; ');
                 const n = placed.get(b.id) || 0;
                 return `<div class="sb-bcard ${cls}" data-id="${esc(b.id)}" data-res="${esc(outs.concat(ins).join(' '))}">
                     ${T.thumbHTML(r.kind)}
                     <div class="sb-bbody">
-                        <div class="sb-bhead"><span class="nm">${esc(b.name)}</span>${n ? `<span class="placed">&times;${n}</span>` : ''}</div>
+                        <div class="sb-bhead"><span class="nm">${esc(b.name)}${ft === 'all' || b.tier !== this.plan.tier ? ` <i class="sb-bt">T${b.tier}</i>` : ''}${b.chain === false ? '<i class="sb-exp" title="Not in the on-chain table: the export\'s figures">*</i>' : ''}</span>${n ? `<span class="placed">&times;${n}</span>` : ''}</div>
                         <div class="sb-bstats"><span>&#x25A3; ${b.slots}</span><span class="${b.power < 0 ? 'neg' : 'pos'}">&#x26A1; ${b.power > 0 ? '+' : ''}${b.power}</span><span>&#x1F465; ${b.neededCrew || 0}${b.crewSlots ? '/' + b.crewSlots : ''}</span></div>
                         ${line ? `<div class="sb-bline">${line}</div>` : ''}
                         ${why ? `<div class="sb-bwhy">${esc(why)}</div>` : ''}
@@ -790,14 +949,15 @@
             const b = this.byId(id); if (!b) return;
             const tip = this.$('sbTip'), kind = kindOf(b);
             const st = this.plan ? this.status(b, this.ctx()) : { ok: false, missing: [], hubs: [], hard: true };
-            const rows = [['Tier', 'T' + b.tier], ['Slots', b.slots], ['Power', (b.power > 0 ? '+' : '') + b.power], ['Crew needed', b.neededCrew || 0], ['Crew housed', b.crewSlots || 0], ['Storage', (b.storage || 0).toLocaleString()], ['Build time', b.constructionTime ? this.fmtTime(b.constructionTime) : 'with stake']];
-            const ext = this.extOf(b), rate = Object.entries(b.resourceRate || {});
+            const rows = [['Tier', 'T' + b.tier], ['Slots', b.slots], ['Power', (b.power > 0 ? '+' : '') + b.power], ['Crew needed', b.neededCrew || 0], ['Crew housed', b.crewSlots || 0], ['Storage', (b.storage || 0).toLocaleString()], ['Build time', b.constructionTime ? this.fmtTime(b.constructionTime) : 'with stake'], ['Figures', b.chain ? 'on chain' + (b.costFromExport ? ' (cost: export, per planet type)' : '') : b.chain === false ? 'export (not on chain)' : 'export']];
+            const ext = this.extOf(b), rate = StakeData.rates(b), leftOut = (b.rateFromExport || []).filter(k => (b.resourceRate || {})[k] != null);
             tip.innerHTML = `
                 <button type="button" class="sb-tip-x" data-tip="close" aria-label="Close">&times;</button>
                 <div class="sb-tip-head">${T.thumbHTML(kind, 'tile-thumb lg')}<div><b>${esc(b.name)}</b><span>${esc(KIND_LABEL[kind])}${b.comesWithStake ? ' · comes with the stake' : ''}</span></div></div>
                 <div class="sb-tip-grid">${rows.map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join('')}</div>
                 ${ext.length ? `<div class="sb-tip-sec"><h5>Extracts / tick</h5>${ext.map(([k, v]) => `<span class="pos">+${num(v)} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
                 ${rate.length ? `<div class="sb-tip-sec"><h5>Rates / tick</h5>${rate.map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '+' : ''}${num(v)} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
+                ${leftOut.includes('fuel') ? '<div class="sb-tip-note">Fuel: a stake rule, see Fuel burn</div>' : ''}
                 ${Object.keys(b.constructionCost || {}).length ? `<div class="sb-tip-sec"><h5>Construction cost</h5>${Object.entries(b.constructionCost).map(([k, v]) => `<span>${v} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
                 ${!item && !st.ok ? `<div class="sb-tip-why">${esc(st.missing.map(m => m.text).join('; '))}</div>` : ''}
                 <div class="sb-tip-actions">
@@ -906,7 +1066,7 @@
             const hubTag = r => r.passive ? '<i class="hubt" title="Passive output of the central hub (only raws this planet has a deposit of)">HUB</i>' : '';
             const nmax = Math.max(0.001, ...led.map(r => Math.abs(r.net)));
             const nrow = led.map(r => { const w = Math.abs(r.net) / nmax * 50; return `<div class="ch-row${r.passive ? ' passive' : ''}"><span class="ch-lbl">${hubTag(r)}${esc(r.name)}</span><div class="ch-div"><i class="axis"></i>${r.net < 0 ? `<b class="neg" style="right:50%;width:${w}%">${tip(r.name + ': made +' + num(r.prod) + ', used -' + num(r.cons))}</b>` : `<b class="pos" style="left:50%;width:${w}%">${tip(r.name + ': made +' + num(r.prod) + ', used -' + num(r.cons))}</b>`}</div><span class="ch-val ${r.net < 0 ? 'neg' : 'pos'}">${(r.net > 0 ? '+' : '') + num(r.net)}</span></div>`; }).join('');
-            const prod = `<div class="sb-card ch"><h4>Net production per tick <span>${nPassive ? 'incl. ' + nPassive + ' from the central hub' : ''}</span></h4><div class="ch-key"><span><i class="k-neg"></i>deficit (haul in)</span><span><i class="k-pos"></i>surplus</span></div>${nrow || '<p class="sb-muted">Nothing is produced yet.</p>'}<p class="sb-foot">A negative net must be hauled in (or the chain runs faster than the extractor feeding it). Richness is not applied: the export has no yield formula. <b>HUB</b> rows are the central hub's passive extraction: it comes with the stake and yields, from day one, each raw its planet type lists that this planet has a deposit of.</p></div>`;
+            const prod = `<div class="sb-card ch"><h4>Net production per tick <span>${nPassive ? 'incl. ' + nPassive + ' from the central hub' : ''}</span></h4><div class="ch-key"><span><i class="k-neg"></i>deficit (haul in)</span><span><i class="k-pos"></i>surplus</span></div>${nrow || '<p class="sb-muted">Nothing is produced yet.</p>'}<p class="sb-foot">A negative net must be hauled in (or the chain runs faster than the extractor feeding it). Base rates: before the planet's richness and the tier's output cap. <b>HUB</b> rows are the central hub's passive extraction: it comes with the stake and yields, from day one, each raw its planet type lists that this planet has a deposit of.</p></div>`;
 
             // 5. construction materials: the bill itself - every material as one-hue bars, plus the plan totals
             const cmax = Math.max(1, ...v.cost.map(([, q]) => q));
@@ -914,8 +1074,8 @@
             const mats = `<div class="sb-card ch"><h4>Bill of materials <span>${v.cost.length} material${v.cost.length === 1 ? '' : 's'}</span></h4>${crow || '<p class="sb-muted">The hub comes with the stake. Add buildings to see what they cost.</p>'}
                 <div class="sb-kv"><span>Build time (sequential)</span><b>${this.fmtTime(v.time)}</b></div>
                 <div class="sb-kv"><span>Storage on the stake</span><b>${v.storage.toLocaleString()}</b></div>
-                <div class="sb-kv"><span>Fuel burn</span><b class="${v.fuel ? 'neg' : ''}">${v.fuel ? '-' + num(v.fuel) + ' / tick' : 'none'}</b></div>
-                <p class="sb-foot">Costs from buildings.json; a tier-N stake pays for tier-N buildings only. Times are the export's values read as seconds.</p></div>`;
+                <div class="sb-kv" title="${esc(this.fuelNote(v))}"><span>Fuel burn${v.fuelRule ? ' <small>' + (v.fuelRule.estimate ? 'estimate, ' : '') + 'fuel rule measured on live stakes, before richness and the tier cap</small>' : ' <small>export</small>'}</span><b class="${v.fuel ? 'neg' : ''}">${v.fuel ? '-' + num(v.fuel) + ' / tick' : 'none'}</b></div>
+                <p class="sb-foot">${StakeData.chain ? 'Costs, storage and build times (seconds) from the on-chain building table' + (StakeData.chain.readAt ? ' read ' + esc(String(StakeData.chain.readAt).slice(0, 10)) : '') + ' (a Storage Module\'s cost is the chain row with its planet type\'s materials).' : 'Costs from the export (buildings.json): the on-chain building table is not loaded. Times are the export\'s values read as seconds.'}</p></div>`;
 
             el.innerHTML = mats + prod + timeline + power + slots;
         }
@@ -959,7 +1119,7 @@
             col(1, 'Production per tick', v.ledger.map(r => [r.name, (r.net > 0 ? '+' : '') + num(r.net), r.net < 0 ? '#ff8a7a' : '#7ee8a4']));
             let cum = 0;
             col(2, 'Build order', order.map((i, n) => { cum += i.b.constructionTime || 0; return [`${n + 1}. ${i.b.name}`, this.fmtTime(cum)]; }));
-            g.fillStyle = '#64748b'; g.font = '500 12px Rajdhani, sans-serif'; g.fillText('Generated by the ClaimStake Explorer · costs from buildings.json · times read as seconds', PADX, H - 24);
+            g.fillStyle = '#64748b'; g.font = '500 12px Rajdhani, sans-serif'; g.fillText('Generated by the ClaimStake Explorer · ' + (StakeData.chain ? 'figures from the on-chain building table' + (StakeData.chain.readAt ? ' read ' + String(StakeData.chain.readAt).slice(0, 10) : '') : 'figures from the export (buildings.json), times read as seconds'), PADX, H - 24);
             const a = document.createElement('a');
             const now = new Date(), ymd = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
             a.download = `stake_${slug(p.planet.name || 'planet')}_T${p.tier}_${ymd}.png`;

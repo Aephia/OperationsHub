@@ -13,6 +13,9 @@
 // KNOWN GAPS (printed as GAP, pinned by count): fields where the export the hub still reads is NOT what the chain
 // holds. A gap line passes only while its count is exactly the pinned one, so a gap that grows, shrinks or closes
 // fails the run and has to be looked at. They are the work list for moving the hub's building data onto the chain.
+// Since 2026-12-04 the Stake Builder no longer SHOWS these export values: it overlays every building with the chain's
+// figures from Data/stake-chain-data.js (Test/stake-builder-chain-rules-check.js proves it); the gaps still describe the
+// export, which the other pages read.
 //
 //   node Test/stake-chain-parity-check.js < /dev/null
 //   node Test/stake-chain-parity-check.js --descriptive     NEGATIVE: hub needs read from the export's descriptive tags
@@ -78,7 +81,7 @@ if (m1 && m0) {
     const sbHubs = b => { const rt = hubsNeeded(strip(b)); return (rt || [...new Set((b.requiredTags || []).map(t => HUB_FOR[t]).filter(Boolean))]).map(h => h.replace('_hub', '')).sort().join('+') || 'none'; };
     const sbBad = pairs.filter(([b, r]) => sbHubs(b) !== chainHubs(r));
     check('Stake Builder: likewise, all ' + pairs.length, !sbBad.length, sbBad.length + ' wrong, e.g. ' + sbBad.slice(0, 3).map(([b, r]) => b.id + ' builder[' + sbHubs(b) + '] chain[' + chainHubs(r) + ']').join('; '));
-    check('Stake Builder: the descriptive hub tags are skipped when the chain\'s tags are there, and a missing hub is reported from them', /if \(rtHubs && \(HUB_FOR\[t\] \|\| t === 'tier-3-plus'\)\) continue;/.test(cs) &&/rtHubs\.forEach\(h => \{ if \(!\(ctx\.kinds/.test(cs));
+    check('Stake Builder: the descriptive hub tags are skipped when the chain\'s tags are there, and a missing hub is reported from them', /if \(rtHubs && \(HUB_FOR\[t\] \|\| t === 'tier-3-plus'\)\) continue;/.test(cs) && /if \(have\.has\(t\) \|\| !StakeData\.provTier\.has\(t\)\) return;/.test(cs));
 }
 const farmNeeders = CH.rows.filter(r => (r.requiredTagIds || []).some(id => id >= 40 && id <= 44)).length;
 check('positive control: the chain names hubs at all (extraction for an extractor) and no building requires a farm hub', chainHubs(by.get(norm('Ore Breaker - Copper Ore Tier 1'))) === 'extraction' && farmNeeders === 0, farmNeeders);

@@ -60,7 +60,7 @@ global.fetch = async url => {
     return { ok: false, json: async () => null };
 };
 const load = f => require(path.join(ROOT, f));
-['Data/buildings-data.js', 'Data/planet-data.js', 'Data/resources-data.js'].forEach(load);
+['Data/stake-chain-data.js', 'Data/buildings-data.js', 'Data/planet-data.js', 'Data/resources-data.js'].forEach(load);   // as the page loads them
 load('ClaimStakeExplorer/stake-visual.js');
 window.HubProfile = load('Utils/HubProfile.js');
 const H = window.HubProfile;
@@ -137,6 +137,25 @@ const tileCentres = () => {                // where the drawn tiles' cells are o
     ok(rb && rb.overflow === 0 && rb.rings > 3 && rb.placed + rb.missing === rb.total, 'BIG (' + total(BIG) + ' buildings) loads on a pad of ' + (rb && rb.rings) + ' rings = ' + cellsOfRings(rb ? rb.rings : 0) + ' cells, overflow 0');
     ok(cellsOfRings(rb.rings - 1) < rb.placed && cellsOfRings(rb.rings) >= rb.placed, 'the pad is the SMALLEST whole-ring pad that holds them (' + rb.placed + ' placed; ' + cellsOfRings(rb.rings - 1) + ' would not do)');
     ok(!/do not fit/.test(b.onChainNote()) && /rings wide/.test(b.onChainNote()), 'the note names the grown pad instead of "do not fit"');
+
+    // ---------------------------------------------------------------- TR lower-tier buildings on a higher-tier stake (2026-12-04)
+    console.log('\n[TR] a live stake keeps its lower-tier buildings');
+    const tierOfName = n => { const m = / Tier (\d)$/.exec(n || ''); return m ? +m[1] : null; };
+    let lowerStakes = 0, lowerN = 0;
+    const trRun = bb => { const bad = []; lowerStakes = 0; lowerN = 0;
+        for (const st of stakes) {
+            const low = (st.bl || []).filter(x => x && x.q > 0 && tierOfName(x.n) && tierOfName(x.n) < st.tier).reduce((a, x) => a + Math.floor(x.q), 0);
+            const high = (st.bl || []).filter(x => x && x.q > 0 && tierOfName(x.n) && tierOfName(x.n) > st.tier).reduce((a, x) => a + Math.floor(x.q), 0);
+            const r = bb.openStake(st.a); if (!r) continue;
+            if (low) { lowerStakes++; lowerN += low; }
+            const onPad = bb.plan.items.filter(i => i.b.tier < bb.plan.tier).length;
+            if (r.offTier !== high || (low && r.missing === 0 && r.overflow === 0 && onPad !== low)) bad.push(st.a + ' low ' + low + ' high ' + high + ' offTier ' + r.offTier + ' lower on pad ' + onPad);
+        }
+        return bad; };
+    const trBad = trRun(b);
+    ok(lowerStakes > 0, 'positive control: the read holds stakes with buildings below the stake\'s tier (' + lowerStakes + ' stakes, ' + lowerN + ' buildings)');
+    ok(!trBad.length, 'each loads with its lower-tier buildings on the pad, and only a building ABOVE the stake\'s tier counts as off-tier', trBad.slice(0, 3).join(' | '));
+    ok(!/another tier/.test(b.onChainNote()), 'the note no longer calls a lower-tier building "of another tier"');
 
     // ---------------------------------------------------------------- WH whose stake it is
     console.log('\n[WH] whose stake it is');
@@ -246,6 +265,10 @@ const tileCentres = () => {                // where the drawn tiles' cells are o
     ok(rn && rn.overflow > 0 && rn.placed < rn.total - rn.missing, 'WITHOUT ring growth the biggest stake overflows (overflow ' + (rn && rn.overflow) + ') - so the PASS lines above are the growth, not luck');
     const small = bn.openStake(SMALL.a);
     ok(small && small.overflow === 0, 'and the small stake still fits with it off (control: the sabotage only bites stakes over 37)');
+    const tNeedle = 'if (b.tier > tier) res.offTier += q;';
+    ok(CONSTRUCTION.includes(tNeedle), 'positive control: the off-tier line is in the source');
+    const trSab = trRun(await newBuilder(CONSTRUCTION.replace(tNeedle, 'if (b.tier !== tier) res.offTier += q;')));
+    ok(trSab.length > 0, 'WITH the old rule (any other tier is off-tier) the [TR] check fails on ' + trSab.length + ' stakes - so its PASS is the new rule');
 
     console.log('\n' + pass + ' passed, ' + fail + ' failed');
     process.exit(fail ? 1 : 0);

@@ -89,6 +89,10 @@
 .c4an-tgb:hover { color: #fff; background: rgba(160, 190, 255, 0.12); }
 .c4an-tgb[aria-pressed="true"] { color: #06101f; background: #c9d8ff; }
 .c4an-tgb:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.c4an-tgb:disabled { cursor: not-allowed; opacity: 0.45; }
+.c4an-tgb:disabled:hover { color: var(--an-ink2); background: transparent; }
+.c4an-tgb[aria-pressed="true"]:disabled:hover { color: #06101f; background: #c9d8ff; }
+.c4an-tgs { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 
 /* detail cards: dots and chart rows open one (hover, click, keyboard focus); placed by script through the CSSOM, never by a style attribute */
 .c4an { position: relative; }

@@ -325,11 +325,31 @@ Plan claim stake construction and analyze building efficiency
 - **Stake Builder tab (rebuilt 2026-09-30):** plan one claim stake visually
   - pick a planet (3,901 bodies, searchable, faction and category chips; asteroid belts are listed but cannot hold a stake)
   - pick the stake you will buy: Standard or Cultivation, tier 1-5 with the slot counts from `claimStakeDefinitions`
-    (65 / 487 / 2,049 / 6,251 / 15,553). A stake is bought per tier and holds tier-N buildings only, so the catalogue
-    shows one tier at a time and the export's `-tN` upgrade-path tags are ignored
-  - the catalogue knows the rules: hubs unlock their family (adding an extractor adds the Extraction Hub for you),
-    extractors need their deposit on the planet, processors need every input on the planet (an input made by another
-    building in the plan is allowed but flagged as an unverified chain), the Fuel processor needs a tier 3+ stake
+    (65 / 487 / 2,049 / 6,251 / 15,553). A stake is bought per tier and **holds buildings up to its tier** (the chain's
+    rule, 2026-12-04): the catalogue offers every tier the stake allows, and a small tier filter (All / T1..TN, default
+    the stake's own tier) narrows what is shown. The export's `-tN` upgrade-path tags are ignored
+  - the catalogue knows the chain's rules (its required / provided tags): hub tags are cumulative by tier, so a tier-K
+    extractor needs an extraction hub of tier K or higher; adding it adds the cheapest hub that provides it only when no
+    placed hub already does (several hubs of one kind, of any tiers, may stand together). Extractors need their deposit
+    on the planet; a processor needs the cargo its chain row names (an input made by another building in the plan is
+    allowed but flagged as an unverified chain)
+  - **every building figure is the chain's**: slots, power, crew, storage, build time (seconds), extraction and
+    processing rates (per second = per tick) and construction cost come from `Data/stake-chain-data.js` (generated from
+    the on-chain table). The stake panel says the read date and how many buildings did not match (a building not on
+    chain keeps the export's figures, is marked `*`, and its rates - in other units - are left out of the production
+    totals); without the bundle the page runs on the export's figures and says so once
+  - **fuel burn is a rule measured on live stakes, not a building figure** (the chain's rows carry no Fuel): Fuel per
+    1,024 s = ceil(0.002 x the stake's output per 1,024 s), which fit 431 of 431 live stakes without a processor in the
+    2026-12-04 C4 Live read (417 of 417 on 2026-12-03). Stakes with a processor fit only 4 of 26, so a plan with one
+    shows the figure as an estimate. The rule is measured on each live stake's stored output; a plan's own output is
+    the buildings' base rates, before the planet's richness and the tier's output cap, so a plan's output and fuel
+    differ from a live stake's (the Fuel burn and net production cards say so). Without the bundle the export's
+    per-building fuel is shown, labelled "export". The building tip shows no Fuel line under its rates on chain, only
+    "Fuel: a stake rule, see Fuel burn"
+  - changing the stake tier: a building at the old stake tier follows the stake up and down; one below it keeps its
+    tier when the new stake holds it, else comes down to the new tier; the toast says how many changed tier, how many
+    did not fit, and how many duplicate hubs were merged (a hub whose every tag the hubs already placed provide). A hub that
+    placed buildings still need (and no other placed hub serves) is not removed
   - the pad is an isometric hex grid with a Blender-rendered tile per building kind (`Images/stake/`, 12 tiles,
     143 KB); extractors cluster by the Extraction Hub, processors by the Processing Hub, resource chains are drawn
     producer -> consumer; click a tile or a card for the full sheet (rates, cost, remove)
@@ -527,17 +547,29 @@ and the two disagree for 200 buildings:
   the "which tier to buy" table's hub set has no farm hub. Stake kind (standard / cultivation) already matched.
 - **Check:** `node Test/stake-chain-parity-check.js` (22 checks; `--descriptive` is the negative run and must fail;
   exit 3 when the chain table is not on the machine, which is not a pass) and
-  `node Test/stake-builder-chain-rules-check.js` (9 checks on the real Stake Builder code: 8,708 verdicts against the
-  chain's tags, one hub per kind however many buildings need it, a saved plan restored; `--mutants` must catch six).
+  `node Test/stake-builder-chain-rules-check.js` (checks on the real Stake Builder code - run it for the counts: hub
+  verdicts against the chain's tags, one hub per kind however many buildings need it, a saved plan restored; since
+  2026-12-04 also allow/refuse verdicts over every stake tier, kind and planet type against a fixpoint over the table's
+  tags, three live mixed-tier stakes, the storage sum, every figure from the bundle, no rate key blanked, the fuel rule
+  re-measured on the stored output of the stakes without a processor in the local C4 Live read (431 of 431 on
+  2026-12-04), the stake-tier round trip, hub removal and rollback, unmatched buildings left out of the totals; fix
+  round 2: no export fuel in the tip or any input/output list, the base-rates labels, a duplicate hub merged and the
+  lost count printed on a tier change; `--mutants` must catch every mutant it lists).
 - **A saved Stake Builder plan can come back different**, and says so: a plan saved with a farm hub and a Food Processor
   on a standard stake restores with a processing hub in place of the farm hub, with a note naming what was added and
   removed. Command Deck stakes store no hubs, so they simply recompute (slots, power and crew move without a note).
 - **Known gaps the same check pins by count** (export value the hub still shows against the chain's, of 1,590 buildings
   that join one to one): extraction rates 520, power 521, processor rates 155, storage 105, construction cost 37,
   slots 28. A gap that grows, shrinks or closes fails the run. They are the work list for moving the building data
-  onto the chain; until then every stake output, power and storage figure in the hub is the export's. The extraction
+  onto the chain; the Stake Builder has moved (2026-12-04, it overlays the chain's figures), the other pages still
+  show the export's. The extraction
   gap is not a unit: chain over export is 14.99, 16.00, 12.66, 9.85 and 7.72 at tiers 1 to 5, for every extractor.
-- **Two more rules the hub applies that the chain's tags do not carry (found in review, NOT changed, owner to decide):**
+- **Two more rules the hub applies that the chain's tags do not carry (found in review).** (1) CHANGED 2026-12-04 in
+  the Stake Builder: a processor needs on the planet only the cargo its chain row names; any other input is hauled in
+  and shown in the amber state (live stakes prove it: a Tier 5 stake at Izar runs Framework processors on Iron with no
+  extractor). The Command Deck still wants every input. (2) Faction: STILL the owner's to decide - the export's faction
+  tags still gate in every page, because a row's research requirements may carry a faction lock the tag table cannot
+  rule out. Original finding:
   (1) a processor: the hub wants every input as a deposit on the planet (or made on the stake); the chain tags a
   processor with at most one resource, its first input, and 360 second-stage processors with none. (2) faction: 150
   buildings carry `oni` / `mud` / `ustur` in the export; the chain's building tags have no faction at all (it may be
@@ -949,6 +981,11 @@ the live chain; every other module reads the static uber-export. It has two halv
     over all its stakes is not drawn there; a tier whose stakes carry no building list keeps its single line, and
     stakes without a building list inside a split tier are counted in the caption. *Sort: total* keeps the tier row
     with its extractor rows indented under it, fewest extractors first.
+    **Per unit / Per dollar** (2026-12-04, owner-approved): a second pair on the same card. *Per dollar* = units a day
+    per USDC of origination price (`latest.ref.msrp`; a ship in any configuration priced as its hull, a tier and its
+    extractor rows as "Claim Stake Tier N"): the row's median x 86,400 / price. Rows with no listed price are left out
+    and counted in the caption; with no prices in the data the pair is absent. In Daily total the pair is disabled (a
+    tier total per dollar has no meaning). In memory only (`C4Analytics.setRatePer/getRatePer`).
 
 The chain keeps **no combat log and no mining history**; both are derived by diffing hourly reads.
 - **Combat**: a combat stamp means a fleet *took part*; both sides share the second.
@@ -1027,6 +1064,12 @@ a reference, not a forecast. Data: `latest.ref.px` (resource -> [bid, ask] in AT
 (`C4Live/prices.json`, refreshed by `node C4Live/collect-src/build.mjs` after a local pass): pressing Refresh re-reads
 the chain, not the marketplace, because the public mainnet endpoint refuses browser requests. The table states the
 time of its prices.
+**Built stakes and cap rows** (2026-12-04, owner-approved): a tier row counts BUILT stakes only (at least one
+extractor, processor or farm in the building list); the caption counts the stakes with output left out as unbuilt, and
+a copy of the data with no building list keeps the old rule and says so. Under each tier (in the opening order) a
+**"Tier N at its extraction cap"** row = the built stakes with no processor whose stored output is within 3 % of the
+tier's highest such stake, drawn only when at least 3 stakes are that close (`CAP_BAND`, `CAP_MIN` in
+`c4-analytics.js`); the caption names the tiers without one. Any other column order sorts it as an ordinary row.
 
 **Median | Daily total on the section banners** (2026-11-25): the pair in the bar above the Analytics sections is
 repeated on the banner of the three sections that have a chart with a total (Mining rate per ship, Council rank, Ships

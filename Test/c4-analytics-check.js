@@ -1059,7 +1059,8 @@ function suite(A, quiet) {
                 if (vs.length) want.push({ name: c, usd: msrp[hull(c)] || null, vs });
             }
             for (const t of [...new Set(SP.stakes.map(s => s.tier))].filter(t => typeof t === 'number' && isFinite(t))) {
-                const vs = SP.stakes.filter(s => s.tier === t && Array.isArray(s.out)).map(s => Object.assign(valOf(s.out.map(o => [o.r, o.ps])), { cost: costOf(s.use.map(o => [o.r, o.ps])) })).filter(v => v.total > 0);
+                // built stakes only (2026-12-04): a stake whose list holds no extractor, processor or farm (whole quantity >= 1) is left out
+                const vs = SP.stakes.filter(s => s.tier === t && Array.isArray(s.out) && (!Array.isArray(s.bl) || s.bl.some(b => b && ['extractor', 'processor', 'farm'].includes(b.k) && qn(b) > 0))).map(s => Object.assign(valOf(s.out.map(o => [o.r, o.ps])), { cost: costOf(s.use.map(o => [o.r, o.ps])) })).filter(v => v.total > 0);
                 if (vs.length) want.push({ name: 'Claim Stake Tier ' + t, usd: msrp['Claim Stake Tier ' + t] || null, vs });
             }
             const near = (a, b) => (a == null || b == null ? a === b : Math.abs(a - b) <= 1e-9 * Math.max(1e-12, Math.abs(a), Math.abs(b)));
@@ -1136,6 +1137,108 @@ function suite(A, quiet) {
         press(el2, 'med');
         ok('stat: back to median restores the first drawing', A.getStat() === 'med' && (() => { const e3 = fakeEl(); A.render(e3, m, { width: 900 }); return e3.innerHTML === h0; })());
         A.setStat('med');
+    });
+    // ---- 2026-12-04: profitability counts BUILT stakes, adds a tier's extraction-cap row; the rate card gets a per-dollar view
+    safe('built stakes, extraction-cap rows and units per dollar', () => {
+        const DAYS = 86400;
+        const fakeEl = () => ({ handlers: [], addEventListener(t, f) { if (t === 'click') this.handlers.push(f); } });
+        const B = { bodies: [{ a: 'b1', k: 'planet', sub: 'terrestrial' }] };
+        const ex = n => ({ n: 'Extractor', q: n, k: 'extractor' }), hub = { n: 'Hub', q: 1, k: 'central_hub' }, proc = { n: 'Processor', q: 1, k: 'processor' };
+        const stk = (a, tier, ps, bl) => ({ a, o: 'o1', tier, st: 'active', body: 'b1', sysName: 'Sys ' + a, out: [{ r: 'Iron Ore', ps }], bl });
+        const stakes = [
+            // tier 1: two with output but no extractor, processor or farm (unbuilt), three built at 1 / 2 / 3
+            stk('U1', 1, 0.1, [hub]), stk('U2', 1, 0.2, [hub, { n: 'Proc', q: 0.5, k: 'processor' }]), stk('T1a', 1, 1, [ex(1)]), stk('T1b', 1, 2, [ex(1), hub]), stk('T1c', 1, 3, [{ n: 'Farm', q: 1, k: 'farm' }]),
+            // tier 2 (the spec's fixture): no-processor stakes at 100 / 99 / 98 / 40, a processor stake at 250 -> cap row of 3, the 250 not in it
+            stk('C1', 2, 100, [ex(4)]), stk('C2', 2, 99, [ex(4)]), stk('C3', 2, 98, [ex(4)]), stk('C4', 2, 40, [ex(1)]), stk('CP', 2, 250, [ex(4), proc]),
+            // tier 3: 100 / 99 / 98 / 80 -> the 80 is 20 % below the top: not in a 3 % band
+            stk('D1', 3, 100, [ex(4)]), stk('D2', 3, 99, [ex(4)]), stk('D3', 3, 98, [ex(4)]), stk('D4', 3, 80, [ex(4)]),
+            // tier 4: only two within 3 % of the top -> no cap row
+            stk('E1', 4, 100, [ex(4)]), stk('E2', 4, 99.5, [ex(4)]), stk('E3', 4, 50, [ex(4)])
+        ];
+        const ref = { px: { 'Iron Ore': [1, 2] }, msrp: { 'Claim Stake Tier 1': 32, 'Claim Stake Tier 2': 64, 'Claim Stake Tier 3': 96, 'Claim Stake Tier 4': 128 }, atlasUsd: 0.5, atlasUsdAt: 1700000000, pricesAt: 1700003600 };
+        const L = { fleets: [], owners: [{ p: 'o1', name: 'Al', fa: 'mud' }], stakes, ref };
+        const P = A.build(L, B).compare.profit, row = (kind, t) => P.rows.find(r => r.kind === kind && r.tier === t);
+        const t1 = row('tier', 1);
+        ok('built: positive control, tier 1 has 5 stakes with output, 2 of them with no extractor, processor or farm', stakes.filter(s => s.tier === 1).length === 5 && P.state === 'ok' && !!t1);
+        ok('built: the tier row counts the 3 built stakes, its median is theirs (2 a second x 1 ATLAS x 86,400), the 2 unbuilt are counted as left out', t1.n === 3 && t1.bid === 2 * DAYS && P.unbuilt === 2, t1 && JSON.stringify([t1.n, t1.bid, P.unbuilt]));
+        const c2 = row('cap', 2);
+        ok('cap: tier 2 has a cap row of the 3 no-processor stakes within 3 % of the top (100 / 99 / 98), median 99', !!c2 && c2.n === 3 && c2.bid === 99 * DAYS && c2.label === 'Tier 2 at its extraction cap' && c2.usd === 64, c2 && JSON.stringify([c2.n, c2.bid, c2.label]));
+        ok('cap: the processor stake at 250 is not the top and not in the row', !!c2 && c2.top === 100);
+        const c3 = row('cap', 3);
+        ok('cap: a stake 20 % below the top (80) is not in the band', !!c3 && c3.n === 3 && c3.bid === 99 * DAYS, c3 && JSON.stringify([c3.n, c3.bid]));
+        ok('cap: two stakes in the band are not a cluster: tier 4 and tier 1 have no cap row', !row('cap', 4) && !row('cap', 1) && !!row('tier', 4) && P.noCapTiers.join() === '1,4' && P.capTiers.join() === '2,3', P.capTiers + ' / ' + P.noCapTiers);
+        // the table: in the opening order a cap row stands directly under its tier row; by name it sorts as an ordinary row
+        A.setProfitSort('payBid', 1); const el = fakeEl(); A.render(el, A.build(L, B), { width: 900 });
+        const h = el.innerHTML, ci = h.indexOf('Profitability against origination price'), card = h.slice(ci, h.indexOf('</figure>', ci));
+        const labels = [...card.matchAll(/<th scope="row"><i class="c4an-sw f-s[12]"><\/i>([^<]*?) <em class="c4an-n">/g)].map(x => x[1]);
+        ok('cap: in the opening order each cap row is directly under its tier row', labels.indexOf('Tier 2 at its extraction cap') === labels.indexOf('Claim stake tier 2') + 1 && labels.indexOf('Tier 3 at its extraction cap') === labels.indexOf('Claim stake tier 3') + 1 && labels.length === 6, labels.join('|'));
+        ok('built / cap: the caption says how many were left out as unbuilt, the cap rule, and which tiers have no cap row', /2 stakes with production but no extractor, processor or farm were left out as unbuilt/.test(card) && /within 3 % of the highest group of at least 3 \(/.test(card) && /; in the opening order a cap row stands under its tier; /.test(card) && /tiers 1 and 4 have no such row/.test(card) && /or over the built stakes of the tier\. /.test(card) && !/with production\. A tier row/.test(card), card.slice(card.indexOf('One ship')).slice(0, 700));
+        A.setProfitSort('name', 1); const eln = fakeEl(); A.render(eln, A.build(L, B), { width: 900 });
+        const hn = eln.innerHTML, cn = hn.slice(hn.indexOf('Profitability against origination price')), ln = [...cn.slice(0, cn.indexOf('</figure>')).matchAll(/<th scope="row"><i class="c4an-sw f-s[12]"><\/i>([^<]*?) <em class="c4an-n">/g)].map(x => x[1]);
+        ok('cap: by name the cap rows sort as ordinary rows (A to Z)', ln.join('|') === ln.slice().sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0)).join('|') && ln.indexOf('Tier 2 at its extraction cap') !== ln.indexOf('Claim stake tier 2') + 1, ln.join('|'));
+        A.setProfitSort('payBid', 1);
+        // an older copy: no building list anywhere -> every stake with output counts, no cap rows, the caption says so
+        const Lold = JSON.parse(JSON.stringify(L)); Lold.stakes.forEach(s => delete s.bl);
+        const Po = A.build(Lold, B).compare.profit, elo = fakeEl(); A.render(elo, A.build(Lold, B), { width: 900 });
+        ok('built: without a building list every stake with output counts as before, no cap rows, and the caption says so', Po.rows.find(r => r.kind === 'tier' && r.tier === 1).n === 5 && !Po.rows.some(r => r.kind === 'cap') && /building list was not read in this copy of the data, so a tier row counts every stake/.test(elo.innerHTML) && /or over the stakes of the tier with production\. /.test(elo.innerHTML) && !/over the built stakes of the tier/.test(elo.innerHTML));
+        // fix round 1 (2026-12-04), C1: the anchor is the HIGHEST stake with CAP_MIN - 1 others within 3 % at or below it
+        const Lc = { fleets: [], owners: [{ p: 'o1', name: 'Al', fa: 'mud' }], ref,
+            stakes: [stk('H0', 1, 130, [ex(4)]), stk('H1', 1, 100, [ex(4)]), stk('H2', 1, 99, [ex(4)]), stk('H3', 1, 98, [ex(4)]),
+                stk('K1', 2, 100, [ex(4)]), stk('K2', 2, 90, [ex(4)]), stk('K3', 2, 80, [ex(4)]),
+                stk('J1', 3, 100, [ex(4)]), stk('J2', 3, 99, [ex(4)]), stk('J3', 3, 98, [ex(4)]), stk('JP', 3, 99.5, [ex(4), proc])] };   // JP has a processor: never in the cap pool
+        const Pc = A.build(Lc, B).compare.profit, rowc = (kind, t) => Pc.rows.find(r => r.kind === kind && r.tier === t), h1 = rowc('cap', 1);
+        ok('cap anchor: positive control, tier 1 holds the tall 130 and the 100 / 99 / 98 cluster, its tier row counts all 4', !!rowc('tier', 1) && rowc('tier', 1).n === 4);
+        ok('cap anchor: 130 / 100 / 99 / 98 -> a cap row of 3 anchored at 100, the 130 not in it (median 99)', !!h1 && h1.n === 3 && h1.top === 100 && h1.bid === 99 * DAYS, h1 && JSON.stringify([h1.n, h1.top, h1.bid / DAYS]));
+        ok('cap anchor: 100 / 99 / 98 unchanged (n = 3, top 100); 100 / 90 / 80 has no cap row', !!rowc('cap', 3) && rowc('cap', 3).n === 3 && rowc('cap', 3).top === 100 && !rowc('cap', 2) && !!rowc('tier', 2) && Pc.capTiers.join() === '1,3' && Pc.noCapTiers.join() === '2', Pc.capTiers + ' / ' + Pc.noCapTiers);
+        // C3: a copy mixing stakes with and without a building list: the bare ones count, and the caption says so
+        const Lmix = JSON.parse(JSON.stringify(L)); delete Lmix.stakes.find(s => s.a === 'U1').bl; delete Lmix.stakes.find(s => s.a === 'C4').bl;
+        const Pm = A.build(Lmix, B).compare.profit, elm = fakeEl(); A.render(elm, A.build(Lmix, B), { width: 900 });
+        ok('built: a mix of stakes with and without a building list counts the bare ones (unbuilt U1 now in: tier 1 n = 4, 1 left out) and the caption says "2 stakes with no building list are counted as before"', Pm.noBl === 2 && Pm.blRead === stakes.length - 2 && Pm.unbuilt === 1 && Pm.rows.find(r => r.kind === 'tier' && r.tier === 1).n === 4 && Pm.rows.find(r => r.kind === 'tier' && r.tier === 2).n === 5 && /1 stake with production but no extractor, processor or farm was left out as unbuilt; 2 stakes with no building list are counted as before\. /.test(elm.innerHTML) && !/counted as before/.test(el.innerHTML), Pm.noBl + ' ' + Pm.blRead);
+
+        // ---- per dollar on the ship-models-against-stake-tiers card
+        const mk = (a, types, ships, ups) => ({ a, n: 'f' + a, o: 'o1', fa: 'mud', npc: 0, s: { kind: 'mining' }, ships, crew: 1, flagSize: 'small', types, mine: { ups, baseUps: ups, out: [{ r: 'Iron Ore', ups }] } });
+        const LP = { fleets: [mk('M1', { 'Test Tip Default Config': 1 }, 1, 6.207), mk('M2', { 'Test Nopx Default Config': 1 }, 1, 1)], owners: [{ p: 'o1', name: 'Al', fa: 'mud' }],
+            stakes: [stk('Q1', 1, 0.8848, undefined), stk('Q2', 2, 5, [ex(2)]), stk('Q3', 2, 3, [ex(1)])],
+            ref: { px: { 'Iron Ore': [1, 2] }, msrp: { 'Test Tip': 860, 'Claim Stake Tier 1': 32, 'Claim Stake Tier 2': 100 }, atlasUsd: 0.5 } };
+        const mp = A.build(LP, B), RR = mp.compare.rate;
+        const rc = h => { const i = h.indexOf('Ship models against stake tiers'); return i < 0 ? '' : h.slice(i, h.indexOf('</figure>', i)); };
+        const vals = h => [...rc(h).matchAll(/class="c4an-tx an-val"[^>]*>([^<]*)</g)].map(x => x[1]);
+        A.setStat('med'); A.setRatePer('unit'); const e1 = fakeEl(); A.render(e1, mp, { width: 900 });
+        ok('per dollar: positive control, the toggle is on the card, Per unit pressed, the unit chart draws 5 lines (the unpriced model among them)', /data-an-rper="unit" aria-pressed="true"/.test(rc(e1.innerHTML)) && /data-an-rper="usd" aria-pressed="false"/.test(rc(e1.innerHTML)) && vals(e1.innerHTML).length === 5 && /Test Nopx/.test(rc(e1.innerHTML)) && RR.priced === true, vals(e1.innerHTML).join('|'));
+        const pressR = (e, v) => { const btn = { getAttribute: a => (a === 'data-an-rper' ? v : null) }; e.handlers.forEach(f => f({ target: { closest: sel => (sel === '[data-an-rper]' ? btn : null) } })); };
+        pressR(e1, 'usd');
+        const v1 = vals(e1.innerHTML), c1 = rc(e1.innerHTML);
+        const tipR = RR.rows.find(r => r.kind === 'model' && r.label === 'Test Tip'), t1r = RR.rows.find(r => r.kind === 'tier' && r.tier === 1);
+        ok('per dollar: the model at 6.207 a second priced 860 shows 623.6 (6.207 x 86,400 / 860)', A.getRatePer() === 'usd' && v1.includes('623.6 n=1') && Math.abs(tipR.v * DAYS / tipR.usd - 623.58698) < 1e-4, v1.join('|') + ' ' + JSON.stringify([A.getRatePer(), tipR && tipR.v, tipR && tipR.usd]));
+        ok('per dollar: the tier 1 row at 0.8848 priced 32 is 0.8848 x 86,400 / 32 = 2,388.96, printed 2,389.0', t1r.usd === 32 && Math.abs(t1r.v * DAYS / 32 - 2388.96) < 1e-6 && v1.includes('2,389.0 n=1'), v1.join('|'));
+        ok('per dollar: the extractor rows follow their tier\'s price (tier 2 at 100: 5 x 86,400 / 100 = 4,320.0 and 2,592.0)', v1.includes('4,320.0 n=1') && v1.includes('2,592.0 n=1') && RR.rows.filter(r => r.kind === 'ext').every(r => r.usd === 100), v1.join('|'));
+        ok('per dollar: a model with no origination price is not drawn and the caption counts it', v1.length === 4 && !/Test Nopx/.test(c1.replace(/<p class="c4an-cap">[^]*$/, '')) && /1 row with no origination price listed is left out/.test(c1), v1.join('|'));
+        ok('per dollar: the axis label and the caption say units a day per dollar of origination price, largest first', /aria-label="Median units a day per dollar of origination price/.test(c1) && /Units a day per dollar of origination price: /.test(c1) && v1[0].startsWith('4,320.0'), v1.join('|'));
+        // Daily total: the toggle is off with a title that says why, a press does nothing, the chart stays per unit
+        A.setStat('day'); const e2 = fakeEl(); A.render(e2, mp, { width: 900 }); pressR(e2, 'unit');   // ignored: the view stays as it was set on the Median view (usd)
+        const c2h = rc(e2.innerHTML);
+        ok('per dollar: in Daily total the toggle is disabled, says why, and the chart stays per unit', /data-an-rper="usd" aria-pressed="false" disabled title="Per dollar works on the Median view only/.test(c2h) && /aria-label="Total units per day/.test(c2h) && !/per dollar of origination price:/.test(c2h) && A.getRatePer() === 'usd', c2h.slice(0, 900));
+        A.setStat('med');
+        // fix round 1, C3: a press re-renders and gives focus back to the pressed button of the NEW markup
+        let focusedSel = null;
+        const ef = Object.assign(fakeEl(), { querySelector(sel) { const m = /^\[data-an-rper="(unit|usd)"\]$/.exec(sel); return m && this.innerHTML.includes('data-an-rper="' + m[1] + '" aria-pressed="true"') ? { focus() { focusedSel = sel; } } : null; } });
+        A.render(ef, mp, { width: 900 });
+        ok('per dollar focus: positive control, the card opens on Per dollar (state carried) and nothing is focused yet', /data-an-rper="usd" aria-pressed="true"/.test(rc(ef.innerHTML)) && focusedSel === null);
+        pressR(ef, 'unit');
+        ok('per dollar focus: pressing Per unit switches the view and focus returns to the Per unit button', A.getRatePer() === 'unit' && focusedSel === '[data-an-rper="unit"]' && /aria-label="Median units per second/.test(rc(ef.innerHTML)), String(focusedSel));
+        // fix round 1, C4: two configurations of one hull draw without their trailing "Config"; the hover keeps the full name
+        const LC = JSON.parse(JSON.stringify(LP)); LC.fleets = [mk('X1', { 'Test Tip Mining Max Config': 1 }, 1, 3), mk('X2', { 'Test Tip Mining Min Config': 1 }, 1, 2)];
+        const mc = A.build(LC, B), labsC = h => [...rc(h).matchAll(/class="c4an-tx an-lab[^"]*"[^>]*>([^<]*)</g)].map(x => x[1]);
+        A.setRatePer('usd'); const ec = fakeEl(); A.render(ec, mc, { width: 900 });
+        const lu = labsC(ec.innerHTML);
+        ok('per dollar labels: the two configs draw as "Test Tip Mining Max" and "Test Tip Mining Min", no label ends in Config, the hover keeps "Test Tip Mining Max Config"', lu.includes('Test Tip Mining Max') && lu.includes('Test Tip Mining Min') && !lu.some(x => /Config$/.test(x)) && /aria-label="Test Tip Mining Max Config: /.test(rc(ec.innerHTML)), lu.join('|'));
+        A.setRatePer('unit'); const ec2 = fakeEl(); A.render(ec2, mc, { width: 900 });
+        ok('per unit labels: the same short labels on the Per unit view', labsC(ec2.innerHTML).includes('Test Tip Mining Max') && !labsC(ec2.innerHTML).some(x => /Config$/.test(x)), labsC(ec2.innerHTML).join('|'));
+        // no origination prices in this copy: no toggle at all
+        const Lnp = JSON.parse(JSON.stringify(LP)); delete Lnp.ref.msrp; const e3 = fakeEl(); A.render(e3, A.build(Lnp, B), { width: 900 });
+        ok('per dollar: without ref.msrp the toggle is absent and the chart is per unit', !/data-an-rper/.test(rc(e3.innerHTML)) && /aria-label="Median units per second/.test(rc(e3.innerHTML)) && rc(e3.innerHTML).length > 200);
+        A.setRatePer('unit'); A.setRatePer('bogus');
+        ok('per dollar: an unknown value is ignored', A.getRatePer() === 'unit');
     });
     safe('percent toggle', () => {
         const fmtp = p => (p < 10 ? (Math.round(p * 10) / 10).toFixed(1) : String(Math.round(p))) + '%';
@@ -1683,8 +1786,29 @@ const MUTANTS = [
     ["stat: switch forgotten on render","function isDay() { return stat === 'day'; }","function isDay() { return false; }"],
     ["sort: the order switch is ignored","var flat = !day || rateSort === 'med';","var flat = !day;"],
     ["sort: by median the tier's median over all stakes is still drawn","return !(r.kind === 'tier' && split[r.tier]); })","return true; })"],
-    ["sort: by median the lines are not ordered by their own median","}).sort(function (a, b) { return b.v - a.v || (lab(a) < lab(b)","}).sort(function (a, b) { return 0 * (b.v - a.v) || (lab(a) < lab(b)"],
-    ["sort: by median an extractor line does not name its tier","var lab = function (r) { return flat && r.kind === 'ext' ? r.full : r.label; };","var lab = function (r) { return r.label; };"],
+    ["built: the built filter is dropped (unbuilt stakes counted)","if (!(ex + pr + fm > 0)) { P.unbuilt++; return; }","if (!(ex + pr + fm > 0)) { P.unbuilt++; }"],
+    ["cap: band 3 % widened to 30 %","var CAP_BAND = 0.03, CAP_MIN = 3;","var CAP_BAND = 0.30, CAP_MIN = 3;"],
+    ["cap: minimum cluster 3 lowered to 1","var CAP_BAND = 0.03, CAP_MIN = 3;","var CAP_BAND = 0.03, CAP_MIN = 1;"],
+    ["cap: processor stakes let into the cap pool","if (pr === 0) (capPool[s.tier]","if (pr !== null) (capPool[s.tier]"],
+    ["cap: the cap row is not pinned under its tier in the opening order","if (k !== PROFIT_DEFAULT.k || d !== PROFIT_DEFAULT.d) return out;","return out;"],
+    ["per dollar: not divided by the price","function perUsd(r) { return r.usd > 0 ? r.v * DAY / r.usd : null; }","function perUsd(r) { return r.usd > 0 ? r.v * DAY : null; }"],
+    ["per dollar: rows with no price are drawn","if (per) rows = rows.filter(function (r) { return perUsd(r) !== null; });","if (per) rows = rows.filter(function (r) { return true; });"],
+    ["per dollar: extractor rows not priced as their tier","R.rows.forEach(function (r) { r.usd = R.priced ? msrpOf(idx, r.kind === 'model' ? r.model : 'Claim Stake Tier ' + r.tier) : null; });","R.rows.forEach(function (r) { r.usd = R.priced ? msrpOf(idx, r.kind === 'model' ? r.model : r.kind === 'ext' ? r.full : 'Claim Stake Tier ' + r.tier) : null; });"],
+    ["per dollar: toggle shown without prices","(R.priced ? perToggle(isDay()) : '')","perToggle(isDay())"],
+    ["per dollar: toggle live in Daily total","(R.priced ? perToggle(isDay()) : '')","(R.priced ? perToggle(false) : '')"],
+    ["per dollar: a press in Daily total switches","pv0 === ratePer || isDay()) return;","pv0 === ratePer) return;"],
+    ["sort: by median the lines are not ordered by their own median","return sv(b) - sv(a) || (lab(a) < lab(b)","return 0 * (sv(b) - sv(a)) || (lab(a) < lab(b)"],
+    ["sort: by median an extractor line does not name its tier","var lab = function (r) { return flat && r.kind === 'ext' ? r.full : ","var lab = function (r) { return "],
+    // fix round 1 (2026-12-04)
+    ["cap anchor: anchored on the top stake again","if (srt[ci].ps > 0 && bi.length >= CAP_MIN) { band = bi; top = srt[ci].ps; }","if (ci === 0 && srt[ci].ps > 0 && bi.length >= CAP_MIN) { band = bi; top = srt[ci].ps; }"],
+    ["cap anchor: stakes above the anchor are in the row","bi = srt.slice(ci).filter(","bi = srt.filter("],
+    ["caption: the tier median still says stakes with production","(P.blRead ? 'built stakes of the tier' : 'stakes of the tier with production')","'stakes of the tier with production'"],
+    ["caption: the tier median says built stakes on a copy with no building list","(P.blRead ? 'built stakes of the tier' : 'stakes of the tier with production')","'built stakes of the tier'"],
+    ["caption: no clause on where a cap row stands","(P.capTiers.length ? '; in the opening order a cap row stands under its tier' : '')","''"],
+    ["caption: the counted-as-before clause dropped","(P.noBl ? '; ' + plural(P.noBl, 'stake') + ' with no building list '","(false ? '; ' + plural(P.noBl, 'stake') + ' with no building list '"],
+    ["built: a stake with no building list is skipped","if (ex === null) P.noBl++;","if (ex === null) { P.noBl++; return; }"],
+    ["per dollar: focus not given back after a press","if (nrp && typeof nrp.focus === 'function') nrp.focus();",""],
+    ["labels: a configuration keeps its trailing Config","r.kind === 'model' ? String(r.label)","false ? String(r.label)"],
     ["sort: the hover text of an extractor line does not name its tier","r.kind === 'ext' ? r.full : r.label) + ': '","r.label) + ': '"],
     ["sort: the extractor line's card heading drops the tier","E(row.full || row.label)","E(row.label)"],
     ["sort: equal medians run in reverse name order","(lab(a) < lab(b) ? -1 : lab(a) > lab(b) ? 1 : 0); });\n        }","(lab(a) < lab(b) ? 1 : lab(a) > lab(b) ? -1 : 0); });\n        }"],
@@ -1735,7 +1859,7 @@ const MUTANTS = [
     ["profit: the sort mark is on every header","var on = profitSort.k === h[0];","var on = true;"],
     ["stat: any value accepted","if (v === 'med' || v === 'day') stat = v;","stat = v;"],
     ["stat: the press does nothing","stat = sv;","void sv;"],
-    ["stat: daily bars still measure the median","var val = function (r) { return day ? r.day : r.v; };","var val = function (r) { return r.v; };"],
+    ["stat: daily bars still measure the median","var val = function (r) { return day ? r.day : per ? perUsd(r) : r.v; };","var val = function (r) { return per ? perUsd(r) : r.v; };"],
     ["stat: daily council bars draw the median","return D ? { label: 'rank ' + r.rank, v: r.tot[mm[0]],","return D ? { label: 'rank ' + r.rank, v: r[mm[0]],"],
     ["stat: extractor rows sorted loose among the models","if (r.kind === 'ext' && groups.length) groups[groups.length - 1].push(r); else groups.push([r]);","groups.push([r]);"],
     ["stat: every council heading says per day","var name = D && mm[0] === 'ups' ? 'Mining units per day' : mm[1];","var name = D ? mm[1] + ' per day' : mm[1];"],
