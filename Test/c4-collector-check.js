@@ -355,10 +355,41 @@ const KIND_CASES = [
   [undefined, false, 'processor'], ['Central Hub Farm Hub', false, 'central_hub'],
 ];
 
+// A world holding the fleets whose index passes `keep`, each patched by `patch(index)` (state, hp, combat stamp)
+const partWorld = (keep, patch = () => ({})) => () => {
+  const w = fakeWorld();
+  const all = async () => (await w.getFleets()).filter((f, i) => keep(i)).map((f) => ({ ...f, ...patch(Number(f.address.slice(2))) }));
+  return { ...w, getFleets: all, discoverFleetAddresses: async () => (await all()).map((f) => f.address) };
+};
+const evOf = (r, k, from) => (r.db.events || []).filter((e) => e.k === k && Number(e.f.slice(2)) >= from);
+const leftKeys = (r) => Object.keys(r.db.state.left || {});
+// Only the fleets of the latest read are in state.fleets (owner rule 2026-12-05); what a not-read fleet was is kept
+// in state.left so a kill is still recorded and a short read is still caught (review 2026-12-05, findings 2 and 3).
+const LEFT_SCENARIOS = [
+  ['left: a short read two passes running, then a full read', [{ world: A40, epoch: E1 }, { world: partWorld((i) => i < 30), epoch: E1 }, { world: partWorld((i) => i < 30), epoch: E1 }, { world: A40, epoch: E1 }], [
+    ['short read, pass 2: state.fleets is exactly the 30 fleets read; the 10 missing wait in state.left; suspect and partial', ([, b]) => Object.keys(b.db.state.fleets).length === 30 && Object.keys(b.db.state.fleets).every((a) => b.latest.fleets.some((f) => f.a === a))
+      && leftKeys(b).length === 10 && leftKeys(b).every((a) => Number(a.slice(2)) >= 30 && b.db.state.left[a].miss === 1) && b.latest.quality.suspectDiscovery === true && b.latest.quality.partial === true],
+    ['short read, pass 3: the same short read is still suspect and partial (it never becomes the truth by repeating)', ([, , c]) => c.latest.quality.suspectDiscovery === true && c.latest.quality.partial === true && c.db.history.length === 1 && leftKeys(c).length === 10],
+    ['short read, pass 4: the fleets are back with no newFleet and no gone event, and state.left is empty (control: 40 fleets read)', ([, , , d]) => d.latest.fleets.length === 40 && Object.keys(d.db.state.fleets).length === 40
+      && !d.db.events.some((e) => e.k === 'newFleet' || e.k === 'gone') && !d.db.state.left && !d.latest.quality.suspectDiscovery],
+    ['no served file carries the side record (latest.json has no fleet outside the read)', ([, b, c]) => [b, c].every((r) => r.latest.fleets.length === 30 && !JSON.stringify(r.latest).includes('AF35'))],
+  ]],
+  ['left: missed in a suspect pass, back destroyed', [{ world: A40, epoch: E1 }, { world: partWorld((i) => i < 34), epoch: E1 }, { world: partWorld(() => true, (i) => (i >= 34 ? { state: { kind: 'destroyed' } } : {})), epoch: E1 }], [
+    ['a fleet missed for one pass that comes back destroyed gets its destroyed event (6 of 6)', ([, , c]) => evOf(c, 'destroyed', 34).length === 6 && evOf(c, 'newFleet', 0).length === 0],
+  ]],
+  ['left: unreadable for one pass, back destroyed after a fight', [{ world: A40, epoch: E1 }, { world: partWorld(() => true, (i) => (i >= 38 ? { state: { kind: 'unrecognized', variant: 99 } } : {})), epoch: E1 },
+    { world: partWorld(() => true, (i) => (i >= 38 ? { state: { kind: 'destroyed' }, lastCombatUpdate: 1800000000, hp: 0 } : {})), epoch: E1 }], [
+    ['unreadable pass: the 2 fleets are out of state.fleets and latest.fleets, and wait in state.left', ([, b]) => b.latest.fleets.length === 38 && !b.db.state.fleets.AF38 && !b.db.state.fleets.AF39 && leftKeys(b).sort().join() === 'AF38,AF39'],
+    ['back after a fight: the combat event has before-values (not a first sighting) and the kill is recorded', ([, , c]) => { const cb = evOf(c, 'combat', 38).filter((e) => e.t === 1800000000);
+      return cb.length === 2 && cb.every((e) => e.seed === false && e.dmg === true && e.hp0 === 100) && evOf(c, 'destroyed', 38).length === 2 && evOf(c, 'newFleet', 0).length === 0; }],
+  ]],
+];
 const EPOCH_SCENARIOS = [
+  ...LEFT_SCENARIOS,
   ['same epoch', [{ world: A40(), epoch: E1 }, { world: A20(), epoch: E1 }], [
     ['same epoch: stored epoch kept, changed false, no update note', ([a, b]) => b.latest.epoch.changed === false && b.db.state.epoch.genesis === GEN_A && b.db.state.epoch.sage === 100 && b.db.state.epoch.since === a.db.state.epoch.since && !notesOf(b).includes(NOTE_NEW)],
-    ['same epoch: 10 % vanish guard still fires (suspect, partial, 20 fleets carried)', ([, b]) => b.latest.quality.suspectDiscovery === true && b.latest.quality.partial === true && Object.keys(b.db.state.fleets).length === 40],
+    ['same epoch: 10 % vanish guard still fires (suspect, partial); the 20 missing fleets leave state.fleets at once and wait in state.left, with no gone event', ([, b]) => b.latest.quality.suspectDiscovery === true && b.latest.quality.partial === true && Object.keys(b.db.state.fleets).length === 20
+      && Object.keys(b.db.state.fleets).every((a) => b.latest.fleets.some((f) => f.a === a)) && Object.keys(b.db.state.left || {}).length === 20 && !b.db.events.some((e) => e.k === 'gone')],
     ['same epoch (positive control): history and events carried over', ([a, b]) => a.db.events.length > 0 && b.db.history.length === 1 && b.db.events.length >= a.db.events.length && b.db.events.some((e) => e.f === 'AF0')],
   ]],
   ['old data without an epoch', [{ world: A40(), epoch: E1 }, { before: stripEpoch, world: A20(), epoch: E1 }], [
@@ -1150,7 +1181,7 @@ async function unreadChecks() {
   const [, p2] = await epochScenario(COLLECTOR, [{ world: A40, epoch: E1 }, { world: world2(true), epoch: E1 }]);
   const gone = (r) => (r.events || []).filter((e) => e.k === 'gone').map((e) => e.f).sort().join();
   ok(!p2.err && p2.code === 0 && p2.latest.fleets.length === 38 && p2.latest.quality.unreadFleets === 2, 'pass with two undecodable fleets: written, 38 fleets, quality.unreadFleets = 2' + (p2.err ? ' (' + p2.err.message + ')' : ''));
-  ok(gone(p2) === '' && p2.db && p2.db.state.fleets.AF0 && p2.db.state.fleets.AF1, 'the undecodable fleets are not logged as gone and keep their saved entry');
+  ok(gone(p2) === '' && p2.db && !p2.db.state.fleets.AF0 && !p2.db.state.fleets.AF1 && ['AF0', 'AF1'].every((a) => p2.db.state.left && p2.db.state.left[a] && p2.db.state.left[a].k === 'idle'), 'the undecodable fleets are not logged as gone, are out of state.fleets, and their last entry waits in state.left');
   const [, p3] = await epochScenario(COLLECTOR, [{ world: A40, epoch: E1 }, { world: world2(false), epoch: E1 }]);
   ok(gone(p3) === 'AF0,AF1' && p3.latest.quality.unreadFleets === undefined, 'control: the same two fleets really absent ARE logged as gone, with no unread count');
   const UI = require(path.join(path.dirname(COLLECTOR), '..', '..', 'C4Live', 'c4-ui-model.js'));
@@ -1177,7 +1208,9 @@ const UNREC_CASES = [
   ['a: the unrecognized fleets are absent from latest.fleets', (r) => !r.a[1].latest.fleets.some((f) => r.six.includes(f.a))],
   ['a: quality.unreadFleets counts them (6)', (r) => r.a[1].latest.quality.unreadFleets === 6 && r.a[2].latest.quality.unreadFleets === 6],
   ['a: no gone or destroyed event for them on either later pass', (r) => [r.a[1], r.a[2]].every((p) => !(p.events || []).some((e) => (e.k === 'gone' || e.k === 'destroyed') && r.six.includes(e.f)))],
-  ['a: their saved entries survive to the next pass', (r) => r.six.every((a) => r.a[1].db.state.fleets[a] && r.a[2].db.state.fleets[a] && r.a[2].db.state.fleets[a].k === 'idle')],
+  ['a: they leave state.fleets at once (only fleets read this pass are kept) and wait in state.left while unreadable', (r) => r.six.every((a) => !r.a[1].db.state.fleets[a] && !r.a[2].db.state.fleets[a] && r.a[1].db.state.left[a] && r.a[2].db.state.left[a] && r.a[2].db.state.left[a].k === 'idle') && Object.keys(r.a[1].db.state.fleets).length === 94],
+  ['a: read again on a later pass they are not reported as new fleets (control: they are back in latest.fleets)', (r) => r.six.every((a) => r.a[3].latest.fleets.some((f) => f.a === a) && r.a[3].db.state.fleets[a])
+    && !(r.a[3].events || []).some((e) => e.k === 'newFleet' && r.six.includes(e.f)) && !r.a[3].db.state.left],
   ['a: the real page notice (c4-ui-model.js qualityNotes) says 6 fleets are left out', (r) => r.notes.length === 1 && /^6 fleets are in a state this page cannot read yet/.test(r.notes[0])],
   ['b: 401 of 450 unrecognized (over MAX_UNREAD = 400): the pass fails and writes nothing', (r) => r.b401[1].err && /more than 400/.test(r.b401[1].err.message) && sameFiles(r.b401[1].before, r.b401[1].after)],
   ['b: the refused path over the cap fails the same way (control: 401 refused, nothing written)', (r) => r.r401[1].err && r.r401[1].err.code === 'ACCOUNT_DECODE_FAILED' && sameFiles(r.r401[1].before, r.r401[1].after)],
@@ -1191,6 +1224,8 @@ const UNREC_MUTANTS = [
   ['leaveOutUnrecognized is a no-op', '  if (!out.length) return fleetsRaw;', '  return fleetsRaw;'],
   ['the pass does not call it', '    fleetsRaw = leaveOutUnrecognized(fleetsRaw, unread);\n', ''],
   ['left-out fleets are not added to the skip list', '  for (const a of fresh) ctl.skip.add(a);', ''],
+  ['the side record is never saved', '        ...(Object.keys(left).length ? { left } : {}),', '        ...{},'],
+  ['an unreadable fleet is kept for one pass only', 'if (prev[a] && !seenNow.has(a)) left[a] = prev[a];', 'if (state.fleets[a] && !seenNow.has(a)) left[a] = prev[a];'],
   ['the cap ignores the refused accounts', 'if (ctl.skip.size + fresh.size > max)', 'if (fresh.size > max)'],
   ['the cap is one too low', 'if (ctl.skip.size + fresh.size > max)', 'if (ctl.skip.size + fresh.size >= max)'],
 ];
@@ -1200,7 +1235,7 @@ async function unrecognizedSuite(file) {
   try {
     const M = await import(pathToFileURL(file).href + '?unrec=' + (++unrecImport));
     const E = { epoch: E1 };
-    r.a = await epochScenario(file, [{ world: () => fakeWorld({ fleets: 100 }), ...E }, { world: unrecWorld(100, 6), ...E }, { world: unrecWorld(100, 6), ...E }]);
+    r.a = await epochScenario(file, [{ world: () => fakeWorld({ fleets: 100 }), ...E }, { world: unrecWorld(100, 6), ...E }, { world: unrecWorld(100, 6), ...E }, { world: () => fakeWorld({ fleets: 100 }), ...E }]);
     r.notes = require(UNREC_UI).qualityNotes(r.a[1].latest ? r.a[1].latest.quality : {});
     const base = { world: () => fakeWorld({ fleets: 450 }), ...E };
     r.b401 = await epochScenario(file, [base, { world: unrecWorld(450, 401), ...E }]);

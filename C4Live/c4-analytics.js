@@ -1700,7 +1700,8 @@
             var body = obsRows(O.rows.filter(obj)).map(function (r) {
                 var flagTxt = r.role ? E((r.size ? r.size + ' ' : '') + r.role) : (r.flag ? E(String(r.flag)) : 'unknown');   // no role known (table or roles absent): the configuration name alone
                 var tip = String(r.n || 'Fleet') + ': ' + plN(fin(r.attacks) ? r.attacks : 0, 'attack') + ', ' + fnum(r.hits) + ' hit' + (fin(r.kills) && r.kills ? ', ' + plN(r.kills, 'kill') : '') + '; flag ship ' + String(r.flag || 'unknown');
-                return '<tr title="' + E(tip) + '"><th scope="row"><i class="c4an-sw f-' + fac(r.fa) + '" title="' + E(FAC_NAME[fac(r.fa)]) + '"></i>' + E(r.n || 'Unnamed fleet') + '</th>' +
+                var op = typeof ctx.fleetOwner === 'function' ? ctx.fleetOwner(r.a) : '';   // the fleet's owner profile in this read: the row itself carries none
+                return '<tr title="' + E(tip) + '"><th scope="row"' + (mineOf(ctx, op) ? ' class="c4-me"' : '') + '><i class="c4an-sw f-' + fac(r.fa) + '" title="' + E(FAC_NAME[fac(r.fa)]) + '"></i>' + E(r.n || 'Unnamed fleet') + youTag(ctx, op) + '</th>' +
                     '<td class="c4an-l" title="' + E(r.flag || '') + '"><i class="c4an-sw ' + roleCls(r.role) + '"></i> ' + flagTxt + '</td>' +
                     '<td>' + dash(r.ships, fnum) + '</td><td>' + dash(r.attacks, fnum) + '</td><td>' + dash(r.hitRate, function (v) { return pctTxt(v * 100); }) + '</td><td>' + dash(r.dmgPerHit, fnum) + '</td><td>' + dash(r.dmgPerAttack, fnum) + '</td><td>' + dash(r.gapMedian, fnum) + '</td><td>' + dash(r.dps, fnum) + '</td><td>' + dash(r.dpsPerShip, fnum) + '</td></tr>';
             }).join('');
@@ -1718,6 +1719,7 @@
             var cap = (fin(O.attacks) ? plN(O.attacks, 'attack') + ' read in all' : 'Attacks read') + ', ' + utcText(w.from) + ' to ' + utcText(w.to) + '. ' +
                 (fin(O.tableAttacks) ? plN(O.tableAttacks, 'attack') + ' by the ' + plN(O.rows.length, 'player fleet') + ' in the table. ' : plN(O.rows.length, 'player fleet') + ' in the table. ') +
                 (fin(O.leftOut) && O.leftOut > 0 ? plN(O.leftOut, 'attack') + ' left out because the fleet is an NPC, was not scanned or is not known to this page. ' : '') +
+                (obj(O.offChain) && O.offChain.fleets > 0 ? plN(O.offChain.attacks, 'attack') + ' by ' + plN(O.offChain.fleets, 'fleet') + ' no longer on chain ' + (O.offChain.attacks === 1 ? 'is' : 'are') + ' not shown. ' : '') +
                 (fin(O.fleetsCapped) && O.fleetsCapped > 0 ? plN(O.fleetsCapped, 'fleet') + ' ' + (O.fleetsCapped === 1 ? 'has' : 'have') + ' older attacks that have not been read yet. ' : '') +
                 'Damage per second is the average damage of an attack, misses counted as zero damage, divided by the median seconds between the fleet\'s attacks' + gap + '. ' +
                 'Ships and flag ship are those of the fleet when the game was last read, not necessarily when it attacked. Read ' + utcText(O.asOf) + '.';
@@ -1980,7 +1982,7 @@
         var width = fin(opts.width) && opts.width > 0 ? opts.width : 360;
         var wide = width >= 640, cols = width >= 2700 ? 5 : width >= 1900 ? 4 : width >= 1100 ? 3 : wide ? 2 : 1;
         var colW = (width - 12 * (cols - 1)) / cols;
-        var ctx = { W: Math.max(240, Math.floor(colW - 28)), esc: typeof opts.esc === 'function' ? opts.esc : esc, isMine: opts.isMine };
+        var ctx = { W: Math.max(240, Math.floor(colW - 28)), esc: typeof opts.esc === 'function' ? opts.esc : esc, isMine: opts.isMine, fleetOwner: opts.fleetOwner };
         var html;
         if (!model || typeof model !== 'object' || !model.mining) {
             html = '<p class="c4an-empty">No data to chart yet.</p>';

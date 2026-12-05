@@ -152,6 +152,20 @@ ruleCheck('live counter is continuous across the freeze (no drop from 2 x interv
 ruleCheck('quality notes: partial read names failed counts; suspectDiscovery noted; clean pass = no note',
     qn => { const n = qn({ partial: true, mineFailed: 3, mineTotal: 387, charFailed: 0, charTotal: 324, suspectDiscovery: true }); return n.length === 2 && n[0].includes('3 of 387 mining states failed') && /disappeared/.test(n[1]) && qn({ partial: true, mineFailed: 0, charFailed: 0, suspectDiscovery: true }).length === 1 && qn({ partial: false, mineFailed: 0, mineTotal: 387 }).length === 0; },
     M.qualityNotes, q => (q.partial ? ['Partial read'] : []));
+// only fleets on chain are shown (owner rule 2026-12-05): events and observed-damage rows of a fleet that is not in the
+// latest read are dropped; an event that names no fleet (starbase events) stays; `vs` lists are trimmed the same way
+{
+    const lat = { fleets: [{ a: 'F1' }, { a: 'F2' }] };
+    const evs = [{ k: 'combat', f: 'F1', vs: [{ f: 'F2' }, { f: 'OLD' }] }, { k: 'combat', f: 'OLD', vs: [{ f: 'F1' }] }, { k: 'gone', f: 'OLD2' }, { k: 'starbaseCombat', sys: 'S1' }, { k: 'newFleet', f: 'F2' }, null];
+    ruleCheck('on-chain events: a fleet not in the latest read is dropped (as a row and from vs lists), fleetless events stay, the input is not changed',
+        fn => { const o = fn(lat, evs); return o.length === 3 && o[0].f === 'F1' && o[0].vs.length === 1 && o[0].vs[0].f === 'F2' && o[1].k === 'starbaseCombat' && o[2] === evs[4] && evs[0].vs.length === 2 && fn(lat, null).length === 0 && fn(null, evs).length === 1; },
+        M.onChainEvents, (l, e) => (Array.isArray(e) ? e.filter(Boolean) : []));
+    ruleCheck('on-chain rows: observed-damage rows are kept only for fleets in the latest read',
+        fn => { const o = fn(lat, [{ a: 'F1', attacks: 3 }, { a: 'OLD', attacks: 9 }, null]); return o.length === 1 && o[0].a === 'F1' && fn(lat, undefined).length === 0; },
+        M.onChainRows, (l, r) => (Array.isArray(r) ? r.filter(Boolean) : []));
+    check('real snapshot: every shown event names a fleet of the latest read or no fleet (control: the raw events name others or none were on file)',
+        M.onChainEvents(L, E).every(e => e.f == null || L.fleets.some(f => f.a === e.f)) && M.onChainEvents(L, E).length <= E.length, M.onChainEvents(L, E).length + ' of ' + E.length + ' events shown');
+}
 check('real snapshot quality notes match latest.quality', M.qualityNotes(L.quality).length === ((L.quality && L.quality.partial && (L.quality.mineFailed || L.quality.charFailed || !L.quality.suspectDiscovery) ? 1 : 0) + (L.quality && L.quality.suspectDiscovery ? 1 : 0)), JSON.stringify(L.quality || null));
 
 console.log('\n[6] History degrades honestly');
@@ -685,7 +699,8 @@ async function browserLayout() {
         const maxX = Math.max(...L.systems.filter(s => Number.isFinite(s.x)).map(s => s.x));
         const combatEv = E.find(e => e.k === 'combat' && e.dead !== true && e.f);
         const deepMut = t => { const j = JSON.parse(t); if (!Array.isArray(j) || !combatEv) throw new Error('no combat event to copy');
-            for (let i = 0; i < 20; i++) j.push(Object.assign({}, combatEv, { x: maxX + 10, y: 0, t: genServed - 60 - i, f: 'FAKE' + i }));
+            // the copies name fleets of the served read: an event of a fleet that is not on chain is not shown (2026-12-05)
+            for (let i = 0; i < 20; i++) j.push(Object.assign({}, combatEv, { x: maxX + 10, y: 0, t: genServed - 60 - i, f: L.fleets[i % L.fleets.length].a }));
             return JSON.stringify(j); };
         async function run(appMut, cssMut, modelMut) {
             mut = { '/Data/c4-live/latest.json': staleMut, '/Data/c4-live/events.json': deepMut }; if (appMut) mut['/C4Live/app.js'] = appMut; if (cssMut) mut['/C4Live/c4.css'] = cssMut; if (modelMut) mut['/C4Live/c4-ui-model.js'] = modelMut;

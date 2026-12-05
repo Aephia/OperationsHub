@@ -101,6 +101,9 @@
     const agoSpan = t => `<span data-ago="${+t}">${M.ago(now() - t)} ago</span>`;
     const refreshAgo = () => document.querySelectorAll('[data-ago]').forEach(el => { el.textContent = M.ago(now() - +el.dataset.ago) + ' ago'; });
     const ownerName = (p, npc) => npc ? 'NPC (shared profile)' : ownerLabel(p);
+    // the row class and the "You" tag for a row keyed by a profile that is the visitor's own; '' for anyone else
+    const meAttr = p => !!p && S.mine.has(p) ? ' class="c4-me"' : '';
+    const meTag = p => !!p && S.mine.has(p) ? '<i class="c4-me-tag">You</i>' : '';
     const sideHtml = sd => sd.group === 'npc' ? `${fa('npc')}` : `${fa(sd.group)} <span class="addr">${ownerLabel(sd.o)}</span>`;
 
     // ================================================================== loading
@@ -116,7 +119,7 @@
     function loadCollector() {
         return S.collectorP || (S.collectorP = new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'c4-collect.js?v=69d1a1d717';
+            s.src = 'c4-collect.js?v=437db73709';
             s.onload = resolve;
             s.onerror = () => { S.collectorP = null; reject(new Error('c4-collect.js failed to load')); };
             document.head.append(s);
@@ -226,7 +229,7 @@
         const prevEpoch = S.latest && S.latest.epoch;
         const epochMoved = !initial && !!prevEpoch && !!latest.epoch && !sameEpochAs(prevEpoch, latest.epoch);
         if (epochMoved) S.updateNote = true;
-        S.latest = latest; S.events = Array.isArray(events) ? events : []; S.history = Array.isArray(history) ? history : []; S.ownersSeries = ownersSeries || {};
+        S.latest = latest; S.events = M.onChainEvents(latest, events); S.history = Array.isArray(history) ? history : []; S.ownersSeries = ownersSeries || {};
         rebuild(!initial);
         // a read that started a new chain version (this tab's read, or another tab's saved copy) makes the planets in memory
         // another game's: drop them. S.bodies = [] (not null) so the reload below runs and the scene is handed an EMPTY list
@@ -679,7 +682,16 @@
     }
     const combatModel = () => window.C4Balance.buildCombat({ latest: S.latest, events: S.events, table: window.shipConfigCombat || null, roles: S.an.rolesDoc || null, px: pxNow(), now: Math.floor(Date.now() / 1000) });
     // the measured damage table's input; a read that fails here must not take the rest of the section down
-    const observedModel = () => { try { return window.C4Balance.buildObserved({ observed: window.c4CombatObserved || null, table: window.shipConfigCombat || null, roles: S.an.rolesDoc || null }); } catch (e) { console.warn('C4 Live: observed combat', e); return null; } };
+    // only fleets in the latest chain read are shown: rows of fleets no longer on chain are counted in offChain for the caption
+    const observedModel = () => {
+        try {
+            const ob = window.c4CombatObserved, filter = !!(ob && Array.isArray(ob.rows) && S.latest);
+            const rows = filter ? M.onChainRows(S.latest, ob.rows) : null;
+            const O = window.C4Balance.buildObserved({ observed: filter ? Object.assign({}, ob, { rows }) : ob || null, table: window.shipConfigCombat || null, roles: S.an.rolesDoc || null });
+            if (filter && O && !O.missing) { const keep = new Set(rows); const off = ob.rows.filter(r => r && typeof r === 'object' && !keep.has(r)); O.offChain = { fleets: off.length, attacks: off.reduce((t, r) => t + (Number(r.attacks) || 0), 0) }; }
+            return O;
+        } catch (e) { console.warn('C4 Live: observed combat', e); return null; }
+    };
     function startScanning() {
         const L = S.latest || {};
         const players = (L.fleets || []).filter(f => f && Number(f.npc) === 0 && typeof f.a === 'string');
@@ -711,7 +723,9 @@
     // the balance input of A.build; the combat figures follow a newer collector read
     function anBalance() {
         const c = S.an.bal.combat;
-        if (c && c.model && c.latest !== S.latest && window.C4Balance) { try { c.model = combatModel(); c.latest = S.latest; } catch (e) { console.warn('C4 Live: combat', e); } }
+        // the measured table of a failed combat section follows a newer read too (only fleets on chain are shown)
+        if (c && c.failed && c.observed && c.observedFor !== S.latest && window.C4Balance) { c.observed = observedModel(); c.observedFor = S.latest; }
+        if (c && c.model && c.latest !== S.latest && window.C4Balance) { try { c.model = combatModel(); c.observed = observedModel(); c.latest = S.latest; } catch (e) { console.warn('C4 Live: combat', e); } }
         return S.an.bal;
     }
     const anBuild = A => A.build(S.latest, S.bodies ? { bodies: S.bodies } : null, S.an.craft || null, anBalance());
@@ -774,13 +788,19 @@
         nav.querySelectorAll('[data-an]').forEach(b => { const sec = document.getElementById('c4an-' + b.dataset.an); if (sec && (cur === null || sec.getBoundingClientRect().top <= line)) cur = cur === null || sec.getBoundingClientRect().top <= line ? b.dataset.an : cur; });
         nav.querySelectorAll('[data-an]').forEach(b => { const on = b.dataset.an === cur; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     }
+    // the owner profile of a fleet account in this read ('' when the fleet is not in it): rows keyed by fleet (the measured damage table) carry no owner of their own
+    let fleetOwnerIdx = null, fleetOwnerFor = null;
+    function fleetOwnerOf(a) {
+        if (fleetOwnerFor !== S.latest) { fleetOwnerFor = S.latest; fleetOwnerIdx = new Map(((S.latest && S.latest.fleets) || []).map(f => [f.a, f.o])); }
+        return fleetOwnerIdx.get(a) || '';
+    }
     function paintAnalytics() {
         const A = window.C4Analytics, m = $('#c4AnMount');
         if (!A || !m || !S.latest) return;
         // the pane may be hidden (clientWidth 0) while another tab fades out: use the width the dock is heading for
         const w = m.clientWidth > 0 ? m.clientWidth : Math.max(240, (S.dock.collapsed ? S.dock.w : dockW()) - 2 * 13 - 2);
         const main = $('#c4Main'), top = main ? main.scrollTop : 0;
-        try { A.render(m, anBuild(A), { width: w, reducedMotion: RM.matches, esc, onPick: anPick, onOpen: anOpen, onRetry: anRetry, isMine: p => !!p && S.mine.has(p) }); S.an.w = m.clientWidth > 0 ? m.clientWidth : w; }
+        try { A.render(m, anBuild(A), { width: w, reducedMotion: RM.matches, esc, onPick: anPick, onOpen: anOpen, onRetry: anRetry, isMine: p => !!p && S.mine.has(p), fleetOwner: fleetOwnerOf }); S.an.w = m.clientWidth > 0 ? m.clientWidth : w; }
         catch (e) { console.warn('C4 Live: analytics failed', e); m.innerHTML = note('The analytics charts could not be drawn from this data.'); }
         if (main) main.scrollTop = top;
     }
@@ -789,7 +809,7 @@
     function bars(rows, opt) {
         opt = opt || {};
         const max = opt.max || Math.max(...rows.map(r => r.v), 0) || 1;
-        return `<div class="c4-bars">${rows.map((r, i) => `<div class="c4-bar${r.click ? ' click' : ''}${r.on ? ' on' : ''}" style="--i:${i}"${r.click ? ` ${r.click}` : ''}${r.tip ? ` data-tip="${esc(r.tip)}"` : ''}>
+        return `<div class="c4-bars">${rows.map((r, i) => `<div class="c4-bar${r.click ? ' click' : ''}${r.on ? ' on' : ''}${r.me ? ' c4-me' : ''}" style="--i:${i}"${r.click ? ` ${r.click}` : ''}${r.tip ? ` data-tip="${esc(r.tip)}"` : ''}>
             <span class="lab" title="${esc(r.labText || '')}">${r.lab}</span>
             <span class="trk">${(r.parts || [{ v: r.v, c: r.c }]).map(p => `<i style="--w:${Math.max(p.v > 0 ? 0.6 : 0, 100 * p.v / max)}%;${p.c ? `--c:${p.c}` : ''}"></i>`).join('')}</span>
             <span class="val">${r.val}</span>${r.extra || ''}</div>`).join('')}</div>`;
@@ -806,11 +826,11 @@
         const res = `<div class="c4-res"><div class="c4-res-head"><span>Resource</span><span></span><span>u/s, share</span><span>Projected</span></div>${bars(rows)}</div>`;
 
         // v3: the main resource sits under the asteroid's system (two-line cell) so the table fits the dock column
-        const astRows = m.asteroids.slice(0, 12).map(a => `<tr data-ast="${esc(a.a)}"><td class="l c2"><b>${esc(a.sysName)}</b><small>${esc(a.topRes)} ${M.pct(a.topResShare)}</small></td><td class="n">${a.fleets}</td><td class="n">${a.ownerCount}</td><td class="n">${M.fmt(a.ups)}</td></tr>`).join('');
+        const astRows = m.asteroids.slice(0, 12).map(a => `<tr${a.owners.some(x => S.mine.has(x.p)) ? ' class="c4-me"' : ''} data-ast="${esc(a.a)}"><td class="l c2"><b>${esc(a.sysName)}</b><small>${esc(a.topRes)} ${M.pct(a.topResShare)}</small></td><td class="n">${a.fleets}</td><td class="n">${a.ownerCount}</td><td class="n">${M.fmt(a.ups)}</td></tr>`).join('');
         const ast = `<div class="c4-tw"><table class="c4-table c4-fit"><thead><tr><th title="asteroid's system / its main resource">Asteroid / resource</th><th>Fleets</th><th>Owners</th><th>u/s</th></tr></thead><tbody>${astRows}</tbody></table></div>`;
 
-        const ownRows = m.owners.filter(o => !o.npc).slice(0, 10).map(o => ({ lab: `${fa(o.group)} <span class="addr">${ownerLabel(o.p)}</span>`, labText: ownerPlain(o.p) + ' - ' + o.p, v: o.ups, val: `${M.fmt(o.ups)}<em>${M.pct(o.ups / m.ups)}</em>`, click: `data-owner="${esc(o.p)}"` }));
-        const fltRows = m.fleets.slice(0, 10).map(x => ({ lab: esc(x.f.n || M.shortAddr(x.f.a)), labText: `${x.f.n} - owner ${ownerPlain(x.f.o)} (${x.f.o})`, v: x.ups, val: `${M.fmt(x.ups)}<em>${M.pct(x.ups / m.ups)}</em>`, click: `data-owner="${esc(x.f.o)}" data-fx="${x.f.x}" data-fy="${x.f.y}"` }));
+        const ownRows = m.owners.filter(o => !o.npc).slice(0, 10).map(o => ({ lab: `${fa(o.group)} <span class="addr">${ownerLabel(o.p)}</span>`, labText: ownerPlain(o.p) + ' - ' + o.p, v: o.ups, me: S.mine.has(o.p), val: `${M.fmt(o.ups)}<em>${M.pct(o.ups / m.ups)}</em>`, click: `data-owner="${esc(o.p)}"` }));
+        const fltRows = m.fleets.slice(0, 10).map(x => ({ lab: esc(x.f.n || M.shortAddr(x.f.a)) + meTag(x.f.o), me: S.mine.has(x.f.o), labText: `${x.f.n} - owner ${ownerPlain(x.f.o)} (${x.f.o})`, v: x.ups, val: `${M.fmt(x.ups)}<em>${M.pct(x.ups / m.ups)}</em>`, click: `data-owner="${esc(x.f.o)}" data-fx="${x.f.x}" data-fy="${x.f.y}"` }));
 
         el.innerHTML = `<p class="c4-verdict">${S.D.verdicts.mining}</p><div class="c4-grid">
             ${card('w8', 0, 'Live output by resource', `${m.resources.length} resources from ${m.miningFleets} fleets; the right column ticks at the current rate.`, res)}
@@ -971,10 +991,10 @@
         const players = c.engagedOwners.filter(o => o.group !== 'npc');
         const npcFights = c.engagedOwners.filter(o => o.group === 'npc').reduce((s, o) => s + o.count, 0);
         const eventsMissing = (S.loadErr || []).includes('events.json');
-        const engaged = players.length ? bars(players.slice(0, 8).map(o => ({ lab: `${fa(o.group)} <span class="addr">${ownerLabel(o.o)}</span>`, labText: ownerPlain(o.o) + ' - ' + o.o, v: o.count, c: 'var(--s-fleet)', val: `${o.count}<em>${o.fleets} fleet${o.fleets === 1 ? '' : 's'}</em>`, click: `data-owner="${esc(o.o)}"` })))
+        const engaged = players.length ? bars(players.slice(0, 8).map(o => ({ lab: `${fa(o.group)} <span class="addr">${ownerLabel(o.o)}</span>`, labText: ownerPlain(o.o) + ' - ' + o.o, v: o.count, me: S.mine.has(o.o), c: 'var(--s-fleet)', val: `${o.count}<em>${o.fleets} fleet${o.fleets === 1 ? '' : 's'}</em>`, click: `data-owner="${esc(o.o)}"` })))
             + (npcFights ? `<p class="sub" style="margin:0.6rem 0 0">NPC fleets (all on one shared profile) add <b>${npcFights}</b> participations.</p>` : '') : note('No player fleet in combat on record.');
         const deadLi = f => `<li data-owner="${esc(f.o)}" data-fx="${f.x}" data-fy="${f.y}"><span class="l">${fa(M.groupOf(f))} ${esc(f.n || M.shortAddr(f.a))} <em style="color:var(--text-muted);font-style:normal">${ownerName(f.o, f.npc)}</em></span><span class="n">${f.ships} ship${f.ships === 1 ? '' : 's'}</span></li>`;
-        const goneLi = e => `<li data-owner="${esc(e.o)}" data-fx="${e.x}" data-fy="${e.y}"><span class="l">${fa(M.eventGroup(e))} ${esc(e.n || M.shortAddr(e.f))} <span class="c4-st ${e.afterCombat ? 'st-destroyed' : ''}">${e.afterCombat ? 'probable kill' : 'closed'}</span></span><span class="n">${agoSpan(e.t)}</span></li>`;
+        const goneLi = e => `<li${meAttr(e.o)} data-owner="${esc(e.o)}" data-fx="${e.x}" data-fy="${e.y}"><span class="l">${fa(M.eventGroup(e))} ${esc(e.n || M.shortAddr(e.f))}${meTag(e.o)} <span class="c4-st ${e.afterCombat ? 'st-destroyed' : ''}">${e.afterCombat ? 'probable kill' : 'closed'}</span></span><span class="n">${agoSpan(e.t)}</span></li>`;
         const dead = (c.destroyedNow.length ? `<ul class="c4-list">${c.destroyedNow.slice(0, 14).map(deadLi).join('')}</ul>` : note('No fleet is in the destroyed state.'))
             + (c.goneAll.length ? `<div class="c4-dsec" style="margin-top:0.8rem"><span>Accounts closed between runs</span></div><ul class="c4-list">${c.goneAll.slice(0, 10).map(goneLi).join('')}</ul>` : '');
         const selfNote = c.pairsAll.selfPairs ? `<p class="sub" style="margin:0.5rem 0 0">${c.pairsAll.selfPairs} pairing${c.pairsAll.selfPairs === 1 ? '' : 's'} between fleets of the same owner (for NPCs: the one shared NPC profile) are left out of this list; the matrix diagonal still counts them.</p>` : '';
@@ -1388,7 +1408,7 @@
         o.minerCount = S.all.mining.miningOwners;
         const verdict = M.ownerVerdict(o, minerRank);
         const fl = o.fleetList.slice().sort((a, b) => M.fleetUps(b) - M.fleetUps(a) || b.ships - a.ships);
-        const fleets = `<ul class="c4-list">${fl.map(f => `<li data-fx="${f.x}" data-fy="${f.y}" data-zoom="3"><span class="l">${esc(f.n || M.shortAddr(f.a))} ${st(f.s.kind)}</span><span class="n">${f.ships} ship${f.ships === 1 ? '' : 's'}${M.fleetUps(f) ? ' / ' + M.fmt(M.fleetUps(f)) + ' u/s' : ''}</span></li>`).join('')}</ul>`;
+        const fleets = `<ul class="c4-list">${fl.map(f => `<li${meAttr(p)} data-fx="${f.x}" data-fy="${f.y}" data-zoom="3"><span class="l">${esc(f.n || M.shortAddr(f.a))} ${st(f.s.kind)}</span><span class="n">${f.ships} ship${f.ships === 1 ? '' : 's'}${M.fleetUps(f) ? ' / ' + M.fmt(M.fleetUps(f)) + ' u/s' : ''}</span></li>`).join('')}</ul>`;
         const res = Object.entries(o.res).sort((a, b) => b[1] - a[1]);
         const mining = res.length ? bars(res.slice(0, 10).map(([r, u]) => ({ lab: esc(r), v: u, val: `${M.fmt(u)}<em>${M.pct(u / o.ups)}</em>` }))) : note('No fleet of this owner is mining.');
         const xp = o.xp ? `<div class="c4-xp">${bars(M.CAREERS.map(c => { const x = o.xp[c] || { xp: 0, lvl: 0 }; const mx = S.D.careerMax[c] || 1; return { lab: esc(M.CAREER_LABEL[c]), v: x.xp / mx * 100, val: `Lv ${x.lvl}<em>${M.fmt(x.xp, 0)}</em>`, tip: `${M.CAREER_LABEL[c]}\n${M.fmt(x.xp, 0)} XP, level ${x.lvl}\nbar = share of the top player's ${M.fmt(mx, 0)}` }; }), { max: 100 })}</div><p class="sub" style="margin:0.3rem 0 0">Bars are scaled to the highest player in each career.</p>` : note('No profile record (NPC).');
@@ -1399,7 +1419,7 @@
             : [['Fleets', ser.fleets, 0], ['Mining fleets', ser.mining, 0], ['ATLAS', ser.atlas, 0]].map(([l, v, d]) => `<div class="c4-spark"><span>${l}</span>${spark(v)}<b>${M.fmt(v[v.length - 1], d)}</b></div>`).join('');
         const stakes = o.stakesLive != null && o.stakesLive !== o.stakes ? `${o.stakes} (${o.stakesLive} live)` : (o.stakes || 0);
         const myStakes = (S.latest.stakes || []).filter(k => k.o === p);
-        const stakeList = myStakes.length ? `<div class="c4-dsec"><span>Claim stakes</span></div><ul class="c4-list c4-anim-in" id="c4OwnerStakes">${myStakes.map(k => `<li data-stake="${esc(k.a)}"><span class="l"><span class="c4-st" title="claim stake definition">${esc(M.stakeLabel(k, S.latest.quality))}</span> ${esc(k.sysName || '')} <span class="c4-st">${esc(k.st)}</span></span><span class="n">${esc(k.b)} bldg / ${esc(k.crew)} crew</span></li>`).join('')}</ul>` : '';
+        const stakeList = myStakes.length ? `<div class="c4-dsec"><span>Claim stakes</span></div><ul class="c4-list c4-anim-in" id="c4OwnerStakes">${myStakes.map(k => `<li${meAttr(p)} data-stake="${esc(k.a)}"><span class="l"><span class="c4-st" title="claim stake definition">${esc(M.stakeLabel(k, S.latest.quality))}</span> ${esc(k.sysName || '')} <span class="c4-st">${esc(k.st)}</span></span><span class="n">${esc(k.b)} bldg / ${esc(k.crew)} crew</span></li>`).join('')}</ul>` : '';
         const rec = (S.ident && S.ident.get(p)) || null;
         openDrawer('owner', p, `<div class="kind">${o.npc ? 'NPC (all NPC fleets share one profile)' : 'Player'}</div>
             <h2><span class="c4-dname">${o.npc ? 'NPC' : ownerLabel(p)}</span>${fa(o.group)}</h2>
@@ -1450,7 +1470,7 @@
             <div class="c4-dstats c4-anim-in">${stat('Level', s.lvl != null ? s.lvl : '-')}${stat('Hull', M.fmt(s.hp, 0))}${stat('Shield', M.fmt(s.sp, 0))}${stat('Docked fleets', docked.length)}${stat('Claim stakes', stakes.length)}${stat('Links', s.links != null ? s.links : '-')}</div>
             ${asts.length ? `<div class="c4-dsec"><span>Asteroids mined here</span></div><ul class="c4-list c4-anim-in">${asts.map(a => `<li data-ast="${esc(a.a)}"><span class="l">${esc(a.topRes)} and ${Object.keys(a.res).length - 1} more</span><span class="n">${M.fmt(a.ups)} u/s</span></li>`).join('')}</ul>` : ''}
             <div class="c4-dsec"><span>Starbase combat</span></div><div class="c4-anim-in">${evs.length ? `<ul class="c4-feed">${evs.slice(0, 15).map((e, i) => feedItem(e, i, t0)).join('')}</ul>` : note('No starbase combat recorded here.')}</div>
-            ${docked.length ? `<div class="c4-dsec"><span>Docked fleets</span></div><ul class="c4-list c4-anim-in">${docked.slice(0, 25).map(f => `<li data-owner="${esc(f.o)}"><span class="l">${fa(M.groupOf(f))} ${esc(f.n || M.shortAddr(f.a))}</span><span class="n">${f.ships} ships</span></li>`).join('')}</ul>` : ''}`);
+            ${docked.length ? `<div class="c4-dsec"><span>Docked fleets</span></div><ul class="c4-list c4-anim-in">${docked.slice(0, 25).map(f => `<li${meAttr(f.o)} data-owner="${esc(f.o)}"><span class="l">${fa(M.groupOf(f))} ${esc(f.n || M.shortAddr(f.a))}${meTag(f.o)}</span><span class="n">${f.ships} ships</span></li>`).join('')}</ul>` : ''}`);
     }
 
     // ================================================================== bodies, system panel, body drawer
@@ -1534,7 +1554,8 @@
         const top = o.res.slice(0, 3).map(r => `${esc(r.r)} <em>x${esc(r.rich)}</em>`).join(', ');
         const work = o.isAsteroid ? (o.fleets.length ? `${o.fleets.length} fleet${o.fleets.length === 1 ? '' : 's'} / ${M.fmt(o.ups)} u/s` : 'no miners')
             : (o.stakes.length ? `${o.stakes.length} stake${o.stakes.length === 1 ? '' : 's'}` : 'unclaimed');
-        return `<li class="c4-body" data-body="${esc(o.a)}"><img src="${M.bodyImage(o.b, 128)}" alt="" loading="lazy">
+        const mineHere = (o.stakes || []).some(k => S.mine.has(k.o)) || (o.fleets || []).some(x => S.mine.has(x.f.o));   // a claim stake or a fleet of the visitor's on this body
+        return `<li class="c4-body${mineHere ? ' c4-me' : ''}" data-body="${esc(o.a)}"><img src="${M.bodyImage(o.b, 128)}" alt="" loading="lazy">
             <span class="bt"><b>${esc(o.name)}</b><small>${esc(o.kind)} - ${o.res.length} resources</small><small class="top">${top}</small></span><span class="n">${work}</span></li>`;
     }
     function renderSystemPanel() {

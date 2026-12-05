@@ -441,7 +441,39 @@ async function main() {
         return res;
     }
 
+    // ---------------------------------------------------------------- F: the visitor's own rows (2026-12-05)
+    // The top miner stands in for the visitor: first nobody is picked (page byte-compared by its marks), then that profile is.
+    async function scenF() {
+        const res = {};
+        const marks = page => page.evaluate(() => {
+            const bars = [...document.querySelectorAll('#c4Main .c4-bar[data-owner]')];
+            return { owners: bars.map(b => b.dataset.owner), barMe: bars.map(b => b.classList.contains('c4-me')), tags: document.querySelectorAll('#c4Main .c4-bar.c4-me .lab:not(:has(.c4-on)) .c4-me-tag').length,
+                ast: document.querySelectorAll('#c4Main tr[data-ast]').length, astMe: document.querySelectorAll('#c4Main tr[data-ast].c4-me').length, any: document.querySelectorAll('#c4Main .c4-me, #c4Main .c4-me-tag').length };
+        });
+        const p0 = await open('');
+        let addr = '', m0 = null;
+        try { await openTab(p0.page, 'mining'); m0 = await marks(p0.page); addr = m0.owners[0] || ''; } finally { await p0.ctx.close(); }
+        res['own rows control: the Mining tab lists owners and asteroids (positive control)'] = !!addr && m0.owners.length >= 2 && m0.ast > 0;
+        res['own rows: with nobody picked no row, bar or tag on the Mining tab is marked'] = !!m0 && m0.any === 0 && m0.barMe.every(x => !x);
+        if (!addr) return res;
+        const p1 = await open('', { storage: { 'hub.profile.v1': JSON.stringify({ v: 1, wallet: '', profile: addr, c4: [] }) } });
+        try {
+            await openTab(p1.page, 'mining');
+            const m1 = await marks(p1.page);
+            const mineIdx = m1.owners.map((o, i) => o === addr ? i : -1).filter(i => i >= 0), otherIdx = m1.owners.map((o, i) => o !== addr ? i : -1).filter(i => i >= 0);
+            res['own rows: the owner and fleet bars of the picked profile carry c4-me and the others do not (' + mineIdx.length + ' of ' + m1.owners.length + ' bars are the picked profile\'s)'] = mineIdx.length >= 1 && otherIdx.length >= 1 && mineIdx.every(i => m1.barMe[i]) && otherIdx.every(i => !m1.barMe[i]);
+            res['own rows: a fleet bar of the picked profile carries the You tag'] = m1.tags >= 1;
+            res['own rows: an asteroid row where the picked profile mines carries c4-me, and not every asteroid row does'] = m1.astMe >= 1 && m1.astMe < m1.ast;
+            await p1.page.click('#c4Main .c4-bar[data-owner="' + addr + '"]'); await sleep(500);
+            const dr = await p1.page.evaluate(() => { const li = [...document.querySelectorAll('.c4-drawer ul.c4-list > li[data-zoom]')]; return { n: li.length, me: li.filter(x => x.classList.contains('c4-me')).length }; });
+            res['own rows: in the picked profile\'s own drawer every fleet row carries c4-me (' + dr.me + ' of ' + dr.n + ')'] = dr.n >= 1 && dr.me === dr.n;
+            res['own rows: no page errors'] = p1.errors.length === 0;
+        } finally { await p1.ctx.close(); }
+        return res;
+    }
+
     const report = (res, label) => { for (const [k, v] of Object.entries(res)) check(k, v); return res; };
+    if (process.env.PANEL_F_ONLY) { report(await scenF()); await browser.close(); server.close(); return; }   // quick loop on the own-row marks alone
     if (process.env.PANEL_E_ONLY) { report(await scenE()); await browser.close(); server.close(); return; }   // quick loop on the dot cards alone
     console.log('\n[A] Analytics tab'); const rA = report(await scenA());
     console.log('\n[A2] Data reload'); const rR = report(await scenReload());
@@ -449,6 +481,7 @@ async function main() {
     console.log('\n[C] Claim stake view beside the wide dock'); const rC = report(await scenC());
     console.log('\n[D] Phone'); const rD = report(await scenD());
     console.log(String.fromCharCode(10)+'[E] Dot and row cards'); const rE = report(await scenE());
+    console.log('\n[F] The visitor\'s own rows'); const rF = report(await scenF());
 
     // ---------------------------------------------------------------- negative controls
     shotsOn = false;   // the broken pages must not overwrite the screenshots
@@ -478,7 +511,14 @@ async function main() {
         ['Escape does not close the card (module)', t => t.replace('closePop(true); if (typeof ev.stopPropagation', 'if (typeof ev.stopPropagation'), scenE, /Escape closes the card and focus goes back/, rE, 'an'],
         ['the card is never placed (module: place removed)', t => t.replace('        place(el, pop, mark);\n        return true;', '        return true;'), scenE, /hovering a dot opens its card inside the pane/, rE, 'an'],
         ['an outside click does not close the card (module)', t => t.replace("if (typeof openEl.contains === 'function' && openEl.contains(t)) return;", 'return;'), scenE, /an outside click closes the card/, rE, 'an'],
-        ['phone: the expand button is shown on a sheet (css)', t => t.replace('.c4-dock-grip, .c4-dock-wide { display: none; }', '.c4-dock-grip { display: none; }'), scenD, /phone: the expand button is hidden/, rD, 'css']
+        ['phone: the expand button is shown on a sheet (css)', t => t.replace('.c4-dock-grip, .c4-dock-wide { display: none; }', '.c4-dock-grip { display: none; }'), scenD, /phone: the expand button is hidden/, rD, 'css'],
+        ['own rows: the bar class is never written (bars())', t => t.replace("${r.me ? ' c4-me' : ''}", ''), scenF, /the owner and fleet bars of the picked profile carry c4-me/, rF],
+        ['own rows: every bar is marked (me: true on the owner bars)', t => t.replace('me: S.mine.has(o.p), val: `${M.fmt(o.ups)}', 'me: true, val: `${M.fmt(o.ups)}'), scenF, /the owner and fleet bars of the picked profile carry c4-me/, rF],
+        ['own rows: the You tag is dropped from the fleet bars', t => t.replace("esc(x.f.n || M.shortAddr(x.f.a)) + meTag(x.f.o), me:", "esc(x.f.n || M.shortAddr(x.f.a)), me:"), scenF, /a fleet bar of the picked profile carries the You tag/, rF],
+        ['own rows: the asteroid row is never marked', t => t.replace("a => `<tr${a.owners.some(x => S.mine.has(x.p)) ? ' class=\"c4-me\"' : ''} data-ast", "a => `<tr data-ast"), scenF, /an asteroid row where the picked profile mines carries c4-me/, rF],
+        ['own rows: every asteroid row is marked', t => t.replace("a => `<tr${a.owners.some(x => S.mine.has(x.p)) ?", "a => `<tr${true ?"), scenF, /an asteroid row where the picked profile mines carries c4-me/, rF],
+        ['own rows: the owner drawer fleet rows are not marked', t => t.replace('fl.map(f => `<li${meAttr(p)} data-fx', 'fl.map(f => `<li data-fx'), scenF, /in the picked profile's own drawer every fleet row carries c4-me/, rF],
+        ['own rows: nobody picked still marks (S.mine ignored in meAttr)', t => t.replace("const meAttr = p => !!p && S.mine.has(p) ?", "const meAttr = p => !!p ?").replace("me: S.mine.has(o.p), val: `${M.fmt(o.ups)}", "me: true, val: `${M.fmt(o.ups)}"), scenF, /with nobody picked no row, bar or tag/, rF]
     ];
     for (const [name, fn, scen, rx, base0, kind] of NEG) {
         const key = Object.keys(base0).find(k => rx.test(k));

@@ -475,6 +475,14 @@ function suite(A, quiet) {
             const el = mkEl(); A.render(el, A.build({}, null, null, { combat: { model: C, observed: OB } }), { width: 900 });
             const h0 = el.innerHTML, oc = obsCard(h0), ot = txt(oc);
             ok('observed control: the fixture model has 6 player rows and both roles', !OB.missing && OB.rows.length === 6 && OB.byRoleSize.length === 2 && OB.sameSize.length === 1);
+            // the visitor's own (2026-12-05): a measured row has only its fleet account; the page maps it to the owner (fleetOwner) and says if that owner is the visitor's
+            {
+                const OWN = { FleetCcc: 'PROF-ME', FleetDdd: 'PROF-OTHER' };
+                const drawO = opts => { const e = mkEl(); A.render(e, A.build({}, null, null, { combat: { model: C, observed: OB } }), Object.assign({ width: 900 }, opts)); return obsCard(e.innerHTML); };
+                const hMe = drawO({ isMine: p => p === 'PROF-ME', fleetOwner: a => OWN[a] || '' }), hNo = drawO({ isMine: () => false, fleetOwner: a => OWN[a] || '' }), hNoCb = drawO({}), hNoOwner = drawO({ isMine: p => p === 'PROF-ME' });
+                ok('mine observed: the measured row of the visitor\'s fleet carries c4-me and the You tag; the other owner\'s fleet and the rows with no known owner carry neither', (hMe.match(/<th scope="row" class="c4-me">/g) || []).length === 1 && /<th scope="row" class="c4-me"><i class="c4an-sw f-[a-z]+" title="[^"]*"><\/i>Ccc Bombers<i class="c4-me-tag">You<\/i><\/th>/.test(hMe) && (hMe.match(/c4-me-tag/g) || []).length === 1 && hMe.includes('Ddd Bombers</th>'), (hMe.match(/c4-me/g) || []).length + ' marks');
+                ok('mine observed: nothing marked when no profile is picked, when the page gives no callback, or when the page cannot say who owns a fleet', !/c4-me/.test(hNo) && !/c4-me/.test(hNoCb) && !/c4-me/.test(hNoOwner) && hNo.length > 500 && hNo === hNoCb && hNo.replace(/\s+/g, ' ') === hNoOwner.replace(/\s+/g, ' '));
+            }
             ok('observed: the card is the first of the Combat section', oc !== '' && cut(h0, 'combat').indexOf(OBT) > 0 && cut(h0, 'combat').indexOf(OBT) < cut(h0, 'combat').indexOf('Ammunition against damage'));
             ok('observed: one row per player fleet, damage per second largest first, the row with none last', names(h0).join('|') === order('Ccc Bombers', 'Ddd Bombers', 'Raid <b>Two</b>', 'Aaa Fighters', 'Unk Hull', 'Eee Single') && !oc.includes('Npc Raiders'), names(h0).join('|'));
             ok('observed: the active header carries aria-sort descending and the other nine none; ten sort buttons, Damage per attack next to Damage per hit', (oc.match(/aria-sort=/g) || []).length === 1 && /<th scope="col" aria-sort="descending"><button type="button" class="c4an-sortb" data-an-osort="dps"/.test(oc) && (oc.match(/data-an-osort=/g) || []).length === 10 && /data-an-osort="dmgPerHit"[^]*?data-an-osort="dmgPerAttack"[^]*?data-an-osort="gapMedian"/.test(oc));
@@ -1935,6 +1943,10 @@ const MUTANTS = [
     ["observed v2: the Damage per attack cell dropped (fails: each row shows its damage per attack)", "dash(r.dmgPerHit, fnum) + '</td><td>' + dash(r.dmgPerAttack, fnum) + '</td><td>'", "dash(r.dmgPerHit, fnum) + '</td><td>'"],
     ["observed v2: the caption keeps the v1 rule (fails: the caption gives the window, the counts, the rule)", "'Damage per second is the average damage of an attack, misses counted as zero damage, divided by the median seconds between the fleet\\'s attacks' + gap", "'Damage per second is the damage that landed, misses counted as zero damage, divided by the seconds between a fleet\\'s attacks' + gap"],
     ["observed: the card is not guarded (fails: a row that cannot be drawn costs the card)", "} catch (e) {\n            return card(OBS_TITLE, note('The measured damage per second could not be drawn from this read.'));", "} catch (e) {\n            throw e;"],
+    ["mine observed: the measured row is never marked", "'<tr title=\"' + E(tip) + '\"><th scope=\"row\"' + (mineOf(ctx, op) ? ' class=\"c4-me\"' : '') + '>", "'<tr title=\"' + E(tip) + '\"><th scope=\"row\">"],
+    ["mine observed: the You tag is dropped", "E(r.n || 'Unnamed fleet') + youTag(ctx, op) + '</th>'", "E(r.n || 'Unnamed fleet') + '</th>'"],
+    ["mine observed: the fleet-to-owner callback is dropped from the render context", "isMine: opts.isMine, fleetOwner: opts.fleetOwner };", "isMine: opts.isMine };"],
+    ["mine observed: every measured row counts as the visitor's", "ctx.fleetOwner(r.a) : '';", "ctx.fleetOwner(r.a) : 'x'; if (typeof ctx.isMine === 'function' && ctx.isMine('PROF-ME')) op = 'PROF-ME';"],
     ['script tag in output', "return '<div class=\"c4an-chart\">'", "return '<script></script><div class=\"c4an-chart\">'"]
 ];
 

@@ -79,7 +79,7 @@
         }
         if (q.unreadFleets > 0) out.push(`${q.unreadFleets} fleet${q.unreadFleets === 1 ? ' is' : 's are'} in a state this page cannot read yet (the game added it), so ${q.unreadFleets === 1 ? 'it is' : 'they are'} left out: fleet and ship counts are that much lower.`);
         if (q.unreadStakes > 0) out.push(`${q.unreadStakes} claim stake${q.unreadStakes === 1 ? ' is' : 's are'} in a form this page cannot read yet (the game changed it), so ${q.unreadStakes === 1 ? 'it is' : 'they are'} left out.`);
-        if (q.suspectDiscovery) out.push('Many fleets disappeared since the previous read, so this read is kept out of the trends and they are not counted as gone yet.');
+        if (q.suspectDiscovery) out.push('Many fleets disappeared since the previous read, so this read is kept out of the trends and the fleets no longer on chain are not shown.');
         // true in both cases: within one chain version the earlier bodies.json is kept; after a game update none is
         if (q.bodiesFailed) out.push('The planets and asteroids read failed on this run, so the planets shown are from an earlier read, or none are shown after a game update.');
         if (q.stakeDefsFailed) out.push('The claim-stake definitions read failed on this run, so stake tiers are unknown.');
@@ -668,6 +668,23 @@
         const vals = [rv.atBid, rv.atAsk].filter(ok);
         return { atBid: ok(rv.atBid) ? rv.atBid : null, atAsk: ok(rv.atAsk) ? rv.atAsk : null, lo: Math.min(...vals), hi: Math.max(...vals) };
     }
+    // Only fleets on chain are shown (owner rule 2026-12-05). latest.fleets is the chain read; events.json and the attack
+    // file also name fleets of earlier reads. onChainEvents keeps an event when it names no fleet (starbase events) or
+    // its fleet is in latest.fleets, and trims each event's `vs` list the same way; onChainRows does it for rows keyed
+    // by `a` (the observed-damage file). A `gone` event names a fleet that left the chain, so none survives.
+    const fleetSet = latest => new Set(((latest && latest.fleets) || []).map(f => f.a));
+    function onChainEvents(latest, events) {
+        const on = fleetSet(latest), out = [];
+        for (const e of Array.isArray(events) ? events : []) {
+            if (!e || typeof e !== 'object') continue;
+            if (e.f == null) { out.push(e); continue; }
+            if (!on.has(e.f)) continue;
+            out.push(Array.isArray(e.vs) && e.vs.some(v => !v || !on.has(v.f)) ? Object.assign({}, e, { vs: e.vs.filter(v => v && on.has(v.f)) }) : e);
+        }
+        return out;
+    }
+    function onChainRows(latest, rows) { const on = fleetSet(latest); return (Array.isArray(rows) ? rows : []).filter(r => r && on.has(r.a)); }
+
     const STALE_PRICES_S = 26 * 3600;
     function wealthView(rec, latest) {
         const h = rec && rec.holdings;
@@ -1317,7 +1334,7 @@
         esc, shortAddr, fmt, pct, ago, groupOf, eventGroup, fleetUps, dataAge, projectMined, liveMined, qualityNotes, concentration, concLabel,
         aggregateOwners, careerMax, nearestSystem, destroyedFleets, probableKills, engagements, vsPairs, sideLabel, buildCombat, buildMining, minedSeries, buildFleets,
         miningVerdict, combatVerdict, fleetsVerdict, ownersVerdict, ownerVerdict, asteroidVerdict, build, ownerSeries,
-        cleanName, ownerIndex, displayName, ownerText, walletShort, findOwners, refRange, wealthView, rangeText, hullLabel, STALE_PRICES_S,
+        cleanName, ownerIndex, displayName, ownerText, walletShort, findOwners, refRange, wealthView, rangeText, hullLabel, STALE_PRICES_S, onChainEvents, onChainRows,
         SHIP_HINT_PX_PER_UNIT, SHIP_HULL_LEN, pxPerUnitFromHull, shipHintVisible, bodyTip, stakeLabel, AT_SYSTEM, restPoint, systemMembership, indexBodies, bodyImage, bodyKind, fleetsInSystem, outByRes, buildBody, buildSystem, systemVerdict, bodyVerdict
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

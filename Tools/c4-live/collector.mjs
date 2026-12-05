@@ -700,8 +700,8 @@ export async function discoverReadable(discover, ctl, max = MAX_UNREAD) {
 }
 // Since @aephia/atlas-kit 0.8.0-next.18 an unknown fleet state no longer throws: the fleet comes back with
 // state { kind: 'unrecognized', variant } (kit internal/c4/fleet.js). Such a fleet takes the same leave-out path as a
-// refused account: its address joins ctl.skip, so it is counted in quality.unreadFleets, its saved entry is carried
-// and no `gone` is written; refused + unrecognized together are capped by MAX_UNREAD (over it the pass fails, nothing
+// refused account: its address joins ctl.skip, so it is counted in quality.unreadFleets, its saved entry moves to
+// state.left (a side record no page reads) and no `gone` is written; refused + unrecognized together are capped by MAX_UNREAD (over it the pass fails, nothing
 // written). Returns the fleets that stay; decodeSanity judges only those.
 export function leaveOutUnrecognized(fleetsRaw, ctl, max = MAX_UNREAD) {
   const keep = [], out = [];
@@ -1387,9 +1387,11 @@ export async function collect(pass, deps = {}) {
     const byLc = {};
     for (const f of fleets) if (f.lc > 0) (byLc[f.lc] ??= []).push(f);
     const seenNow = new Set();
+    // prev = what the previous pass knew: the fleets it read, plus the side record of fleets it could not (see `left`)
+    const prev = { ...(state.left && typeof state.left === 'object' && !Array.isArray(state.left) ? state.left : {}), ...state.fleets };
     for (const f of fleets) {
       seenNow.add(f.a);
-      const p = state.fleets[f.a];
+      const p = prev[f.a];
       if (f.lc > 0 && (!p || f.lc > p.lc)) {
         newEvents.push({
           t: f.lc, k: 'combat', f: f.a, n: f.n, o: f.o, fa: f.fa, npc: f.npc, x: f.x, y: f.y,
@@ -1407,15 +1409,19 @@ export async function collect(pass, deps = {}) {
     }
     // A fleet account that closed between runs leaves no state at all (NPC fleets are closed on death).
     // `gone` records it with its last known values; `afterCombat` = it had been in combat recently.
-    // Guard: discovery that returns a truncated (non-empty) set would turn every missing fleet into `gone`
-    // and drop it from state. More than 10 % of the previous fleets vanishing at once is treated as a
-    // suspect read: no gone events, and their state entries are carried forward (see carriedFleets).
-    const carriedFleets = {};
+    // Only fleets read in THIS pass are kept in state.fleets (owner rule 2026-12-05: C4 Live shows on-chain fleets
+    // only). A fleet the read did not return goes to state.left = { address: its last known entry }, a side record
+    // no output file and no page reads. It exists for two things the diff cannot do without a previous entry:
+    //   - a fleet that comes back is compared with what it was (damage, `destroyed`), and is not a `newFleet`;
+    //   - the 10 % guard below still sees a short read on its second and third pass.
+    // Who is in `left`: a fleet on chain that could not be decoded (while it stays so), and a fleet missing in a
+    // suspect pass (dropped with a `gone` on its 3rd miss). A few missing fleets get a `gone` at once and are not kept.
+    const left = {};
     if (!firstRun) {
-      // A fleet that is on chain but could not be decoded has not vanished: no `gone`, its last known entry is kept.
-      for (const a of unread.skip) if (state.fleets[a] && !seenNow.has(a)) carriedFleets[a] = state.fleets[a];
-      const vanished = Object.entries(state.fleets).filter(([a]) => !seenNow.has(a) && !unread.skip.has(a));
-      const prevCount = Object.keys(state.fleets).length;
+      // A fleet that is on chain but could not be decoded has not vanished: no `gone`, its last known entry waits in left.
+      for (const a of unread.skip) if (prev[a] && !seenNow.has(a)) left[a] = prev[a];
+      const vanished = Object.entries(prev).filter(([a]) => !seenNow.has(a) && !unread.skip.has(a));
+      const prevCount = Object.keys(prev).length;
       quality.vanished = vanished.length;
       const goneEvent = (a, p) => {
         if (!p.n) return; // entries from before this field existed carry no identity
@@ -1423,18 +1429,19 @@ export async function collect(pass, deps = {}) {
           hp0: p.hp, hpMax: p.hpMax, afterCombat: p.lc > 0 && p.lc >= state.runAt - 3 * 3600 });
       };
       if (vanished.length > prevCount * 0.10) {
-        // A truncated read is unlikely to miss the SAME fleets three passes running, so a fleet missed on
-        // its 3rd consecutive suspect pass is accepted as gone - otherwise a real mass vanish (an NPC wipe:
-        // NPCs are 18 % of fleets) would keep the guard on forever and suppress every real `gone` after it.
+        // Guard: a truncated (non-empty) discovery would turn every missing fleet into `gone`. A truncated read is
+        // unlikely to miss the SAME fleets three passes running, so a fleet missed on its 3rd consecutive suspect
+        // pass is accepted as gone - otherwise a real mass vanish (a game update, an NPC wipe: NPCs are 18 % of
+        // fleets) would keep the guard on forever and suppress every real `gone` after it.
         quality.suspectDiscovery = true;
         quality.partial = true; // a truncated fleet set must not reach history/owner series as truth
         let accepted = 0;
         for (const [a, p] of vanished) {
           const miss = (p.miss || 0) + 1;
-          if (miss >= 3) { goneEvent(a, p); accepted++; } else carriedFleets[a] = { ...p, miss };
+          if (miss >= 3) { goneEvent(a, p); accepted++; } else left[a] = { ...p, miss };
         }
         log(`WARN ${vanished.length}/${prevCount} fleets vanished in one pass - suspect discovery (marked partial):`,
-          `${Object.keys(carriedFleets).length} carried, ${accepted} accepted as gone after 3 misses`);
+          `${Object.keys(left).length} kept in the side record, ${accepted} accepted as gone after 3 misses`);
       } else {
         for (const [a, p] of vanished) goneEvent(a, p);
       }
@@ -1558,8 +1565,9 @@ export async function collect(pass, deps = {}) {
       state: {
         runAt: nowSec,
         cumAt: quality.partial ? state.cumAt || 0 : nowSec,
-        fleets: { ...carriedFleets, ...Object.fromEntries(fleets.map((f) => [f.a, { lc: f.lc, hp: f.hp, sp: f.sp, k: f.s.kind,
-          n: f.n, o: f.o, fa: f.fa, npc: f.npc, x: f.x, y: f.y, ships: f.ships, hpMax: f.hpMax }])) },
+        fleets: Object.fromEntries(fleets.map((f) => [f.a, { lc: f.lc, hp: f.hp, sp: f.sp, k: f.s.kind,
+          n: f.n, o: f.o, fa: f.fa, npc: f.npc, x: f.x, y: f.y, ships: f.ships, hpMax: f.hpMax }])),
+        ...(Object.keys(left).length ? { left } : {}), // fleets not read this pass that are not gone: side record, never served
         starbases: Object.fromEntries(systems.map((s) => [s.a, { lc: s.lc, hp: s.hp, f: s.f }])),
         asteroidCum,
         ident: nextIdent, // last known name / wallet per owner, with the time each was read

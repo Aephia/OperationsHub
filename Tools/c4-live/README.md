@@ -44,7 +44,7 @@ The leave-out path stays: an account the kit cannot decode is left out of the pa
 `discoverReadable`) and counted in `quality.unreadFleets` / `unreadStakes`. Since 0.8.0-next.18 the kit no longer
 refuses a fleet in an unknown state; it returns it with `state.kind === 'unrecognized'` (and the `variant` number).
 `leaveOutUnrecognized` takes those fleets out before the decode-sanity check and treats them as refused: counted in
-`unreadFleets`, saved entry carried, no `gone`, capped by `MAX_UNREAD` together with the refused accounts (over it
+`unreadFleets`, saved entry moved out of `state.fleets` into `state.left`, no `gone`, capped by `MAX_UNREAD` together with the refused accounts (over it
 the pass fails), with one WARN line naming the count and the variants. Offline check: section [unrecognized]. The live part of
 `Test/c4-collector-check.js` (section [kit-live]) reads every fleet and claim stake on z.ink through the installed
 kit and fails if any is refused or any fleet is in a state the collector does not know: run it after every kit
@@ -131,10 +131,18 @@ see the main README. It is a separate, manual read, not part of the hourly colle
   - A kill in the same second as the destroy stamp is indistinguishable from a build stamp; the `captured`
     event (owner changed to none) covers it.
 - **Suspect discovery**: if more than 10 % of the previous run's fleets vanish at once, the pass is flagged
-  `quality.suspectDiscovery`, emits no `gone` events and keeps those fleets' state, so a truncated
-  discovery cannot fake a mass death. A suspect pass is also marked `partial` (no history point). A fleet
-  missed on 3 consecutive suspect passes is accepted as gone, so a real mass vanish cannot keep the guard on
-  forever. `quality.vanished` always holds the count.
+  `quality.suspectDiscovery` and emits no `gone` events, so a truncated discovery cannot fake a mass death.
+  A suspect pass is also marked `partial` (no history point). `quality.vanished` always holds the count.
+- **Only fleets read in this pass are kept** (owner rule 2026-12-05: C4 Live shows on-chain fleets only).
+  `state.fleets` holds exactly the fleets of the latest read: a fleet the read did not return leaves the saved
+  `state.fleets` at once, whether it vanished or could not be decoded. What such a fleet last was goes to
+  `state.left` (`{ address: last entry }`), a side record that no served file and no page reads. It keeps the
+  diff honest: a fleet that comes back is compared with what it was (damage, `destroyed`, no false `newFleet`),
+  and the 10 % guard still sees a short read on its second and third pass. In it: fleets on chain that cannot
+  be decoded, while they stay so, and fleets missing in a suspect pass, until they return or their 3rd miss
+  (then one `gone`). On the page, `M.onChainEvents` and
+  `M.onChainRows` (c4-ui-model.js) drop every event and observed-damage row whose fleet is not in
+  `latest.fleets`; events that name no fleet (starbase events) stay.
 - **Captured**: a starbase's owner faction changed, including to or from none.
 - **Mined**: each asteroid carries a cumulative counter per resource (`amountMinedUnitsRaw`, shared by every
   fleet on that asteroid). `minedDelta` is the sum of positive deltas over `minedDtSec` seconds. It is empty

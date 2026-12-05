@@ -664,6 +664,9 @@ p.c4-dac-legend.none { display: block; margin: 0.2rem 0 0; font-size: 0.78rem; c
 .c4-me-tag { display: inline-block; margin-left: 0.35em; padding: 0 0.35em; border: 1px solid var(--me); border-radius: 4px; background: rgba(255, 92, 240, 0.14); color: var(--me); font: 700 0.6rem/1.5 'Orbitron', sans-serif; letter-spacing: 0.1em; text-transform: uppercase; font-style: normal; vertical-align: 0.1em; }
 tr:has(.c4-me) > td, li:has(.c4-me) { background: rgba(255, 92, 240, 0.07); }
 tr:has(.c4-me) > :first-child { box-shadow: inset 3px 0 0 var(--me); }
+/* a row that is the visitor's own by its own class (a row with no name in it to carry c4-me): the same tint and edge */
+tr.c4-me > td, tr.c4-me > th, li.c4-me, .c4-bar.c4-me { background: rgba(255, 92, 240, 0.07); }
+tr.c4-me > :first-child, .c4-bar.c4-me { box-shadow: inset 3px 0 0 var(--me); }
 .c4-merow { display: flex; align-items: center; gap: 0.6rem; margin: 0.5rem 0; font-size: 0.82rem; color: var(--text-secondary); }
 .c4-merow.on { color: #fff; }
 .c4-merow .c4-me-tag { margin-left: 0; }
