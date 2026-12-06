@@ -283,6 +283,37 @@ function suite(A, quiet) {
         const Er = {}; A.render(Er, E, { width: 900 });
         ok('fuel card renders its caption with the stake count and the total burn', Er.innerHTML.includes('Stakes by hours of fuel left') && /9 stakes with fuel read/.test(Er.innerHTML) && /burn 7,?200 fuel per hour/.test(Er.innerHTML), (Er.innerHTML.match(/All stakes together[^<]*/) || [''])[0]);
     });
+    // ---- the visitor's own in the charts (2026-12-05): dots, bucket bars, power rows, rate rows
+    [['fixture', F], ['real', realData]].forEach(([tag, D]) => {
+        if (!D) return;
+        safe('mine charts ' + tag, () => {
+            const m = A.build(D.L, D.B), cnt = (h, re) => (h.match(re) || []).length, MARK = /an-dot-me|an-me\b|c4-me/g;
+            const draw = isMine => { const el = { innerHTML: '', className: '', addEventListener() {} }; A.render(el, m, { width: 900, isMine }); return el.innerHTML; };
+            const part = (h, a, b) => h.slice(h.indexOf('id="c4an-' + a + '"'), h.indexOf('id="c4an-' + b + '"'));
+            ok('mine charts ' + tag + ': no mark without a callback or for a stranger', cnt(draw(undefined), MARK) === 0 && cnt(draw(p => p === 'NOBODY'), MARK) === 0);
+            const mf = m.mining.rows.find(r => r.o);
+            if (tag === 'fixture') ok('mine charts fixture: has a mining fleet and a stake with an owner', !!mf && (D.L.stakes || []).some(s => s.o));
+            if (mf) {
+                const h = draw(p => p === mf.o), own = m.mining.rows.filter(r => r.o === mf.o), rich = m.mining.richness.points.filter(p => own.some(r => r.k === p.k)).length;
+                const sec = part(h, 'mining', 'council');
+                ok('mine charts ' + tag + ': one ringed dot per own mining fleet in each dot chart, radius 6, tip says Your fleet', cnt(sec, /an-dot-me/g) === own.length + rich && cnt(sec, /an-dot-me"[^>]* r="6"/g) === own.length + rich && cnt(sec, /<title>Your fleet /g) === own.length + rich && own.length < m.mining.rows.length, cnt(sec, /an-dot-me/g) + ' vs ' + (own.length + rich) + ' of ' + m.mining.rows.length);
+                const sv = sec.slice(sec.indexOf('Fleet size against yield per ship')), one = sv.slice(0, sv.indexOf('</svg>')), at = one.indexOf('an-dot-me');
+                ok('mine charts ' + tag + ': own dots are drawn after every other dot', at > 0 && !/class="an-dot f-\w+"/.test(one.slice(at)));
+            }
+            const so = (D.L.stakes || []).map(s => s.o).find(Boolean), S = m.stakes;
+            if (so) {
+                const h = draw(p => p === so), sec = part(h, 'stakes', 'compare');
+                const eb = S.bldDist.filter(e => e.list.some(x => x.o === so)).length, ek = S.kinds.filter(e => e.list.some(x => x.o === so)).length, ep = S.power.slice(0, 10).filter(p => p.o === so).length;
+                ok('mine charts ' + tag + ': stakes section marks = building-count bars + kind bars + power rows + the one owner bar', cnt(sec, /an-lab an-me/g) === eb + ek + ep + 1 && eb + ek > 0, cnt(sec, /an-lab an-me/g) + ' vs ' + eb + '+' + ek + '+' + ep + '+1');
+                const mineN = (D.L.stakes || []).filter(s => s.o === so).length;
+                ok('mine charts ' + tag + ': the owner bar marked is the visitor\'s stake count, with the label whole', new RegExp('>' + mineN + ' stakes? \\(You\\)<').test(sec), (sec.match(/>[^<>]*stakes? \(You\)</g) || []).join(' | '));
+                ok('mine charts ' + tag + ': every owner sits in exactly one owner bar', S.ownerDist.reduce((t, e) => t + e.os.length, 0) === S.stakeOwners && S.ownerDist.every(e => e.os.length === e.n));
+                const rr = (m.compare.rate ? m.compare.rate.rows : []).filter(r => (r.list || []).some(x => x.o === so));
+                if (rr.length) ok('mine charts ' + tag + ': rate rows that count a stake of the visitor are marked', cnt(part(h, 'compare', 'crafting'), /an-lab an-me/g) > 0);
+                ok('mine charts ' + tag + ': no NaN / undefined in the marked page', !/NaN|undefined/.test(h));
+            }
+        });
+    });
     // ---- every figure against the independent reference
     figures('fixture', F, true);
     if (realData) figures('real', realData, true);
@@ -1947,6 +1978,15 @@ const MUTANTS = [
     ["mine observed: the You tag is dropped", "E(r.n || 'Unnamed fleet') + youTag(ctx, op) + '</th>'", "E(r.n || 'Unnamed fleet') + '</th>'"],
     ["mine observed: the fleet-to-owner callback is dropped from the render context", "isMine: opts.isMine, fleetOwner: opts.fleetOwner };", "isMine: opts.isMine };"],
     ["mine observed: every measured row counts as the visitor's", "ctx.fleetOwner(r.a) : '';", "ctx.fleetOwner(r.a) : 'x'; if (typeof ctx.isMine === 'function' && ctx.isMine('PROF-ME')) op = 'PROF-ME';"],
+    ["mine charts: dots are never ringed", "(p.me ? ' an-dot-me' : '')", "''"],
+    ["mine charts: own dots stay in data order (under the others)", "pts.filter(function (p) { return !p.me; }).concat(pts.filter(function (p) { return p.me; }))", "pts"],
+    ["mine charts: every dot is the visitor's", "var dotMe = function (p) { return mineOf(ctx, rowO[p.k]); }", "var dotMe = function (p) { return typeof ctx.isMine === 'function' && ctx.isMine(m.rows[0].o); }"],
+    ["mine charts: building-count bars are not marked", "k: 'b' + i, mine: anyMine(ctx, e.list) }", "k: 'b' + i }"],
+    ["mine charts: kind bars are not marked", "k: 'k' + i, mine: anyMine(ctx, e.list) }", "k: 'k' + i }"],
+    ["mine charts: the owner bar is not marked", "mine: arr(e.os).some(function (o) { return mineOf(ctx, o); }) }", "mine: false }"],
+    ["mine charts: owners are put in every owner bar", "return String(perOwner[o]) === String(e.k); });", "return true; });"],
+    ["mine charts: the label gets no room for the mark", "var labW = maxLabelPx(rows.map(function (r) { return { label: String(r.label) + (r.mine ? ' (You)' : '') }; }), W, o.labFrac || 0.45)", "var labW = maxLabelPx(rows, W, o.labFrac || 0.45)"],
+    ["mine charts: rate rows are not marked", "var mineRow = anyMine(ctx, r.list);", "var mineRow = false;"],
     ['script tag in output', "return '<div class=\"c4an-chart\">'", "return '<script></script><div class=\"c4an-chart\">'"]
 ];
 

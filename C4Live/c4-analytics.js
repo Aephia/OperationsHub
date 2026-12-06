@@ -352,7 +352,7 @@
             var pw = obj(s.pw);
             if (pw && fin(pw.gen) && fin(pw.use)) {
                 m.has.pw = true;
-                power.push({ sysName: str(s.sysName), a: str(s.a), gen: pw.gen, use: pw.use, net: pw.gen - pw.use });
+                power.push({ sysName: str(s.sysName), a: str(s.a), o: str(s.o), gen: pw.gen, use: pw.use, net: pw.gen - pw.use });
             }
             var cap = obj(s.cap);
             if (cap && fin(cap.used) && fin(cap.total)) {
@@ -400,7 +400,9 @@
         m.prod = rowsOf(prod).map(function (e) { return { r: e.k, uph: e.n }; }).sort(function (a, b) { return b.uph - a.uph || (a.r < b.r ? -1 : 1); });
         m.prodStakes = prodStakes; m.prodTotal = prodTotal;
         var ownerDist = dict(); Object.keys(perOwner).forEach(function (o) { bump(ownerDist, perOwner[o], 1); });
-        m.ownerDist = rowsOf(ownerDist, true); m.stakeOwners = Object.keys(perOwner).length;
+        m.ownerDist = rowsOf(ownerDist, true);
+        m.ownerDist.forEach(function (e) { e.os = Object.keys(perOwner).filter(function (o) { return String(perOwner[o]) === String(e.k); }); });   // the owners in each bar, so the page can mark the visitor's
+        m.stakeOwners = Object.keys(perOwner).length;
         // the total each count chart takes its shares of (the sum of that chart's own rows, so a full row set adds to 100)
         m.tot = { type: sumN(m.byType), tier: sumN(m.byTier), state: sumN(m.byState), bld: sumN(m.bldDist), kinds: sumN(m.kinds), fill: sumArr(m.fill.buckets), fuel: sumArr(m.fuel.buckets), prod: prodTotal, owners: sumN(m.ownerDist) };
         return m;
@@ -917,7 +919,7 @@
         var pt = o.pct > 0 ? o.pct : 0;
         var shr = function (r) { return pt ? r.v / pt * 100 : r.v; };
         var vtx = function (r) { return pt ? pctTxt(shr(r)) : fmt(r.v); };
-        var labW = maxLabelPx(rows, W, o.labFrac || 0.45), valW = 6, cw = o.cw > 0 ? o.cw : 6.2;   // o.cw: px kept per character of the value text
+        var labW = maxLabelPx(rows.map(function (r) { return { label: String(r.label) + (r.mine ? ' (You)' : '') }; }), W, o.labFrac || 0.45), valW = 6, cw = o.cw > 0 ? o.cw : 6.2;   // o.cw: px kept per character of the value text
         rows.forEach(function (r) { valW = Math.max(valW, (vtx(r) + (r.tag ? ' ' + r.tag : '')).length * cw + 8); });
         var plotW = Math.max(40, W - labW - valW), max = 0;
         rows.forEach(function (r) { max = Math.max(max, shr(r)); });
@@ -937,13 +939,13 @@
 
     // diverging bars around zero. rows: [{label, v, tip}]
     function divBars(ctx, rows, o) {
-        var W = ctx.W, labW = maxLabelPx(rows, W, 0.32), side = 44;
+        var W = ctx.W, labW = maxLabelPx(rows.map(function (r) { return { label: String(r.label) + (r.mine ? ' (You)' : '') }; }), W, 0.32), side = 44;
         var plotW = Math.max(60, W - labW - side * 2), max = 0;
         rows.forEach(function (r) { max = Math.max(max, Math.abs(r.v)); });
         var cx = labW + side + plotW / 2, half = plotW / 2, rowH = 22, H = rows.length * rowH + 4, b = '';
         rows.forEach(function (r, i) {
             var y = 2 + i * rowH, len = max > 0 ? Math.abs(r.v) / max * half : 0, pos = r.v >= 0;
-            b += tx(labW - 6, y + 14, clip(r.label, labW - 8), 'an-lab', 'end', ctx);
+            b += tx(labW - 6, y + 14, r.mine ? clip(r.label, labW - 8 - 6 * 7.2) + ' (You)' : clip(r.label, labW - 8), r.mine ? 'an-lab an-me' : 'an-lab', 'end', ctx);
             b += hbar(cx, y + 3, Math.max(len, r.v !== 0 ? 2 : 0), 14, pos ? 1 : -1, pos ? 'f-pos' : 'f-neg', r.tip, ctx);
             var sign = r.v > 0 ? '+' : '';
             b += pos ? tx(cx + len + 5, y + 14, sign + fnum(r.v), 'an-val', 'start', ctx) : tx(cx - len - 5, y + 14, fnum(r.v), 'an-val', 'end', ctx);
@@ -993,8 +995,9 @@
             var d0 = Math.max(xa.lo, ya.lo), d1 = Math.min(xa.hi, ya.hi);
             b += '<line class="an-diag" x1="' + r1(L + axisPos(xa, d0, pw)) + '" y1="' + r1(T + ph - axisPos(ya, d0, ph)) + '" x2="' + r1(L + axisPos(xa, d1, pw)) + '" y2="' + r1(T + ph - axisPos(ya, d1, ph)) + '"/>';
         }
-        pts.forEach(function (p) {
-            b += '<circle class="an-dot f-' + p.fa + '"' + (p.k ? ' data-an-k="' + p.k + '" tabindex="0" role="button" aria-label="' + ctx.esc(p.tip) + '"' : '') + ' cx="' + r1(L + axisPos(xa, p.x, pw) + (p.dx || 0)) + '" cy="' + r1(T + ph - axisPos(ya, p.y, ph)) + '" r="4"><title>' + ctx.esc(p.tip) + '</title></circle>';
+        // the visitor's own dots are drawn last (on top), larger, with the --me ring
+        pts.filter(function (p) { return !p.me; }).concat(pts.filter(function (p) { return p.me; })).forEach(function (p) {
+            b += '<circle class="an-dot f-' + p.fa + (p.me ? ' an-dot-me' : '') + '"' + (p.k ? ' data-an-k="' + p.k + '" tabindex="0" role="button" aria-label="' + ctx.esc(p.tip) + '"' : '') + ' cx="' + r1(L + axisPos(xa, p.x, pw) + (p.dx || 0)) + '" cy="' + r1(T + ph - axisPos(ya, p.y, ph)) + '" r="' + (p.me ? 6 : 4) + '"><title>' + ctx.esc(p.tip) + '</title></circle>';
         });
         b += tx(L + pw / 2, H - 3, o.xTitle, 'an-axt', 'middle', ctx);
         return svg(ctx, W, H, o.label || 'Scatter chart', b + '<text class="c4an-tx an-axt" text-anchor="middle" transform="rotate(-90 11 ' + r1(T + ph / 2) + ')" x="11" y="' + r1(T + ph / 2) + '">' + ctx.esc(o.yTitle) + '</text>');
@@ -1079,7 +1082,7 @@
             rows = rows.filter(function (r) { return !(r.kind === 'tier' && split[r.tier]); }).sort(function (a, b) { var sv = function (r) { return per ? perUsd(r) : r.v; }; return sv(b) - sv(a) || (lab(a) < lab(b) ? -1 : lab(a) > lab(b) ? 1 : 0); });
         }
         var W = ctx.W, IND = 14, rowH = 22, H = rows.length * rowH + 4, b = '';
-        var labW = maxLabelPx(rows.map(function (r) { return { label: lab(r) + (r.kind === 'ext' && !flat ? '    ' : '') }; }), W, day ? (flat ? 0.42 : 0.36) : 0.5), valW = 6, max = 0;   // daily rows carry longer text: the names give way (less so on the one-line-per-tier layout, whose stake labels are longer)
+        var labW = maxLabelPx(rows.map(function (r) { return { label: lab(r) + (r.kind === 'ext' && !flat ? '    ' : '') + (anyMine(ctx, r.list) ? ' (You)' : '') }; }), W, day ? (flat ? 0.42 : 0.36) : 0.5), valW = 6, max = 0;   // daily rows carry longer text: the names give way (less so on the one-line-per-tier layout, whose stake labels are longer)
         if (!flat) {   // largest daily total first; a tier keeps its extractor rows under it (the rows arrive largest median first)
             var groups = [];
             rows.forEach(function (r) { if (r.kind === 'ext' && groups.length) groups[groups.length - 1].push(r); else groups.push([r]); });
@@ -1092,7 +1095,8 @@
         rows.forEach(function (r, i) {
             var y = 2 + i * rowH, len = max > 0 ? val(r) / max * plotW : 0, ind = r.kind === 'ext' && !flat ? IND : 0;
             var tip = (r.kind === 'model' ? r.model : r.kind === 'ext' ? r.full : r.label) + ': ' + (day ? fnum(r.day) + ' a day in total, median ' + fnum(r.v * DAY) + ' a day per ' : per ? perFmt(val(r)) + ' units a day per dollar of origination price ($' + fnum(r.usd) + '), median ' + fnum(r.v) + ' per second per ' : 'median ' + fnum(r.v) + ' per second per ') + (r.kind === 'model' ? 'ship' : 'stake') + ', ' + plural(r.n, r.kind === 'model' ? 'fleet' : 'stake');
-            b += tx(2 + ind, y + 14, clip(lab(r), labW - 8 - ind), 'an-lab', 'start', ctx);
+            var mineRow = anyMine(ctx, r.list);   // a fleet or stake of the visitor's is counted in this row
+            b += tx(2 + ind, y + 14, mineRow ? clip(lab(r), labW - 8 - ind - 6 * 7.2) + ' (You)' : clip(lab(r), labW - 8 - ind), mineRow ? 'an-lab an-me' : 'an-lab', 'start', ctx);
             b += hbar(labW, y + 3, Math.max(len, val(r) > 0 ? 2 : 0), 14, 1, r.kind === 'model' ? 'f-s1' : 'f-s2', '', ctx);
             b += tx(labW + Math.max(len, 0) + 6, y + 14, vt(r), 'an-val', 'start', ctx);
             b += '<rect class="an-hit" data-an-k="' + r.k + '" tabindex="0" role="button" aria-label="' + ctx.esc(tip) + '" x="0" y="' + y + '" width="' + W + '" height="' + rowH + '"><title>' + ctx.esc(tip) + '</title></rect>';
@@ -1104,6 +1108,7 @@
     function shortAddr(a) { a = String(a); return a.length > 12 ? a.slice(0, 4) + '...' + a.slice(-4) : a; }
     // what is the visitor's own: o.isMine(profile) is a plain callback from the page (no hub profile code in this file)
     function mineOf(o, p) { return !!(p && o && typeof o.isMine === 'function' && o.isMine(p)); }
+    function anyMine(o, list) { return arr(list).some(function (e) { return obj(e) && mineOf(o, e.o); }); }
     function youTag(o, p) { return mineOf(o, p) ? '<i class="c4-me-tag">You</i>' : ''; }
     function pickBtn(o, kind, id, text) {
         if (!o.canPick || !id) return o.esc(text);
@@ -1306,8 +1311,10 @@
         // scatter: ships vs yield per ship
         var maxShips = 0; m.scatter.forEach(function (p) { maxShips = Math.max(maxShips, p.ships); });
         var lo = Infinity, hi = 0; m.scatter.forEach(function (p) { lo = Math.min(lo, p.yps); hi = Math.max(hi, p.yps); });
+        var rowO = dict(); m.rows.forEach(function (r) { rowO[r.k] = r.o; });
+        var dotMe = function (p) { return mineOf(ctx, rowO[p.k]); }, yours = function (p) { return dotMe(p) ? 'Your fleet ' : ''; };
         var pts = m.scatter.map(function (p, i) {
-            return { x: p.ships, y: p.yps, fa: p.fa, k: p.k, dx: ((i * 7) % 5 - 2) * 1.6, tip: (p.n || 'fleet') + ': ' + plural(p.ships, 'ship') + ', ' + fnum(p.yps) + ' per ship per second' };
+            return { x: p.ships, y: p.yps, fa: p.fa, k: p.k, me: dotMe(p), dx: ((i * 7) % 5 - 2) * 1.6, tip: yours(p) + (p.n || 'fleet') + ': ' + plural(p.ships, 'ship') + ', ' + fnum(p.yps) + ' per ship per second' };
         });
         var present = FACS.filter(function (f) { return m.scatter.some(function (p) { return p.fa === f; }); });
         var c2 = chart('', facLegend(present) + scatter(ctx, pts, { xAxis: linAxis(maxShips + 0.5, true), yAxis: logAxis(lo, hi), xTitle: 'ships in the fleet', yTitle: 'units per second per ship', label: 'Fleet size against yield per ship' }),
@@ -1318,7 +1325,7 @@
             var bl = Infinity, bh = 0;
             rc.points.forEach(function (p) { bl = Math.min(bl, p.base, p.ups); bh = Math.max(bh, p.base, p.ups); });
             var ax = logAxis(bl, bh);
-            c3 = chart('', facLegend(FACS.filter(function (f) { return rc.points.some(function (p) { return p.fa === f; }); })) + scatter(ctx, rc.points.map(function (p) { return { x: p.base, y: p.ups, fa: p.fa, k: p.k, tip: (p.n || 'fleet') + ': base ' + fnum(p.base) + ', actual ' + fnum(p.ups) + ' per second' }; }),
+            c3 = chart('', facLegend(FACS.filter(function (f) { return rc.points.some(function (p) { return p.fa === f; }); })) + scatter(ctx, rc.points.map(function (p) { return { x: p.base, y: p.ups, fa: p.fa, k: p.k, me: dotMe(p), tip: yours(p) + (p.n || 'fleet') + ': base ' + fnum(p.base) + ', actual ' + fnum(p.ups) + ' per second' }; }),
                 { xAxis: ax, yAxis: ax, diag: true, xTitle: 'base stat (units per second)', yTitle: 'actual yield (units per second)', label: 'Base mining stat against actual yield' }),
                 'Dot = one mining fleet, both log scales; the diagonal is actual equal to base; median actual over base ' + fnum(rc.medianRatio) + '; ' + plural(rc.points.length, 'fleet') + ' with a base stat (' + rc.excluded + ' without), ' + plural(m.fleetsRead, 'fleet') + ' read.');
         } else c3 = chart('', note('No mining fleet reports a base stat.'), plural(m.fleetsRead, 'fleet') + ' read.');
@@ -1509,9 +1516,9 @@
         // buildings
         var bs = s.bldSource === 'bl' ? 'buildings counted from the building list (quantity included)' : 'the building count each stake reports (' + FRESH + ' for kinds)';
         var P2 = isPct('stakes-bld');
-        var bld = s.bldN ? shareChart(ctx, P2, 'Buildings per stake', s.bldDist.map(function (e, i) { return { label: plural(Number(e.k), 'building'), v: e.n, k: 'b' + i }; }), { cls: 'f-s2', fmt: cnt, label: 'Stakes by number of buildings' },
+        var bld = s.bldN ? shareChart(ctx, P2, 'Buildings per stake', s.bldDist.map(function (e, i) { return { label: plural(Number(e.k), 'building'), v: e.n, k: 'b' + i, mine: anyMine(ctx, e.list) }; }), { cls: 'f-s2', fmt: cnt, label: 'Stakes by number of buildings' },
             'Stakes with each building count (pick a row for the stakes behind it); ' + plural(s.bldN, 'stake') + ' with a count, ' + base + '; ' + bs + '.', T.bld, plural(T.bld, 'claim stake') + ' with a building count') : chart('Buildings per stake', note('No stake reports its buildings.'), base + '.');
-        var kinds = s.has.bl ? shareChart(ctx, P2, 'Building kinds installed', s.kinds.map(function (e, i) { return { label: pretty(e.k), v: e.n, k: 'k' + i }; }), { cls: 'f-s2', fmt: cnt, label: 'Buildings by kind' },
+        var kinds = s.has.bl ? shareChart(ctx, P2, 'Building kinds installed', s.kinds.map(function (e, i) { return { label: pretty(e.k), v: e.n, k: 'k' + i, mine: anyMine(ctx, e.list) }; }), { cls: 'f-s2', fmt: cnt, label: 'Buildings by kind' },
             'Buildings of each kind across all stakes (quantity counted; pick a row for the five stakes with the most); ' + plural(s.kinds.reduce(function (t, e) { return t + e.n; }, 0), 'building') + ' on ' + base + '.', T.kinds, plural(T.kinds, 'building'))
             : chart('Building kinds installed', note('Kinds ' + FRESH + '.'), base + '.');
         cards.push(card('Buildings', bld + kinds, s.bldN || s.has.bl ? 'stakes-bld' : null));
@@ -1519,7 +1526,7 @@
         var pw;
         if (s.has.pw) {
             var shown = s.power.slice(0, 10);
-            pw = chart('Power generated minus used', divBars(ctx, shown.map(function (p) { return { label: (p.sysName || 'stake') + ' ' + p.a.slice(0, 4), v: p.net, tip: (p.sysName || 'stake') + ': generates ' + fnum(p.gen) + ', uses ' + fnum(p.use) }; }), { label: 'Power surplus and deficit per stake' }),
+            pw = chart('Power generated minus used', divBars(ctx, shown.map(function (p) { return { label: (p.sysName || 'stake') + ' ' + p.a.slice(0, 4), v: p.net, mine: mineOf(ctx, p.o), tip: (p.sysName || 'stake') + ': generates ' + fnum(p.gen) + ', uses ' + fnum(p.use) }; }), { label: 'Power surplus and deficit per stake' }),
                 'Surplus (right) or deficit (left) in power units, the ' + shown.length + ' stakes furthest from zero; ' + plural(s.powerSurplus, 'stake') + ' in surplus, ' + plural(s.powerDeficit, 'stake') + ' in deficit, ' + plural(s.power.length, 'stake') + ' with power read.');
             pw = legend([['f-pos', 'Surplus'], ['f-neg', 'Deficit']]) + pw;
         } else pw = chart('Power generated minus used', note('Power ' + FRESH + '.'), base + '.');
@@ -1534,7 +1541,7 @@
             T.prod, fnum(T.prod) + ' units per hour from all ' + plural(s.prod.length, 'resource'), true)
             : chart('Production per hour', note('No stake produces anything in this read.'), plural(s.prodStakes, 'stake') + ' with production read.'))
             : chart('Production per hour', note('Production ' + FRESH + '.'), base + '.');
-        var od = shareChart(ctx, isPct('stakes-out'), 'Stakes per owner', s.ownerDist.map(function (e) { return { label: plural(Number(e.k), 'stake'), v: e.n }; }), { cls: 'f-s2', fmt: cnt, label: 'Owners by number of stakes' },
+        var od = shareChart(ctx, isPct('stakes-out'), 'Stakes per owner', s.ownerDist.map(function (e) { return { label: plural(Number(e.k), 'stake'), v: e.n, mine: arr(e.os).some(function (o) { return mineOf(ctx, o); }) }; }), { cls: 'f-s2', fmt: cnt, label: 'Owners by number of stakes' },
             'Owners holding each number of stakes; ' + plural(s.stakeOwners, 'owner') + ' hold ' + base + '.', T.owners, plural(T.owners, 'owner'));
         var fu;
         if (!s.has.use) fu = chart('Fuel left', note('Fuel burn ' + FRESH + '.'), base + '.');

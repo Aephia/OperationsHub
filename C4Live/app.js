@@ -774,7 +774,7 @@
         if (!old || !m._c4an) { if (S.tab === 'analytics') paintAnalytics(); return; }
         try {
             const tmp = document.createElement('div'), model = anBuild(A);
-            A.render(tmp, model, { width: S.an.w || m.clientWidth || 360, reducedMotion: true, esc });
+            A.render(tmp, model, { width: S.an.w || m.clientWidth || 360, reducedMotion: true, esc, isMine: anIsMine, fleetOwner: fleetOwnerOf });   // the same "yours" marks as the full paint
             const fresh = tmp.querySelector('#c4an-' + id);
             if (fresh) { old.replaceWith(fresh); m._c4an.model[id] = model[id]; }
         } catch (e) { console.warn('C4 Live: ' + id + ' section', e); }
@@ -794,13 +794,14 @@
         if (fleetOwnerFor !== S.latest) { fleetOwnerFor = S.latest; fleetOwnerIdx = new Map(((S.latest && S.latest.fleets) || []).map(f => [f.a, f.o])); }
         return fleetOwnerIdx.get(a) || '';
     }
+    const anIsMine = p => !!p && S.mine.has(p);
     function paintAnalytics() {
         const A = window.C4Analytics, m = $('#c4AnMount');
         if (!A || !m || !S.latest) return;
         // the pane may be hidden (clientWidth 0) while another tab fades out: use the width the dock is heading for
         const w = m.clientWidth > 0 ? m.clientWidth : Math.max(240, (S.dock.collapsed ? S.dock.w : dockW()) - 2 * 13 - 2);
         const main = $('#c4Main'), top = main ? main.scrollTop : 0;
-        try { A.render(m, anBuild(A), { width: w, reducedMotion: RM.matches, esc, onPick: anPick, onOpen: anOpen, onRetry: anRetry, isMine: p => !!p && S.mine.has(p), fleetOwner: fleetOwnerOf }); S.an.w = m.clientWidth > 0 ? m.clientWidth : w; }
+        try { A.render(m, anBuild(A), { width: w, reducedMotion: RM.matches, esc, onPick: anPick, onOpen: anOpen, onRetry: anRetry, isMine: anIsMine, fleetOwner: fleetOwnerOf }); S.an.w = m.clientWidth > 0 ? m.clientWidth : w; }
         catch (e) { console.warn('C4 Live: analytics failed', e); m.innerHTML = note('The analytics charts could not be drawn from this data.'); }
         if (main) main.scrollTop = top;
     }

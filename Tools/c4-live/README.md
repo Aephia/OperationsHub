@@ -133,6 +133,16 @@ see the main README. It is a separate, manual read, not part of the hourly colle
 - **Suspect discovery**: if more than 10 % of the previous run's fleets vanish at once, the pass is flagged
   `quality.suspectDiscovery` and emits no `gone` events, so a truncated discovery cannot fake a mass death.
   A suspect pass is also marked `partial` (no history point). `quality.vanished` always holds the count.
+- **The visitor's own rows are marked** (owner ask 2026-12-05). The page keeps the picked profile's player keys in
+  `S.mine`. A row that prints an owner name is lit by CSS (`:has(.c4-me)`); rows and bars without a name carry the
+  `c4-me` class themselves. The Analytics module knows nothing about profiles: the page hands it two callbacks,
+  `isMine(profile)` and `fleetOwner(fleetAddress)`, and BOTH `A.render` calls in `app.js` must pass them. The second
+  call (`swapSection`, the off-screen redraw of Crafting, Combat and Scanning when their own read lands) once did not,
+  and nothing in those sections was ever lit. In the charts: an own mining fleet is a larger dot with the `--me` ring,
+  drawn on top (`an-dot-me`); a bar that counts a stake or fleet of the visitor ends its label with "(You)" (`an-me`):
+  buildings per stake, building kinds, stakes per owner, power per stake, and the ship and stake rate rows.
+  Charts that are only totals (planet type, tier, state, storage, fuel, council rank) have no mark.
+  Checks: `Test/c4-analytics-check.js` ("mine charts"), `Test/c4-panel-check.js` scenario F.
 - **Only fleets read in this pass are kept** (owner rule 2026-12-05: C4 Live shows on-chain fleets only).
   `state.fleets` holds exactly the fleets of the latest read: a fleet the read did not return leaves the saved
   `state.fleets` at once, whether it vanished or could not be decoded. What such a fleet last was goes to

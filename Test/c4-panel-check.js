@@ -469,6 +469,32 @@ async function main() {
             res['own rows: in the picked profile\'s own drawer every fleet row carries c4-me (' + dr.me + ' of ' + dr.n + ')'] = dr.n >= 1 && dr.me === dr.n;
             res['own rows: no page errors'] = p1.errors.length === 0;
         } finally { await p1.ctx.close(); }
+        // The Analytics tab: the Combat section is drawn a second time, off-screen, when its own read lands (swapSection). That
+        // second draw must carry the same marks; on 2026-12-05 it did not, and nothing in Combat, Scanning or Crafting was ever lit.
+        // The visitor here is the owner of a player fleet that the measured damage file names and the read still holds.
+        const box = {};
+        require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'Data', 'c4-combat-observed-data.js'), 'utf8') + ';this.o = c4CombatObserved;', box);
+        const ownerOf = new Map((FX.L.fleets || []).map(f => [f.a, f]));
+        const hit = ((box.o && box.o.rows) || []).map(r => ownerOf.get(r.a)).find(f => f && f.o && !f.npc && (FX.L.owners || []).some(o => o.p === f.o && !o.npc));
+        res['own rows analytics control: the measured damage file names a player fleet of this read'] = !!hit;
+        if (!hit) return res;
+        const anMarks = page => page.evaluate(() => ({ rows: document.querySelectorAll('#c4an-combat .c4an-tbl th[scope="row"]').length, me: document.querySelectorAll('#c4an-combat .c4an-tbl th[scope="row"].c4-me').length, tags: document.querySelectorAll('#c4an-combat .c4-me-tag').length, dots: document.querySelectorAll('#c4an-mining .an-dot').length, dotsMe: document.querySelectorAll('#c4an-mining .an-dot.an-dot-me').length, lab: document.querySelectorAll('#c4AnMount .c4an-tx.an-lab.an-me').length }));
+        const combatDrawn = page => page.waitForFunction(() => document.querySelectorAll('#c4an-combat .c4an-tbl th[scope="row"]').length > 0 && !/Loading the chain/.test(document.querySelector('#c4an-combat').innerText), null, { timeout: 20000 }).then(() => true, () => false);
+        for (const [who, storage] of [['nobody', null], ['owner', { 'hub.profile.v1': JSON.stringify({ v: 1, wallet: '', profile: hit.o, c4: [] }) }]]) {
+            const p2 = await open('', storage ? { storage } : {});
+            try {
+                await openTab(p2.page, 'analytics'); await expandAllApi(p2.page);
+                const drawn = await combatDrawn(p2.page); await sleep(400);
+                const a = await anMarks(p2.page);
+                if (who === 'nobody') res['own rows analytics: with nobody picked the Combat section draws its measured rows and nothing in the tab is marked (' + a.rows + ' rows)'] = drawn && a.rows >= 2 && a.me === 0 && a.tags === 0 && a.dotsMe === 0 && a.lab === 0;
+                else {
+                    const mineMining = (FX.L.fleets || []).filter(f => f.o === hit.o && f.s && f.s.kind === 'mining' && f.mine && f.mine.ups > 0 && f.ships > 0).length;
+                    res['own rows analytics: after the Combat section has loaded, the picked owner\'s measured rows carry c4-me and the You tag, and not every row does (' + a.me + ' of ' + a.rows + ')'] = drawn && a.me >= 1 && a.me < a.rows && a.tags >= a.me;
+                    res['own rows analytics: the picked owner\'s mining fleets are ringed dots, the others are not (' + a.dotsMe + ' ringed, ' + mineMining + ' own mining fleets with a yield)'] = mineMining === 0 ? a.dotsMe === 0 : (a.dotsMe >= mineMining && a.dotsMe < a.dots);
+                    res['own rows analytics: no page errors'] = p2.errors.length === 0;
+                }
+            } finally { await p2.ctx.close(); }
+        }
         return res;
     }
 
@@ -518,6 +544,7 @@ async function main() {
         ['own rows: the asteroid row is never marked', t => t.replace("a => `<tr${a.owners.some(x => S.mine.has(x.p)) ? ' class=\"c4-me\"' : ''} data-ast", "a => `<tr data-ast"), scenF, /an asteroid row where the picked profile mines carries c4-me/, rF],
         ['own rows: every asteroid row is marked', t => t.replace("a => `<tr${a.owners.some(x => S.mine.has(x.p)) ?", "a => `<tr${true ?"), scenF, /an asteroid row where the picked profile mines carries c4-me/, rF],
         ['own rows: the owner drawer fleet rows are not marked', t => t.replace('fl.map(f => `<li${meAttr(p)} data-fx', 'fl.map(f => `<li data-fx'), scenF, /in the picked profile's own drawer every fleet row carries c4-me/, rF],
+        ['own rows: a section redrawn after its own read loses the marks (swapSection without the visitor callbacks)', t => t.replace('reducedMotion: true, esc, isMine: anIsMine, fleetOwner: fleetOwnerOf });', 'reducedMotion: true, esc });'), scenF, /after the Combat section has loaded, the picked owner's measured rows carry c4-me/, rF],
         ['own rows: nobody picked still marks (S.mine ignored in meAttr)', t => t.replace("const meAttr = p => !!p && S.mine.has(p) ?", "const meAttr = p => !!p ?").replace("me: S.mine.has(o.p), val: `${M.fmt(o.ups)}", "me: true, val: `${M.fmt(o.ups)}"), scenF, /with nobody picked no row, bar or tag/, rF]
     ];
     for (const [name, fn, scen, rx, base0, kind] of NEG) {
