@@ -772,7 +772,10 @@
         var con = arr(G.contributors).filter(obj).filter(function (c) { return fin(c.units) && c.units > 0; }).map(function (c) {
             // res: the same units by resource (absent in a copy read before 2026-11-25: the row then shows the total only)
             var res = arr(c.res).filter(function (r) { return obj(r) && fin(r.q) && r.q > 0; }).map(function (r) { return { n: str(r.n) || (fin(r.id) && r.id ? 'resource ' + r.id : 'unknown resource'), q: r.q }; });
-            return { player: plName(c.p), p: str(c.p), system: sysName(str(c.sys)), units: c.units, res: res };
+            // refunded: a delivery the program gave back (not counted in units or res; absent before 2026-12-07)
+            var refRes = arr(c.refundedRes).filter(function (r) { return obj(r) && fin(r.q) && r.q > 0; }).map(function (r) { return { n: str(r.n) || (fin(r.id) && r.id ? 'resource ' + r.id : 'unknown resource'), q: r.q }; });
+            var refunded = fin(c.refunded) && c.refunded > 0 ? { q: c.refunded, res: refRes } : null;
+            return { player: plName(c.p), p: str(c.p), system: sysName(str(c.sys)), units: c.units, res: res, refunded: refunded };
         }).sort(function (x, y) { return y.units - x.units || (x.player < y.player ? -1 : x.player > y.player ? 1 : 0); });
         var mod = obj(G.module) || {};
         var bill = arr(mod.bill).filter(function (b) { return obj(b) && fin(b.q) && b.q > 0; }).map(function (b) { return { n: str(b.n) || ('resource ' + b.id), q: b.q }; });
@@ -1475,11 +1478,13 @@
             var CSHOW = 20, noRes = g.contrib.some(function (c) { return !c.res.length; });
             cons = '<div class="c4an-tw"><table class="c4an-tbl c4an-fit c4an-who"><thead><tr><th scope="col">Player</th><th scope="col">System</th><th scope="col">Resources put in</th><th scope="col">Units</th></tr></thead><tbody>' +
                 g.contrib.slice(0, CSHOW).map(function (c) {
-                    return '<tr><th scope="row"' + (mineOf(ctx, c.p) ? ' class="c4-me"' : '') + '>' + E(c.player) + youTag(ctx, c.p) + '</th><td class="c4an-l">' + E(c.system) + '</td><td class="c4an-l">' + (c.res.length ? c.res.map(function (r) { return E(r.n) + ' ' + E(fnum(r.q)); }).join(', ') : '-') + '</td><td>' + E(fnum(c.units)) + '</td></tr>';
+                    return '<tr><th scope="row"' + (mineOf(ctx, c.p) ? ' class="c4-me"' : '') + '>' + E(c.player) + youTag(ctx, c.p) + '</th><td class="c4an-l">' + E(c.system) + '</td><td class="c4an-l">' + (c.res.length ? c.res.map(function (r) { return E(r.n) + ' ' + E(fnum(r.q)); }).join(', ') : '-') +
+                        (c.refunded ? '<br><small class="c4an-refund">' + (c.refunded.res.length ? c.refunded.res.map(function (r) { return E(fnum(r.q)) + ' ' + E(r.n); }).join(', ') : E(fnum(c.refunded.q)) + ' units') + ' refunded</small>' : '') + '</td><td>' + E(fnum(c.units)) + '</td></tr>';
                 }).join('') + '</tbody></table></div>';
         }
         cards.push(card('Governance modules', mc + chart('What a module costs', bl, tier || 'The full bill, once per system.') +
-            chart('Who put what where', cons, !g.contrib.length ? 'Resources players put into governance modules.' : 'Resources each player put into the governance module of a system, most units first' + (g.contrib.length > 20 ? ', first 20 of ' + g.contrib.length + ' rows' : '') + '.' + (noRes ? ' A dash: this copy of the data was read before the split by resource existed; refresh to read it.' : ''))));
+            chart('Who put what where', cons, !g.contrib.length ? 'Resources players put into governance modules.' : 'Resources each player put into the governance module of a system, most units first' + (g.contrib.length > 20 ? ', first 20 of ' + g.contrib.length + ' rows' : '') + '.' + (noRes ? ' A dash: this copy of the data was read before the split by resource existed; refresh to read it.' : '') +
+            (g.contrib.slice(0, 20).some(function (c) { return c.refunded; }) ? ' A delivery the module gave back is shown small as refunded and is not counted in the units.' : ''))));
         // 4. voting power
         var v = g.voters, vc;
         if (!v.issued && !v.allocated && !v.top.length) vc = note('No voting power is recorded in this read.');

@@ -6,15 +6,24 @@
 // Three engines here, no invented scores (a fourth, Loadout, lives in deck-loadout.js on the Ship Explorer calculator):
 //   ResearchModel - what a node needs (prerequisite closure, track levels -> XP, points, ATLAS, tokens) and what it
 //                   gates (recipes, stake buildings, stake tiers, hab tiers, ship sizes)
-//   StakeEngine   - one same-tier claim stake on one planet: hubs follow what is placed, crew quarters and power
+//   StakeEngine   - one claim stake on one planet, holding buildings of its tier and lower: hubs follow what is placed, crew quarters and power
 //                   plants are added until crew and power balance, the slot count decides whether it fits;
-//                   production per TICK (extractors + the central hub's passive extraction on this planet's deposits,
-//                   processors run at full supply: inputs taken from what the stake makes, the shortfall hauled in)
+//                   production per SECOND (extractors + the central hub's passive extraction on this planet's deposits,
+//                   processors run at full supply: inputs taken from what the stake makes, the shortfall hauled in).
+//                   ON THE CHAIN since 2026-12-07 when Data/stake-chain-data.js, Data/stake-bodies-data.js and
+//                   Utils/StakeOutput.js are loaded (engine.chain): the chain's building rows, the planet's chain richness
+//                   and ceiling, the chain's fuel rule (Test/command-deck-chain-check.js: every expressible live stake exact)
 //   Empire        - many stakes + mining fleets against a production plan's bill: who supplies what, how long
-// UNITS: a stake rate is per TICK, a ship's mining rate is per SECOND, and the tick length is in no source. Every
-// figure that mixes the two takes the tick length as an input.
-// Owner rules applied: a stake is bought per tier and holds tier-N buildings only; belts hold no stake; the central
-// hub yields only raws the planet has a deposit of; release status is never surfaced.
+// UNITS: a stake rate is per TICK and a tick is one second (TICK_S below, a fixed fact, not a setting); a ship's
+// mining rate is per SECOND. Totals are shown per hour (x 3,600).
+// Owner rules applied: a stake is bought per tier and never upgraded; it holds buildings of its tier and LOWER (the
+// chain's rule, read 2026-12-04, overturning the 2026-09-27 "tier-N buildings only"; owner 2026-12-07: "we should be
+// able to allow low tier buildings"); belts hold no stake; the central hub yields only raws the planet has a deposit
+// of; release status is never surfaced.
+// A SAVED STAKE'S EXTRACTORS (alloc, 2026-12-07): raw -> n means n extractors AT THE STAKE'S TIER (the only shape
+// before lower tiers, so every older save reads the same); raw -> { "<tier>": n, ... } names the tier of each stack
+// (e.g. a Tier 3 stake: { "copper-ore": { "1": 6, "2": 2 } }). StakeEngine.stacks() reads both, packAlloc() writes
+// the number form whenever a raw has only stake-tier extractors, so an unchanged old plan saves byte-identical.
 (function () {
     'use strict';
 
@@ -433,9 +442,23 @@
 
     // -------------------------------------------------------------------------------------------- claim stakes
     class StakeEngine {
-        constructor(buildingData, resourceModel, planetData) {
+        // ON THE CHAIN (2026-12-07, owner rule 2026-11-29: the chain outranks the export). chainInputs = { stakeChain
+        // (Data/stake-chain-data.js), stakeBodies (Data/stake-bodies-data.js), StakeOutput (Utils/StakeOutput.js) }.
+        // Not passed (undefined): read from window.stakeChain / window.stakeBodies / window.StakeOutput. Passed as null or
+        // {} (or any of the three missing): the export fallback. this.chain is true only with all three present; then
+        // every building row carries the chain's slots, power, crew, crew slots, storage and per-second rates (overlay
+        // below), stake slots are the chain's, production() goes through StakeOutput.compute and a building with no
+        // chain row is left out (this.chainInfo.missed; 0 of 1,625 on the 2026-11-29 tables). this.chain false: the
+        // export rows exactly as before this change (the page shows the flag).
+        constructor(buildingData, resourceModel, planetData, chainInputs) {
             const B = buildingData || {};
-            this.bl = B.buildings || [];
+            const W = typeof window !== 'undefined' ? window : {};
+            const ci = chainInputs === undefined ? { stakeChain: W.stakeChain, stakeBodies: W.stakeBodies, StakeOutput: W.StakeOutput } : (chainInputs || {});
+            const SC = ci.stakeChain, SBd = ci.stakeBodies, SO = ci.StakeOutput;
+            this.chain = !!(SC && SC.buildings && SBd && SBd.meta && SBd.bodies && SO && typeof SO.compute === 'function' && typeof SO.fromBundle === 'function');
+            this.SO = this.chain ? SO : null; this.SB = this.chain ? SBd : null;
+            this.chainInfo = { matched: 0, missed: [], renamed: [] };
+            this.bl = this.chain ? this._overlay(B.buildings || [], SC) : (B.buildings || []);
             this.by = new Map(this.bl.map(b => [b.id, b]));
             this.rm = resourceModel;
             this.slots = {};
@@ -443,6 +466,7 @@
             // (cultivation hub; the organic extractors stand only there). Slots are per kind and tier
             this.slotsCult = {};
             (B.claimStakeDefinitions || []).forEach(d => { if (d.id.startsWith('claim-stake-')) this.slots[d.tier] = d.slots; else if (d.id.startsWith('cultivation-stake-')) this.slotsCult[d.tier] = d.slots; });
+            if (this.chain && SC.stakes) Object.values(SC.stakes).forEach(d => { const m = /^(Claim|Cultivation) Stake Tier (\d)$/.exec(String(d.name)); if (m && Number.isInteger(d.slots)) (m[1] === 'Claim' ? this.slots : this.slotsCult)[+m[2]] = d.slots; });
             // extractors by the raw they extract, processors by tier
             this.extractors = new Map(); this.processors = new Map();
             this.bl.forEach(b => {
@@ -478,6 +502,41 @@
                 deposits.forEach((d, raw) => { (this._bodies.get(raw) || this._bodies.set(raw, []).get(raw)).push(pl); });
             }));
         }
+        // export rows -> the same rows with the chain's figures (the Stake Builder's overlay, ClaimStakeExplorer/construction.js:
+        // name key = lowercase with every non [a-z0-9] removed, "<name> Tier <tier>" then "<name>"). Rates stay keyed by the
+        // Deck's resource ids, per SECOND (chain ps = raw / 1,024); chainExtract / chainNet keep the chain's own rows
+        // ({ r: chain cargo name, raw: units per 1,024 s }) for StakeOutput, chainIds maps chain cargo name -> Deck id.
+        // A chain cargo whose slug is not one of the export row's keys (15 processors on 2026-11-29: Alpha Strike Serum
+        // Processor makes "Berserker Serum", Mineral Metabolizer Processor "Cryo-Metabolic Stimulant", ...) keeps the export's
+        // id when exactly one export key of the same sign is left to pair with (listed in chainInfo.renamed), else its slug.
+        // The export's fuel rates are dropped: the chain's rows carry no Fuel, the burn is the stake's (StakeOutput R4).
+        _overlay(list, SC) {
+            const key = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+            const raw = ps => Math.round(Number(ps) * 1024);
+            const out = [];
+            list.forEach(b => {
+                const c = SC.buildings[key(b.name + ' Tier ' + b.tier)] || SC.buildings[key(b.name)];
+                if (!c) { this.chainInfo.missed.push(b.id); return; }
+                this.chainInfo.matched++;
+                const ids = new Map(), exp = new Set(Object.keys(b.resourceExtractionRate || {}).concat(Object.keys(b.resourceRate || {}))), left = [];
+                (c.extract || []).concat(c.net || []).forEach(x => { const s = slug(x.r); if (exp.has(s)) ids.set(String(x.r), s); else left.push(x); });
+                const taken = new Set(ids.values()), sign = v => Math.sign(Number(v));
+                left.forEach(x => {
+                    const cand = Object.entries(b.resourceRate || {}).filter(([k, v]) => k !== 'fuel' && !taken.has(k) && sign(v) === sign(x.ps));
+                    const peers = left.filter(y => sign(y.ps) === sign(x.ps));
+                    if (cand.length === 1 && peers.length === 1) { ids.set(String(x.r), cand[0][0]); this.chainInfo.renamed.push({ id: b.id, chain: String(x.r), deck: cand[0][0] }); }
+                    else ids.set(String(x.r), slug(x.r));
+                });
+                const per = rows => { const o = {}; (rows || []).forEach(x => { const k = ids.get(String(x.r)); o[k] = (o[k] || 0) + Number(x.ps); }); return o; };
+                out.push(Object.assign({}, b, {
+                    chain: true, chainId: c.id, chainIds: ids,
+                    slots: Number(c.slots), power: Number(c.power), neededCrew: Number(c.neededCrew), crewSlots: Number(c.crewSlots), storage: Number(c.storage),
+                    resourceExtractionRate: per(c.extract), resourceRate: per(c.net),
+                    chainExtract: (c.extract || []).map(x => ({ r: String(x.r), raw: raw(x.ps) })), chainNet: (c.net || []).map(x => ({ r: String(x.r), raw: raw(x.ps) }))
+                }));
+            });
+            return out;
+        }
         bodiesOf(raw) { return this._bodies.get(raw) || []; }                     // every body with a deposit of it, belts included
         factionTag(b) { return (b.requiredTags || []).find(t => FACTION.includes(t)) || null; }
 
@@ -498,7 +557,8 @@
         // can this building stand on this planet in a stake of its own kind at this tier (hubs aside)? The stake kind
         // is not judged here: layout() refuses a stake that mixes standard and cultivation buildings
         usable(b, planet, tier) {
-            if (b.tier !== tier) return false;
+            // tier: the STAKE's. A building of that tier or lower stands on it (chain rule, 2026-12-07 in the Deck)
+            if (!(b.tier >= 1 && b.tier <= tier)) return false;
             // faction tags still gate, processors included (owner decision 2026-12-04; fix round 1, 2026-12-06, undoes
             // task 8's processor exemption): a building with SEVERAL faction tags stands on a planet of ANY of them
             // (Signal Modulator, "oni" + "ustur", stood nowhere when all were required at once)
@@ -535,38 +595,76 @@
             const kinds = new Set(['storage-hub']); hubsNeeded(b).forEach(k => kinds.add(k));
             return Array.from(kinds).map(k => this.infra(planet, k, b.tier)).filter(Boolean);
         }
-        extractorFor(planet, raw, tier) { return (this.extractors.get(raw + '|' + tier) || []).find(b => this.usable(b, planet, tier)) || null; }
-        // raws this planet lets a tier-N stake extract (processable() below: the processors it lets it run)
-        extractable(planet, tier) { const out = []; planet.deposits.forEach((d, raw) => { const b = this.extractorFor(planet, raw, tier); if (b) out.push({ raw, name: d.name, richness: d.richness, b, rate: b.resourceExtractionRate[raw], kind: this.kindOf(b) || 'standard' }); }); return out; }
+        // the extractor of `raw` at building tier bt (default: the stake's) a tier-`tier` stake on this planet can run
+        extractorFor(planet, raw, tier, bt) { const t = bt == null ? tier : bt; return (this.extractors.get(raw + '|' + t) || []).find(b => this.usable(b, planet, tier)) || null; }
+        // a saved alloc as stacks [{ raw, t, n }] (shape: head comment). A bare number is n at the stake's tier
+        stacks(alloc, tier) {
+            const out = [];
+            Object.entries(alloc || {}).forEach(([raw, v]) => {
+                if (v && typeof v === 'object') Object.keys(v).sort((a, b) => a - b).forEach(t => { const n = v[t]; if (n > 0 && /^[1-5]$/.test(t)) out.push({ raw, t: +t, n }); });
+                else if (v > 0) out.push({ raw, t: tier, n: v });
+            });
+            return out;
+        }
+        // stacks -> the saved alloc: a raw with only stake-tier extractors is a bare number (the old shape)
+        // A Map keyed by raw and Object.fromEntries (own properties only): a raw named "__proto__" can neither write to
+        // Object.prototype nor re-parent the result (2026-12-07 review)
+        packAlloc(stacks, tier) {
+            const by = new Map();
+            (stacks || []).forEach(({ raw, t, n }) => { if (n > 0) { let m = by.get(raw); if (!m) by.set(raw, (m = Object.create(null))); m[t] = (m[t] || 0) + n; } });
+            return Object.fromEntries(Array.from(by, ([raw, m]) => { const ks = Object.keys(m); return [raw, ks.length === 1 && +ks[0] === tier ? m[ks[0]] : Object.assign({}, m)]; }));
+        }
+        // raws this planet lets a tier-N stake extract (processable() below: the processors it lets it run). Each row's
+        // b / rate is the stake-tier extractor; opts.lower adds the lower tiers (row.tiers: [{ t, b, rate }] ascending,
+        // and b / rate then the highest of them) - the stake card's tier picker. Without it (suggestions, auto-fill,
+        // Ships vs Stakes) a row is the stake's tier alone, as before 2026-12-07
+        extractable(planet, tier, opts) {
+            const lower = !!(opts && opts.lower), out = [];
+            planet.deposits.forEach((d, raw) => {
+                const tiers = [];
+                for (let t = lower ? 1 : tier; t <= tier; t++) { const b = this.extractorFor(planet, raw, tier, t); if (b) tiers.push({ t, b, rate: b.resourceExtractionRate[raw] }); }
+                if (!tiers.length) return;
+                const top = tiers[tiers.length - 1];
+                out.push({ raw, name: d.name, richness: d.richness, b: top.b, rate: top.rate, kind: this.kindOf(top.b) || 'standard', tiers });
+            });
+            return out;
+        }
         // the kind of what stands on a stake: 'standard', 'cultivation', or null while nothing kind-locked is placed.
         // Counted in extractors (a processor counts one); the larger side wins and a tie reads standard
         stakeKind(planet, tier, alloc, procs) {
             const n = { standard: 0, cultivation: 0 };
-            Object.entries(alloc || {}).forEach(([raw, k]) => { const b = k > 0 ? this.extractorFor(planet, raw, tier) : null, kd = b && this.kindOf(b); if (kd) n[kd] += k; });
+            this.stacks(alloc, tier).forEach(({ raw, t, n: k }) => { const b = this.extractorFor(planet, raw, tier, t), kd = b && this.kindOf(b); if (kd) n[kd] += k; });
             (procs || []).forEach(id => { const b = this.by.get(id), kd = b && this.usable(b, planet, tier) ? this.kindOf(b) : null; if (kd) n[kd] += 1; });
             return n.cultivation > n.standard ? 'cultivation' : n.standard ? 'standard' : null;
         }
         // A saved stake against today's data. Drops the extractors the planet no longer has a deposit or a kit for
         // (gone), the processors that cannot run here (goneProcs) and, when what is left mixes the two stake kinds,
         // everything of the smaller kind (offKind). Returns the cleaned alloc and procs and what went, so the
-        // caller can say so
+        // caller can say so. A stack above the stake's tier (saved bytes; a stake holds its tier and lower) is not "gone
+        // from the data": it is listed apart in `above` as { raw, t, n }, and its raw's other stacks stay
         cleanStake(planet, tier, alloc, procs) {
-            const out = {}, gone = [], offKind = [];
-            Object.entries(alloc || {}).forEach(([raw, k]) => { if (!(k > 0)) return; if (this.extractorFor(planet, raw, tier)) out[raw] = k; else gone.push(raw); });
+            // per stack (raw at a building tier); a raw is named in gone / offKind once, however many of its stacks went
+            const gone = [], offKind = [], above = [], note = (list, raw) => { if (!list.includes(raw)) list.push(raw); };
+            let st = this.stacks(alloc, tier).filter(x => {
+                if (this.extractorFor(planet, x.raw, tier, x.t)) return true;
+                if (x.t > tier) above.push({ raw: x.raw, t: x.t, n: x.n }); else note(gone, x.raw);
+                return false;
+            });
             const runs = (procs || []).filter(id => { const b = this.by.get(id); return !!b && this.usable(b, planet, tier); });
-            const kind = this.stakeKind(planet, tier, out, runs);
-            Object.keys(out).forEach(raw => { const kd = this.kindOf(this.extractorFor(planet, raw, tier)); if (kd && kind && kd !== kind) { offKind.push(raw); delete out[raw]; } });
+            const kind = this.stakeKind(planet, tier, this.packAlloc(st, tier), runs);
+            st = st.filter(x => { const kd = this.kindOf(this.extractorFor(planet, x.raw, tier, x.t)); if (kd && kind && kd !== kind) { note(offKind, x.raw); return false; } return true; });
             const keep = runs.filter(id => { const kd = this.kindOf(this.by.get(id)); return !kd || !kind || kd === kind; });
-            return { alloc: out, procs: keep, kind, gone, offKind, goneProcs: (procs || []).filter(id => !keep.includes(id)) };
+            return { alloc: this.packAlloc(st, tier), procs: keep, kind, gone, above, offKind, goneProcs: (procs || []).filter(id => !keep.includes(id)) };
         }
-        processable(planet, tier) { return (this.processors.get(tier) || []).filter(b => this.inputs(b).length && this.usable(b, planet, tier)); }
+        // every processor of the stake's tier and lower that runs here, by tier ascending (a Tier 1 stake: as before)
+        processable(planet, tier) { const out = []; for (let t = 1; t <= tier; t++) (this.processors.get(t) || []).forEach(b => { if (this.inputs(b).length && this.usable(b, planet, tier)) out.push(b); }); return out; }
 
-        // One stake: alloc {raw: extractor count}, procs [processor id]. Hubs follow what is placed (plus the storage
+        // One stake: alloc {raw: extractor count at the stake's tier | {tier: count}} (stacks()), procs [processor id]. Hubs follow what is placed (plus the storage
         // hub), then crew quarters and power plants until crew is housed and power is not negative.
         layout(planet, tier, alloc, procs, opts) {
             const o = Object.assign({ storage: true }, opts || {});
             const items = [];                                                        // {b, n, role}
-            Object.entries(alloc || {}).forEach(([raw, n]) => { if (n > 0) { const b = this.extractorFor(planet, raw, tier); if (b) items.push({ b, n, role: 'extractor', raw }); } });
+            this.stacks(alloc, tier).forEach(({ raw, t, n }) => { const b = this.extractorFor(planet, raw, tier, t); if (b) items.push({ b, n, role: 'extractor', raw }); });
             (procs || []).forEach(id => { const b = this.by.get(id); if (b && this.usable(b, planet, tier)) items.push({ b, n: 1, role: 'processor' }); });
             // the stake's kind follows what stands on it: one cultivation-only building makes it a cultivation stake
             // (the cultivation hub replaces the central hub); standard-only and cultivation-only buildings never share one
@@ -574,9 +672,13 @@
             const mixed = kinds.size > 1, kind = kinds.has('cultivation') ? 'cultivation' : 'standard';
             const S = this.slotsOf(tier, kind), central = this.infra(planet, kind === 'cultivation' ? 'cultivation-hub' : 'central-hub', tier);
             if (!central || !planet.stakeable) return { ok: false, reason: 'no stake can stand here', kind, S, used: 0, items: [], extractors: 0, processors: 0, hubs: [], ncq: 0, npp: 0, crewNeed: 0, crewCap: 0, power: 0, storage: 0 };
-            const hubs = new Set(); if (o.storage) hubs.add('storage-hub');
-            items.forEach(it => hubsNeeded(it.b).forEach(k => hubs.add(k)));
-            const fixed = Array.from(hubs).map(k => this.infra(planet, k, tier)).filter(Boolean);
+            // each hub kind once, at the LOWEST tier serving every building that needs it (a Tier M hub serves tier <= M:
+            // the highest tier among them). The storage hub, like the central hub, crew quarters and power plants, is
+            // the stake's tier
+            const hubs = new Set(), hubTier = {}; if (o.storage) hubs.add('storage-hub');
+            items.forEach(it => hubsNeeded(it.b).forEach(k => { hubs.add(k); hubTier[k] = Math.max(hubTier[k] || 0, it.b.tier); }));
+            hubs.forEach(k => { if (k === 'storage-hub' || !hubTier[k]) hubTier[k] = tier; });
+            const fixed = Array.from(hubs).map(k => this.infra(planet, k, hubTier[k])).filter(Boolean);
             const cq = this.infra(planet, 'crew-quarters', tier), pp = this.infra(planet, 'power-plant', tier);
             const sum = f => fixed.reduce((a, b) => a + (f(b) || 0), 0) + items.reduce((a, it) => a + (f(it.b) || 0) * it.n, 0);
             const s0 = sum(b => b.slots), p0 = central.power + sum(b => b.power);
@@ -593,7 +695,7 @@
             const extractors = items.filter(i => i.role === 'extractor').reduce((a, i) => a + i.n, 0);
             return {
                 ok: used <= S && !mixed, kind, mixed, reason: mixed ? 'standard and cultivation buildings need separate stakes' : (used > S ? 'over the slot budget' : ''),
-                S, used, ncq, npp, hubs: Array.from(hubs), extractors, processors: items.filter(i => i.role === 'processor').length,
+                S, used, ncq, npp, hubs: Array.from(hubs), hubTier, extractors, processors: items.filter(i => i.role === 'processor').length,
                 power: pw, crewCap: cap, crewNeed: need, items: all, central,
                 storage: all.reduce((a, it) => a + (it.b.storage || 0) * it.n, 0)
             };
@@ -609,16 +711,97 @@
             const kind = procKind || list.map(kindOfRaw).find(Boolean) || null;
             if (kind) list = list.filter(r => { const k = kindOfRaw(r); return !k || k === kind; });
             if (!list.length) return alloc;
-            for (let i = 0, guard = 0; guard < 5000; guard++, i = (i + 1) % list.length) {
+            // ON THE CHAIN (2026-12-07): an extractor that does not raise the stake's capped raw total (the planet's
+            // ceiling, StakeOutput R2) is not placed: once the stake is over its ceiling the fill stops, and a raw whose
+            // next extractor adds nothing leaves the rotation. The export fallback fills every slot, as before
+            let cap = this.chain ? this.cappedRaw(planet, tier, alloc, procs) : null;
+            for (let i = 0, guard = 0; guard < 5000 && list.length; guard++) {
+                i = i % list.length;
                 const next = Object.assign({}, alloc); next[list[i]] = (next[list[i]] || 0) + 1;
                 if (!this.layout(planet, tier, next, procs).ok) break;
+                if (cap) {
+                    if (cap.isCapped) break;
+                    const c = this.cappedRaw(planet, tier, next, procs);
+                    if (c.total <= cap.total) { list.splice(i, 1); continue; }
+                    cap = c;
+                }
                 alloc[list[i]] = next[list[i]];
+                i++;
             }
             return alloc;
         }
+        // ON THE CHAIN: the stake's capped raw total (extraction after the planet's ceiling, the central hub's passive rows
+        // included, processors excluded) as StakeOutput's integer per 1,024 s, and whether it is over the ceiling. null off chain
+        cappedRaw(planet, tier, alloc, procs) {
+            if (!this.chain) return null;
+            const r = this.chainOutput(planet, tier, this.layout(planet, tier, alloc, procs)).perWindow;
+            return { total: r.cappedTotal, nominal: r.nominalTotal, ceiling: r.ceiling, isCapped: r.isCapped };
+        }
+        // what ONE more extractor of `raw` at building tier t (default: the stake's) adds to the capped raw total, per
+        // SECOND: { gain, before, after, isCapped (the stake as it is), ok (the layout with it fits) }. gain 0 on a capped
+        // stake: the card can say the extractor adds nothing (manual + stays allowed). null off chain or without such an extractor
+        extractorGain(planet, tier, alloc, procs, raw, t) {
+            if (!this.chain) return null;
+            const bt = t == null ? tier : t; if (!this.extractorFor(planet, raw, tier, bt)) return null;
+            const st = this.stacks(alloc, tier); const hit = st.find(x => x.raw === raw && x.t === bt);
+            if (hit) hit.n++; else st.push({ raw, t: bt, n: 1 });
+            const next = this.packAlloc(st, tier), a = this.cappedRaw(planet, tier, alloc, procs), b = this.cappedRaw(planet, tier, next, procs), W = this.SO.WINDOW_S;
+            return { gain: (b.total - a.total) / W, before: a.total / W, after: b.total / W, isCapped: a.isCapped, ok: this.layout(planet, tier, next, procs).ok };
+        }
+        // the planet's chain body for a stake family (StakeOutput.fromBundle), cached; null when the planet is not in the bundle
+        bodyOf(planet, family) {
+            const memo = this._bodyMemo || (this._bodyMemo = new Map()), k = planet.key + '|' + family;
+            if (memo.has(k)) return memo.get(k);
+            let b = null;
+            try { b = this.SO.fromBundle(this.SB, String(planet.system || ''), String(planet.name || ''), family); } catch (e) { b = null; }
+            memo.set(k, b);
+            return b;
+        }
+        // StakeOutput.compute over a layout's buildings: one stack per chain building (q = how many stand), the chain's
+        // own rows (per 1,024 s), the planet's body for the stake's family. Returns per SECOND (/ WINDOW_S, here and only
+        // here): avail (Map Deck id -> capped extraction, the central hub's passive rows included), ext / passive (the same
+        // split by source: the hub's share of a cargo is its nominal share, so a capped cargo is split pro rata), fuel, and
+        // the fields production() adds (perWindow = the module's own result, per 1,024 s)
+        chainOutput(planet, tier, L) {
+            const SO = this.SO, W = SO.WINDOW_S, family = L.kind === 'cultivation' ? 'cultivation' : 'standard';
+            const body = planet && planet.stakeable !== false ? this.bodyOf(planet, family) : null;
+            const stacks = new Map(), names = new Map();
+            (L.items || []).forEach(it => {
+                const k = it.b.chainId, s = stacks.get(k);
+                if (s) s.q += it.n; else stacks.set(k, { q: it.n, b: it.b });
+                (it.b.chainIds || new Map()).forEach((id, r) => { if (!names.has(r)) names.set(r, id); });
+            });
+            const toStack = s => ({ q: s.q, extract: s.b.chainExtract || [], net: s.b.chainNet || [] });
+            const res = SO.compute({ tier, family, stacks: Array.from(stacks.values()).map(toStack), body });
+            const hub = (L.items || []).find(it => it.role === 'central'), hubNom = new Map();
+            if (hub && body) SO.compute({ tier, family, stacks: [toStack({ q: 1, b: hub.b })], body: { rich: body.rich, ceilDay: null } }).rows.forEach(r => hubNom.set(r.r, r.nominal));
+            const id = r => names.get(r) || slug(r), avail = new Map(), ext = new Map(), passive = new Map();
+            res.rows.forEach(r => {
+                if (!(r.capped > 0)) return;
+                const k = id(r.r), hp = Math.min(hubNom.get(r.r) || 0, r.nominal), pv = hp === r.nominal ? r.capped : r.capped * hp / r.nominal;
+                avail.set(k, (avail.get(k) || 0) + r.capped / W);
+                if (pv > 0) passive.set(k, (passive.get(k) || 0) + pv / W);
+                if (r.capped - pv > 0) ext.set(k, (ext.get(k) || 0) + (r.capped - pv) / W);
+            });
+            return {
+                avail, ext, passive, fuel: res.fuel / W, perWindow: res,
+                fields: {
+                    chain: true, ceiling: res.ceiling == null ? null : res.ceiling / W, nominal: res.nominalTotal / W, capped: res.cappedTotal / W,
+                    isCapped: res.isCapped, lost: (res.nominalTotal - res.cappedTotal) / W, complete: res.complete,
+                    body: body ? { key: String(planet.system) + '|' + String(planet.name), family, sub: body.sub } : null, perWindow: res
+                }
+            };
+        }
 
-        // production per TICK. richness: multiply deposit-based extraction by the deposit's richness (an assumption
-        // the page states: the export has no formula for it).
+        // production per SECOND (a stake tick is one second).
+        // ON THE CHAIN (this.chain, 2026-12-07): extraction, the planet's ceiling, the fuel burn and the processors' rates
+        // are StakeOutput.compute over the layout's buildings (chainOutput above) with the planet's chain body
+        // (StakeOutput.fromBundle(stakeBodies, planet.system, planet.name, family)) - richness is the planet's chain value,
+        // always; opts.richness is ignored (richness: false gives the same figures). The module works in integer units per
+        // 1,024 s; chainOutput divides by StakeOutput.WINDOW_S once, so every figure below is per second. The export's
+        // per-building fuel rates play no part: fuel = the module's burn, ceil(capped raw / 500) per 1,024 s.
+        // OFF THE CHAIN (export fallback, this.chain false): the export's rates; richness: multiply deposit-based extraction
+        // by the deposit's richness (an assumption the page states); fuel = the export's per-building fuel rates.
         // A processor's inputs (fix round 1, 2026-12-06): a placed processor runs at FULL supply. Each input is taken
         // first from what the stake makes (extracted, the hub's passive trickle, or the output of another processor on
         // it, which runs first) and the shortfall is hauled in: hauled = need - min(need, made). So making more of an
@@ -635,16 +818,29 @@
         //             that good (an input taken from a pool takes that pool's share of what it carries). Summed over the
         //             net goods it equals `hauled`: every hauled unit ends in something the stake puts out.
         // Processors that feed another one run first; a processor with no inputs makes nothing.
+        //   extracted / passive: Map raw -> per second (on chain: after the ceiling; the hub's share of a capped cargo is
+        //             pro rata to its nominal share). net = what the stake puts out per second (processor outputs included,
+        //             the fuel burn NOT netted: fuel is its own field, as before). On chain net - hauled - fuel (on fuel)
+        //             is the chain's out / use (Test/command-deck-chain-check.js).
+        //   chain (bool), ceiling (per second, null when the body or its ceiling is unknown), nominal (uncapped raw total
+        //             per second), capped (raw total after the ceiling), isCapped, lost (nominal - capped), complete (false:
+        //             the planet is not in the bodies bundle - extraction left out, never invented), body ({ key
+        //             "<system>|<planet>", family, sub } or null), perWindow (StakeOutput's result, per 1,024 s; null off chain)
         production(planet, tier, alloc, procs, opts) {
             const o = Object.assign({ richness: false }, opts || {});
             const L = this.layout(planet, tier, alloc, procs, o);
-            const mult = raw => (o.richness && planet.deposits.has(raw) ? planet.deposits.get(raw).richness : 1);
-            const ext = new Map(), passive = new Map();
-            L.items.forEach(it => {
-                if (it.role === 'extractor') ext.set(it.raw, (ext.get(it.raw) || 0) + it.n * it.b.resourceExtractionRate[it.raw] * mult(it.raw));
-                if (it.role === 'central') Object.entries(it.b.resourceExtractionRate || {}).forEach(([raw, v]) => { if (planet.deposits.has(raw)) passive.set(raw, v * mult(raw)); });   // owner rule 2026-10-03
-            });
-            const avail = new Map(ext); passive.forEach((v, k) => avail.set(k, (avail.get(k) || 0) + v));
+            let ext = new Map(), passive = new Map(), avail, co = null;
+            if (this.chain) {
+                co = this.chainOutput(planet, tier, L);
+                ext = co.ext; passive = co.passive; avail = new Map(co.avail);
+            } else {
+                const mult = raw => (o.richness && planet.deposits.has(raw) ? planet.deposits.get(raw).richness : 1);
+                L.items.forEach(it => {
+                    if (it.role === 'extractor') ext.set(it.raw, (ext.get(it.raw) || 0) + it.n * it.b.resourceExtractionRate[it.raw] * mult(it.raw));
+                    if (it.role === 'central') Object.entries(it.b.resourceExtractionRate || {}).forEach(([raw, v]) => { if (planet.deposits.has(raw)) passive.set(raw, v * mult(raw)); });   // owner rule 2026-10-03
+                });
+                avail = new Map(ext); passive.forEach((v, k) => avail.set(k, (avail.get(k) || 0) + v));
+            }
             const made = new Map(), hauled = new Map(), procRows = [];
             const pItems = L.items.filter(it => it.role === 'processor');
             // feeders first: a processor runs once no processor still waiting makes one of its inputs (a loop runs as placed)
@@ -678,11 +874,93 @@
             });
             const net = new Map(); avail.forEach((v, k) => { if (v > EPS) net.set(k, v); });
             const embedded = new Map(); net.forEach((v, k) => { const c = content.get(k); if (!c) return; const m = new Map(); c.forEach((a, h) => { if (a > EPS) m.set(h, a); }); if (m.size) embedded.set(k, m); });
-            let fuel = 0; L.items.forEach(it => { const v = (it.b.resourceRate || {}).fuel; if (v < 0) fuel += -v * it.n; });
-            return { layout: L, net, extracted: ext, passive, made, hauled, procs: procRows, fuel, embedded };
+            let fuel = 0;
+            if (co) fuel = co.fuel;
+            else L.items.forEach(it => { const v = (it.b.resourceRate || {}).fuel; if (v < 0) fuel += -v * it.n; });
+            const sum = m => { let a = 0; m.forEach(v => { a += v; }); return a; }, raw0 = sum(ext) + sum(passive);
+            return Object.assign({ layout: L, net, extracted: ext, passive, made, hauled, procs: procRows, fuel, embedded },
+                co ? co.fields : { chain: false, ceiling: null, nominal: raw0, capped: raw0, isCapped: false, lost: 0, complete: true, body: null, perWindow: null });
         }
 
-        // the reference "full stake": every extractor that fits, all on one raw (stats are the same on every planet type)
+        // ---- Ships vs Stakes on the chain (2026-12-07). A stake is compared on a REAL planet: its richness multiplies the
+        // extractors and its ceiling caps the stake's raw total (StakeOutput through production()). refPlanet picks the
+        // planet, stakeOn builds the stake with n extractors there, stakeAtCeiling the smallest n that reaches the ceiling.
+        // The raw's richness on a planet: on chain the body's value for the raw's chain cargo (StakeOutput.fromBundle,
+        // the family of the raw's extractor at this tier), else the export deposit's. null = no deposit, no extractor
+        // here, or (on chain) no body / no richness row for it
+        richnessOf(planet, raw, tier) {
+            const d = planet && planet.deposits.get(raw); if (!d) return null;
+            if (!this.chain) return d.richness;
+            const b = this.extractorFor(planet, raw, tier); if (!b) return null;
+            const body = this.bodyOf(planet, this.kindOf(b) === 'cultivation' ? 'cultivation' : 'standard'); if (!body) return null;
+            const r = Array.from(b.chainIds || new Map()).find(([, id]) => id === raw);
+            const v = r && body.rich[r[0]];
+            // the bundle holds a short decimal, or the stored U16F48 integer as a string (StakeOutput.richInt)
+            return v == null ? null : typeof v === 'string' ? Number(BigInt(v)) / 2 ** 48 : Number(v);
+        }
+        // The reference planet for `raw` at stake tier `tier`, seen by a player of `faction` (rule, 2026-12-07): among the
+        // stakeable planets of that faction's territory (planet.terr, 'MUD' | 'ONI' | 'UST') that hold the raw, can host its
+        // extractor at that tier and have a richness for it (richnessOf), the LOWEST richness, ties by name then key; none
+        // in the territory -> the same over every territory (home false); none anywhere -> null.
+        // Returns { planet, richness, home }
+        refPlanet(raw, tier, faction) {
+            const memo = this._refMemo || (this._refMemo = new Map()), key = raw + '|' + tier + '|' + faction;
+            if (memo.has(key)) return memo.get(key);
+            const terr = String(faction || '').slice(0, 3).toUpperCase();
+            const all = this.bodiesOf(raw).filter(p => p.stakeable && this.extractorFor(p, raw, tier)).map(p => ({ planet: p, richness: this.richnessOf(p, raw, tier) })).filter(x => x.richness != null);
+            const best = list => list.slice().sort((a, b) => a.richness - b.richness || a.planet.name.localeCompare(b.planet.name) || a.planet.key.localeCompare(b.planet.key))[0] || null;
+            const own = best(all.filter(x => String(x.planet.terr).toUpperCase() === terr)), any = own ? null : best(all);
+            const out = own ? Object.assign({ home: true }, own) : any ? Object.assign({ home: false }, any) : null;
+            memo.set(key, out);
+            return out;
+        }
+        // the most extractors of `raw` a tier-`tier` stake on this planet holds (the layout really places n), 0 = none
+        maxOn(planet, tier, raw) {
+            const memo = this._maxMemo || (this._maxMemo = new Map()), key = planet.key + '|' + tier + '|' + raw;
+            if (memo.has(key)) return memo.get(key);
+            let max = 0;
+            if (this.extractorFor(planet, raw, tier)) for (let n = 1; n < 5000; n++) { const L = this.layout(planet, tier, { [raw]: n }, []); if (!L.ok || L.extractors !== n) break; max = n; }
+            memo.set(key, max);
+            return max;
+        }
+        // A tier-`tier` stake on `planet` with n extractors of `raw` (clamped to 1..max; none or 0 = the ceiling's count,
+        // stakeAtCeiling). Figures per SECOND, through production(): perTick = the stake's output of THIS raw after the
+        // ceiling (its extractors and the hub's passive row of it, if any); other = the hub's passive rows of OTHER raws
+        // (left out of perTick; they count against the ceiling); capped / nominal / ceiling = the raw totals (atCeiling:
+        // nominal >= ceiling - capped itself sits a few units under it, each cargo's share is floored); fuel = the
+        // engine's burn for this plan on this planet. kCeil = the smallest count whose capped raw total reaches the ceiling
+        // (null: the slots run out first, or the ceiling is unknown / off chain). gainNext = what one more extractor adds
+        // (extractorGain; null at max or off chain)
+        stakeOn(planet, tier, raw, n) {
+            const max = this.maxOn(planet, tier, raw); if (!max) return null;
+            const kCeil = this._kCeil(planet, tier, raw, max);
+            const k = Math.max(1, Math.min(max, Math.floor(n) || kCeil || max)), alloc = { [raw]: k };
+            const pr = this.production(planet, tier, alloc, [], { richness: false }), L = pr.layout;
+            const perTick = (pr.extracted.get(raw) || 0) + (pr.passive.get(raw) || 0);
+            let other = 0; pr.passive.forEach((v, id) => { if (id !== raw) other += v; });
+            const g = k < max ? this.extractorGain(planet, tier, alloc, [], raw) : null;
+            return {
+                tier, raw, k, max, kCeil, planet, richness: this.richnessOf(planet, raw, tier), rate: (this.extractorFor(planet, raw, tier).resourceExtractionRate || {})[raw] || 0,
+                perTick, other, capped: pr.capped, nominal: pr.nominal, ceiling: pr.ceiling, isCapped: pr.isCapped, atCeiling: pr.ceiling != null && pr.nominal >= pr.ceiling,
+                chain: pr.chain, complete: pr.complete, fuel: pr.fuel, fuelPerUnit: perTick > 0 ? pr.fuel / perTick : null, gainNext: g ? g.gain : null,
+                storage: L.storage, ncq: L.ncq, npp: L.npp, used: L.used, S: L.S, crew: L.crewNeed, kind: L.kind
+            };
+        }
+        // the stake at its ceiling: the smallest extractor count that reaches it, else every extractor that fits
+        stakeAtCeiling(planet, tier, raw) { return this.stakeOn(planet, tier, raw, 0); }
+        _kCeil(planet, tier, raw, max) {
+            if (!this.chain) return null;
+            const memo = this._kCeilMemo || (this._kCeilMemo = new Map()), key = planet.key + '|' + tier + '|' + raw;
+            if (memo.has(key)) return memo.get(key);
+            let out = null;
+            for (let n = 1; n <= max; n++) { const c = this.cappedRaw(planet, tier, { [raw]: n }, []); if (c.ceiling == null) break; if (c.nominal >= c.ceiling) { out = n; break; } }
+            memo.set(key, out);
+            return out;
+        }
+
+        // LEGACY (export reference, before 2026-12-07): the "full stake" - every extractor that fits, all on one raw, on a
+        // made-up planet with no body and no ceiling. The Ships vs Stakes tab no longer uses it (stakeOn above); kept for
+        // Test/command-deck-check.js and the layout checks in Test/command-deck-loadout-check.js
         fullStake(tier, raw) { const s = this.stakeBase(tier, raw); return s && this.stakeWith(tier, raw, s.max); }
         // the same stake with n of those extractors (1..max): fewer extractors, less crew, power and fuel; storage is the
         // hubs' and does not change
@@ -867,12 +1145,12 @@
         // fleets carry a task: 'mine' (raw at body; dest = drop-off system key, '' = mined at the body, nothing hauled),
         // 'haul' (a stake's whole output from the stake to dest) or 'supply' (R4 - Fuel, Food, Ammunition, Repair Kit -
         // from dest to the stake, for everything based there; see R4 below).
-        // opts: { tick, richness, galaxy: Galaxy, stats: shipName -> flat stat row (Loadout) }
+        // opts: { richness, galaxy: Galaxy, stats: shipName -> flat stat row (Loadout) }
         // A trip is Loadout.trip / Loadout.mine over the straight-line map distance between the two systems, read as AU
         // (the export's speeds are AU/s; nothing states the map's unit). Cargo is counted 1 unit = 1 CU.
         ops(stakes, fleets, opts) {
-            const o = Object.assign({ tick: 60, richness: true }, opts || {}), G = o.galaxy, LO = window.CommandDeck.Loadout;
-            const perHour = 3600 / o.tick, ledger = new Map();
+            const o = Object.assign({ richness: false }, opts || {}), G = o.galaxy, LO = window.CommandDeck.Loadout;   // richness: read off chain only (the fallback's base figures); on chain it is the planet's, always
+            const perHour = 3600 / TICK_S, ledger = new Map();
             // `haulIn`: per hour of `burned` that is a stake processor's hauled input (fix round 1: the ledger says so)
             const put = (name, field, v, who, haul) => { if (!(v > 0)) return; const r = ledger.get(name) || ledger.set(name, { name, made: 0, burned: 0, haulIn: 0, by: [] }).get(name); r[field] += v; if (haul) r.haulIn += v; r.by.push({ who, field, v, haul: !!haul }); };
             const stakeRows = (stakes || []).map(s => {
@@ -944,11 +1222,11 @@
         }
 
         // stakes: [{id, key, tier, alloc, procs}], fleets: [{id, ship, count, raw (name), richness, task?}]
-        // tick: seconds per stake tick (INPUT - not in the data). Supply is returned per hour.
+        // Supply is returned per hour (a stake tick is TICK_S seconds).
         // fleetPerSec (optional): fleet -> units a second it delivers (the Empire map's mining cycle), else rate at the body
         coverage(items, stakes, fleets, opts) {
-            const o = Object.assign({ tick: 60, richness: true }, opts || {});
-            const perTickToHour = 3600 / o.tick;
+            const o = Object.assign({ richness: false }, opts || {});   // off chain only, as in ops()
+            const perTickToHour = 3600 / TICK_S;
             const sources = [];
             // The bill stops at a good a stake processor makes AND the stake puts out (net > 0). A good the stake makes
             // but turns all of into a downstream good (net 0) is not stopped: the plan crafts it like any good (fix round
@@ -987,7 +1265,7 @@
                 return { name, res, need, perHour, hours: perHour > 0 ? need / perHour : Infinity, from, users: x.byItem.filter(b => b.leaves.has(name)).map(b => ({ id: b.id, name: b.name, units: b.leaves.get(name) })) };
             }).sort((a, b) => (b.hours === a.hours ? b.need - a.need : (b.hours === Infinity ? 1 : a.hours === Infinity ? -1 : b.hours - a.hours)));
             const covered = rows.filter(r => r.perHour > 0);
-            return { rows, sources, expansion: x, stop, used, haul, covered: covered.length, uncovered: rows.filter(r => r.perHour <= 0), hours: covered.length ? Math.max(...covered.map(r => r.hours)) : 0, tick: o.tick };
+            return { rows, sources, expansion: x, stop, used, haul, covered: covered.length, uncovered: rows.filter(r => r.perHour <= 0), hours: covered.length ? Math.max(...covered.map(r => r.hours)) : 0 };
         }
 
         // bodies that carry a raw (belts included: ships mine anywhere). rank(planet) orders them first - the page
@@ -1117,14 +1395,13 @@
     }
 
     // ----------------------------------------------------------------------------------- ships vs stakes maths
-    // perTick: what the stake makes in one tick; perSec: what the ship mines in one second (same deposit, so richness
-    // cancels). Everything else follows from the tick length.
+    // A claim-stake tick is one second: the one place the page holds it. Not a setting.
+    const TICK_S = 1;
+    // perTick: what the stake makes in one tick (TICK_S seconds); perSec: what the ship mines in one second (same
+    // deposit, so richness cancels).
     const Calc = {
-        breakEvenTick(perTick, perSec) { return perSec > 0 ? perTick / perSec : null; },                // tick at which they are equal
-        breakEvenTickPerDollar(perTick, stakePrice, perSec, shipPrice) { return perSec > 0 && stakePrice > 0 && shipPrice > 0 ? (perTick / stakePrice) / (perSec / shipPrice) : null; },
-        fairPrice(perTick, tick, perSec, shipPrice) { return perSec > 0 && shipPrice > 0 ? (perTick / tick) / (perSec / shipPrice) : null; },   // stake price that matches the ship per dollar
-        measuredTick(rate, richness, unitsPerHour) { return unitsPerHour > 0 ? 3600 * rate * richness / unitsPerHour : null; }
+        fairPrice(perTick, perSec, shipPrice) { return perSec > 0 && shipPrice > 0 ? (perTick / TICK_S) / (perSec / shipPrice) : null; }   // stake price that matches the ship per dollar
     };
 
-    window.CommandDeck = { ResearchModel, StakeEngine, Empire, Galaxy, Calc, slug, PT_NAME, PT_SLUG, FACTION, TRACKS, ATLAS_DECIMALS, hubsNeeded };
+    window.CommandDeck = { ResearchModel, StakeEngine, Empire, Galaxy, Calc, TICK_S, slug, PT_NAME, PT_SLUG, FACTION, TRACKS, ATLAS_DECIMALS, hubsNeeded };
 })();

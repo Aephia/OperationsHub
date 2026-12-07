@@ -3,7 +3,8 @@
 // (CommandDeck/deck-calc.js, deck-vs.js, deck-loadout.js) after the 2026-10-25 audit fixes:
 //   B1 stake fuel in the Ships vs Stakes tab      B2 every fitted component priced (case-insensitive recipe names,
 //   generic weapons as their cheapest variant)    B3 Titan / Commander composition limits   B4 capacity points
-//   B5 measure-your-tick adds the central hub's passive   B8 bouts 200 / 500   B10 miners only in the dropdown
+//   (B5 measure-your-tick: retired 2026-12-07 with the panel - the stake tick is a fixed 1 s, see
+//   Test/command-deck-tick-check.js)   B8 bouts 200 / 500   B10 miners only in the dropdown
 // The tabs are driven headless: window.DeckUI / window.DeckStore are small stubs, the tab root is a plain object, and
 // the HTML the tab builds is read back as a string.
 //
@@ -30,6 +31,8 @@ const D = {
 const oldModel = process.argv.find(a => a.startsWith('--old-model='));
 load('ResourcesExplorer/resource-model.js'); load('RecipeExplorer/recipe-model.js'); load('HubExplorer/hub-model.js'); require(oldModel ? path.join(oldModel.slice(12), 'deck-model.js') : path.join(ROOT, 'CommandDeck/deck-model.js'));
 require(path.join(SRC, 'deck-loadout.js'));
+// the engine on the chain (2026-12-07): the page loads these three, StakeEngine reads them off window
+const SCH = load('Data/stake-chain-data.js'), SBO = load('Data/stake-bodies-data.js'); load('Utils/StakeOutput.js');
 const { ResearchModel, StakeEngine, Empire, Loadout } = window.CommandDeck;
 const rm = new window.ResourceModel(D.resources.resources, D.recipes.recipes, D.planets, D.buildings.buildings);
 const rc = new window.RecipeModel(rm);
@@ -43,7 +46,7 @@ const LO = new Loadout(D.ships.ships, load('Data/ship-components-data.js'), load
 // ---- stubs for the browser side
 const fmt = (v, d) => (v == null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: d == null ? (Math.abs(v) < 10 ? 2 : 0) : d, minimumFractionDigits: 0 }));
 let SAVED = {};
-const STORE = { s: { tick: 60, calc: { raw: 'copper-ore', ref: 'Armstrong IMP Tap' } }, on() { }, read(k, def) { return SAVED[k] !== undefined ? SAVED[k] : def; }, write() { }, save() { }, shipPrice() { return 0; }, stakePrice() { return 0; }, setPrice() { }, setTick() { } };
+const STORE = { s: { calc:{ raw: 'copper-ore', ref: 'Armstrong IMP Tap' } }, on() { }, read(k, def) { return SAVED[k] !== undefined ? SAVED[k] : def; }, write() { }, save() { }, shipPrice() { return 0; }, stakePrice() { return 0; }, setPrice() { } };
 window.DeckStore = STORE;
 window.DeckUI = { esc: s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), num: fmt, dur: v => fmt(v, 1) + ' s', usd: v => '$' + fmt(v, 2), snd() { }, settingsStrip: () => '', bindStrip() { }, PRICE_DATE: '2026-10-04' };
 const root = () => ({ innerHTML: '', addEventListener() { }, querySelector() { return null; }, closest() { return { classList: { contains: () => true } }; } });
@@ -114,19 +117,19 @@ const titan = LO.ships.find(s => LO.classOf(s) === 9).name;
 check('a Titan counts 128 against the cap (capacity points)', LO.stats(titan, 'Default').points, 128);
 check('  a Tap (M) 16, an IMP (CAP) 36 unchanged', [LO.stats('Armstrong IMP Tap', 'Default').points, LO.stats('Armstrong IMP', 'Default').points], [16, 36]);
 
-// ---- B1 / B5 / B10: the Ships vs Stakes tab
-console.log('-- B1 stake fuel, B5 measure tick, B10 miners only');
+// ---- B1 / B10: the Ships vs Stakes tab (a stake tick is 1 s: "a tick" and "a second" are the same figure)
+console.log('-- B1 stake fuel, B10 miners only');
 const CalcTab = window.DeckCalcTab;
 const ct = new CalcTab(root(), { se, empire, rm });
 const cc = safe(() => ct.compute());
-const t5 = cc.tiers && cc.tiers.find(t => t.tier === 5), t1 = cc.tiers && cc.tiers.find(t => t.tier === 1);
-check('T5 copper stake burns about 114.4 fuel a tick (power plant 114.24 + hubs; independent of the table)', t5 && t5.fuel, v => near(v, 114.44, 0.3));
-check('  fuel per unit mined = fuel / output per tick (T5: 3.36)', t5 && t5.fuelPerUnit, v => near(v, 114.44 / 34.02, 0.02));
-check('  T1 stake: 2.51 a tick', t1 && t1.fuel, v => near(v, 2.51, 0.05));
+// 2026-12-07, engine on the chain: the stake's fuel is the chain's ceil(capped raw / 500) per 1,024 s, not the export's
+// per-building rates (114.44 / s at T5, 2.51 at T1 - checks removed). The tab's stake is now a REAL planet's (the
+// reference planet rule) and its fuel the engine's for that plan on that planet: checked by hand in "-- B11" below
+// (the PENDING "stakeFuel on the chain engine" line is resolved there; stakeFuel is gone)
 STORE.shipPrice = () => 160;      // the fair-price bars and their notes need a hull price
 try { ct.render(); } catch (e) { console.log('RENDER ERR', e.message, e.stack.split(String.fromCharCode(10))[1]); }
 const html = safe(() => { ct.render(); return ct.root.innerHTML; });
-check('the stake table has the fuel columns', [/fuel per tick/.test(html), /fuel per unit/.test(html)], [true, true]);
+check('the stake table has the fuel columns', [/fuel per second/.test(html), /fuel per unit/.test(html)], [true, true]);
 const refOpts = (html.match(/data-ref>([\s\S]*?)<\/select>/) || [, ''])[1].match(/<option/g) || [];
 // owner rule 2026-10-26: any hull can be picked, not just the Miner spec - every hull with a mining rate (61 of 67)
 check('the Hull select lists every hull with a mining rate', refOpts.length, empire.miners.length);
@@ -143,27 +146,33 @@ check('  Mining Max fits the Tap to a fresh calculator run\'s rate, above the ba
 check('  an unknown config name falls back to Default', safe(() => ctL.fitted('Armstrong IMP Tap', 'No Such Fit').cfg), 'Default');
 check('  the Tap offers its 48 configurations', safe(() => ctL.fitted('Armstrong IMP Tap', 'Default').cfgs.length), 48);
 STORE.s.calc.cfg = 'Mining Max';
-check('  compute() uses the saved config: the verdict hull mines at the fresh Mining Max rate, not the bare 19.192' + RF, safe(() => ctL.compute().ref.rate), v => near(v, TAP_MM, 1e-9 * TAP_MM) && v > 19.192);
+check('  compute() uses the saved config: the verdict hull mines at the fresh Mining Max rate, not the bare 19.192' + RF, safe(() => ctL.compute().ref.base), v => near(v, TAP_MM, 1e-9 * TAP_MM) && v > 19.192);   // .base: the fitted rate before the planet's richness (2026-12-07)
 STORE.s.calc.cfg = 'Default';
 const s3 = se.stakeWith(5, 'copper-ore', 3), s7 = se.fullStake(5, 'copper-ore');
-check('stake extractors: a T5 with 3 of 7 extractors makes 3 x 4.86 = 14.58 a tick, same storage, less crew', s3 && [s3.k, s3.max, Math.round(s3.perTick * 100) / 100, s3.storage === s7.storage, s3.crew < s7.crew], [3, 7, 14.58, true, true]);
+// (2026-12-07: the rate is the chain row's - the export said 4.86 a second, 14.58 for three)
+const CU5PS = Number(Object.values(SCH.buildings).find(c => c.name === 'Ore Breaker - Copper Ore Tier 5').extract[0].ps);
+check(`stake extractors: a T5 with 3 of 7 extractors makes 3 x ${CU5PS} (chain row) a second, same storage, less crew`, s3 && [s3.k, s3.max, s3.perTick, s3.storage === s7.storage, s3.crew < s7.crew], [3, 7, 3 * CU5PS, true, true]);
 check('  asking for 99 clamps to the 7 that fit; 0 or none means full', [se.stakeWith(5, 'copper-ore', 99).k, se.stakeWith(5, 'copper-ore', 0).k, se.stakeWith(5, 'copper-ore').k], [7, 7, 7]);
 // one power plant serves 1..7 T5 extractors, so the stake burns the same fuel at every count (crew falls 125 each)
-check('  fuel: 3 extractors burn the same 114.4 a tick as 7 (still one power plant); crew 395 vs 895', safe(() => [s3.npp, s7.npp, Math.abs(ct.stakeFuel(s3, 'copper-ore').fuel - ct.stakeFuel(s7, 'copper-ore').fuel) < 1e-9, s3.crew, s7.crew]), [1, 1, true, 395, 895]);
+// (2026-12-07: "3 burn the same fuel as 7" was the export's power-plant fuel - removed; on the chain the burn follows the
+//  raw extracted. Power plants and crew come from the chain rows, by the by-hand search below)
+//  raw extracted. Power plants and crew come from the chain rows: checked after handStake, in the cultivation section)
 STORE.s.calc.tier = 5; STORE.s.calc.ext = { 5: 3 };
-check('  compute() uses the saved count for the chosen tier', safe(() => { const c = ct.compute(); return [c.stake.tier, c.stake.k, c.tiers.find(x => x.tier === 5).k]; }), [5, 3, 7]);
+// (2026-12-07: the every-tier row is the stake AT ITS CEILING on the reference planet - 6 of the 7 that fit at T5 on
+//  Imos, derived by hand in "-- B11"; was 7, the full stake)
+check('  compute() uses the saved count for the chosen tier; the every-tier row stays at the ceiling\'s count', safe(() => { const c = ct.compute(); return [c.stake.tier, c.stake.k, c.tiers.find(x => x.tier === 5).k === c.tiers.find(x => x.tier === 5).kCeil]; }), [5, 3, true]);
 STORE.s.calc.ext = {};
 STORE.s.calc.ref = 'Armstrong IMP Tap';
-const pt = safe(() => ct.planetTypes('copper-ore', 1));
-// 2026-11-19 re-pin: no Barren body holds Copper Ore on this export, so the panel lists only the two types that do, each
-// with its T1 central hub's passive [derive2 COPPER_STAKE_TYPES, HUB_PASSIVE]
-check('measure tick: Copper Ore stands on Terrestrial and Oceanic only; each T1 hub adds a 0.002 a tick passive', safe(() => [Array.from(pt.keys()).sort(), pt.get('Terrestrial'), pt.get('Oceanic')]), [['Oceanic', 'Terrestrial'], 0.002, 0.002]);
-// the "adds none" half moved to a raw whose hub passive is 0 on a type that holds it: a planet type with a deposit of
-// the raw but no hub rate for it reads 0, never a gap
-check('  a type whose hub has no rate for the raw reads 0 (not missing)', safe(() => { const raw = ct.raws.find(r => { const m = ct.planetTypes(r.id, 1); return Array.from(m.values()).some(v => v === 0); }); return raw ? Array.from(ct.planetTypes(raw.id, 1).values()).filter(v => v === 0).length > 0 : 'no such raw'; }), true);
-const allFuel = []; ct.raws.forEach(r => [1, 2, 3, 4, 5].forEach(t => { const f = se.fullStake(t, r.id); if (f && ct.stakeFuel(f, r.id).fuel == null) allFuel.push(r.id + ' T' + t); }));
-check('stake fuel is found for every raw at every tier (strontium-crystals, titanium-ore included)', allFuel, []);
-check('  strontium-crystals T5 stake burns fuel', safe(() => ct.stakeFuel(se.fullStake(5, 'strontium-crystals'), 'strontium-crystals').fuel), v => v > 0);
+// 2026-12-07: the "measure your tick" panel and its planet-type helper are gone with the tick setting
+check('no measure-your-tick panel: no planetTypes / renderMeasure helper, no panel in the tab', [typeof ct.planetTypes, typeof ct.renderMeasure, /Measure your tick/i.test(html)], ['undefined', 'undefined', false]);
+// every raw the tab offers either gets a reference planet whose stake burns fuel at every tier it has, or (no planet a
+// stake can extract it on - strontium-crystals and titanium-ore on 2026-12-07) says so
+const allFuel = [], noPlanet = []; ct.raws.forEach(r => { let any = false; [1, 2, 3, 4, 5].forEach(t => { const w = se.refPlanet(r.id, t, 'ustur'); if (!w) return; any = true; const f = se.stakeAtCeiling(w.planet, t, r.id); if (!f || !(f.fuel > 0)) allFuel.push(r.id + ' T' + t); }); if (!any) noPlanet.push(r.id); });
+check('stake fuel is found for every raw with a reference planet, at every tier it has', allFuel, []);
+check('  the raws with no planet a stake can extract them on (stated by the tab, not a crash)', noPlanet, ['strontium-crystals', 'titanium-ore']);
+STORE.s.calc.raw = 'strontium-crystals';
+check('  ... the tab says strontium-crystals cannot be extracted by a stake, and offers no stake chip', safe(() => { ct.render(); const h = ct.root.innerHTML; return [/cannot be extracted by a stake/.test(h), /data-calc-tier/.test(h)]; }), [true, false]);
+STORE.s.calc.raw = 'copper-ore';
 // ---- cultivation stakes (2026-11-11, export 2026-11-12): the extractors of the organic raws carry
 // `cultivation-stake-only`, so they stand on a cultivation stake (cultivation hub in place of the central hub).
 // Expected values are derived here from the raw building rows by exhaustive search, not through the Stake Engine.
@@ -173,34 +182,55 @@ check('  strontium-crystals T5 stake burns fuel', safe(() => ct.stakeFuel(se.ful
 // The cultivation hub and organic extractors carry the same stats as the central hub and
 // a standard extractor, so the NUMBERS cannot tell the two branches apart: the hub-id, kind and refusal checks do.
 console.log('-- cultivation stakes');
-const BY = new Map(D.buildings.buildings.map(b => [b.id, b]));
+// 2026-12-07: the by-hand search reads each export building's CHAIN row (name + " Tier " + tier, the Stake Builder's key)
+// for slots, power, crew and storage, and the chain's stake slots; fuel is no longer a building figure (checked in
+// Test/command-deck-chain-check.js through the bodies bundle)
+const CKEY = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const BY = new Map(D.buildings.buildings.map(b => { const c = SCH.buildings[CKEY(b.name + ' Tier ' + b.tier)] || SCH.buildings[CKEY(b.name)]; return [b.id, Object.assign({}, b, c ? { slots: c.slots, power: c.power, neededCrew: c.neededCrew, crewSlots: c.crewSlots, storage: c.storage } : { chainMissing: true })]; }));
+const CHAIN_SLOTS = (cult, tier) => Object.values(SCH.stakes).find(d => d.name === `${cult ? 'Cultivation' : 'Claim'} Stake Tier ${tier}`).slots;
 const isExt = b => (b.addedTags || []).includes('extractor'), cultOnly = b => (b.requiredTags || []).includes('cultivation-stake-only');
 const CULT_RAWS = Array.from(new Set(D.buildings.buildings.filter(b => isExt(b) && cultOnly(b)).flatMap(b => Object.keys(b.resourceExtractionRate || {})))).sort();
 const STD_RAWS = Array.from(new Set(D.buildings.buildings.filter(b => isExt(b) && !cultOnly(b)).flatMap(b => Object.keys(b.resourceExtractionRate || {})))).sort();
-const handStake = (raw, tier, cult) => {
-    const g = k => BY.get(`terrestrial-${k}-t${tier}`), ext = BY.get(`${raw}-extractor-t${tier}`);
+const handStake = (raw, tier, cult, nOnly, ptype) => {
+    const g = k => BY.get(`${ptype || 'terrestrial'}-${k}-t${tier}`), ext = BY.get(`${raw}-extractor-t${tier}`);
     const central = g(cult ? 'cultivation-hub' : 'central-hub'), hubs = [g('storage-hub'), cult ? null : g('extraction-hub')], cq = g('crew-quarters'), pp = g('power-plant');
-    const S = D.buildings.claimStakeDefinitions.find(d => d.id === `${cult ? 'cultivation' : 'claim'}-stake-tier-${tier}`).slots;
+    const S = CHAIN_SLOTS(cult, tier);
     let best = null;
-    for (let n = 1; n < 60; n++) {
+    for (let n = nOnly || 1; n < (nOnly ? nOnly + 1 : 60); n++) {
         let fit = null;
         for (let a = 0; a <= 60; a++) for (let p = 0; p <= 6; p++) {
             const all = [[central, 1], [hubs[0], 1], [hubs[1], 1], [cq, a], [pp, p], [ext, n]].filter(x => x[0]), sum = f => all.reduce((x, [b, k]) => x + (b[f] || 0) * k, 0);
             if (sum('crewSlots') < sum('neededCrew') || sum('power') < 0 || sum('slots') > S) continue;
-            const fuel = all.reduce((x, [b, k]) => x + Math.max(0, -((b.resourceRate || {}).fuel || 0)) * k, 0);
-            if (!fit || sum('slots') < fit.used) fit = { n, used: sum('slots'), crew: sum('neededCrew'), fuel };
+            if (!fit || sum('slots') < fit.used) fit = { n, used: sum('slots'), crew: sum('neededCrew'), npp: p, storage: sum('storage') };
         }
         if (!fit) break; best = fit;
     }
     return best;
 };
+// the stake's raw extraction against the planet's ceiling, by hand (BigInt, chain rows + Data/stake-bodies-data.js):
+// the first n at which n extractors + the hub's passive rows exceed the ceiling (Infinity: never under 60)
+const Q48 = 2n ** 48n, CIX = new Map(SBO.meta.cargo.map((n, i) => [n, String(i)]));
+const richBig = v => { if (typeof v === 'string') return BigInt(v); const [a, b = ''] = String(v).split('.'), d = 10n ** BigInt(b.length); return (2n * BigInt(a + b) * Q48 + d) / (2n * d); };
+const capAt = (p, raw, tier, cult) => {
+    const body = SBO.bodies[p.system + '|' + p.name]; if (!body) return Infinity;
+    const crowOf = b => SCH.buildings[CKEY(b.name + ' Tier ' + b.tier)];
+    const nom = (c, q) => (c.extract || []).reduce((a, x) => { const i = CIX.get(x.r); return i == null || body.r[i] == null ? a : a + BigInt(q) * BigInt(Math.round(x.ps * 1024)) * richBig(body.r[i]) / Q48; }, 0n);
+    const v = (cult ? body.cult : body.std)[tier - 1]; if (v == null) return Infinity;
+    const C = BigInt(v) * 1024n / 86400n, hub = nom(crowOf(BY.get(`${p.slug}-${cult ? 'cultivation-hub' : 'central-hub'}-t${tier}`)), 1), ext = crowOf(BY.get(`${raw}-extractor-t${tier}`));
+    for (let n = 1; n < 60; n++) if (nom(ext, n) + hub > C) return n;
+    return Infinity;
+};
+// auto-fill on the chain: the slot maximum, or the first count that reaches past the ceiling, whichever is smaller
+const fillN = (p, raw, tier, cult) => Math.min(handStake(raw, tier, cult).n, capAt(p, raw, tier, cult));
 check('the export locks 15 raws to cultivation stakes, and none of them also has a standard extractor', [CULT_RAWS.length, CULT_RAWS.filter(r => STD_RAWS.includes(r)).length], [15, 0]);
 check('  every one of them gets a cultivation stake at every tier; copper-ore stays a standard stake', safe(() => [CULT_RAWS.filter(r => [1, 2, 3, 4, 5].every(t => (se.fullStake(t, r) || {}).kind === 'cultivation')).length, se.fullStake(5, 'copper-ore').kind]), [15, 'standard']);
 const tk = [1, 2, 3, 4, 5].map(t => se.fullStake(t, 'tidal-kelp')), tkHand = [1, 2, 3, 4, 5].map(t => handStake('tidal-kelp', t, true));
 check('  tidal-kelp full stake, extractors per tier = the by-hand search over the raw building rows', tk.map(f => f && f.max), tkHand.map(h => h.n));
 check('  ... and its slots used and crew', tk.map(f => f && [f.used, f.crew]), tkHand.map(h => [h.used, h.crew]));
-check('  ... and its fuel per tick (power plants + cultivation hub)', safe(() => tk.map(f => Math.round(ct.stakeFuel(f, 'tidal-kelp').fuel * 1e6) / 1e6)), tkHand.map(h => Math.round(h.fuel * 1e6) / 1e6));
+// (2026-12-07: "... and its fuel per tick (power plants + cultivation hub)" removed - the export's building fuel; the
+//  chain's burn is the stake's, from the raw extracted)
 check('  the by-hand search agrees with the engine on a standard stake too (positive control: copper-ore)', [1, 2, 3, 4, 5].map(t => se.fullStake(t, 'copper-ore').max), [1, 2, 3, 4, 5].map(t => handStake('copper-ore', t, false).n));
+check('  power plants and crew of a T5 copper stake with 3 and with 7 extractors = the by-hand search over the chain rows', safe(() => [s3.npp, s7.npp, s3.crew, s7.crew]), safe(() => { const a = handStake('copper-ore', 5, false, 3), b = handStake('copper-ore', 5, false, 7); return [a.npp, b.npp, a.crew, b.crew]; }));
 check('  no raw reads as a stake of thousands of extractors (an empty layout never counts as "fits")', ct.raws.filter(r => [1, 2, 3, 4, 5].some(t => { const f = se.fullStake(t, r.id); return f && f.max > 100; })).map(r => r.id), []);
 // a planet holding a raw of each kind, chosen from the DATA (deposits + building tags), not through the engine's kind
 const slugOf = n => String(n).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -212,7 +242,7 @@ const mixC = rawsOn(mixP, true)[0], mixS = rawsOn(mixP, false)[0];
 check('  a planet with a raw of each kind exists (precondition of the checks below)', [!!mixP, slugOf(mixC) === mixC, CULT_RAWS.includes(mixC), STD_RAWS.includes(mixS)], [true, true, true, true]);
 check('  one stake, one kind: a cultivation and a standard extractor together are refused with a reason, each alone stands', safe(() => { const m = se.layout(mixP, 1, { [mixC]: 1, [mixS]: 1 }, []); return [m.ok, m.mixed, /separate stakes/.test(m.reason || ''), se.layout(mixP, 1, { [mixC]: 1 }, []).ok, se.layout(mixP, 1, { [mixS]: 1 }, []).ok]; }), [false, true, true, true, true]);
 check('  the cultivation stake stands on the cultivation hub with no farm hub (the chain asks for none); the standard one on the central hub', safe(() => [se.layout(mixP, 1, { [mixC]: 1 }, []).items[0].b.id, se.layout(mixP, 1, { [mixC]: 1 }, []).hubs.includes('farm-hub'), se.layout(mixP, 1, { [mixS]: 1 }, []).items[0].b.id]), [`${mixP.slug}-cultivation-hub-t1`, false, `${mixP.slug}-central-hub-t1`]);
-check('  auto-fill keeps to the kind of the first raw asked for AND fills the stake (counts = the by-hand maximum)', safe(() => [se.autoAlloc(mixP, 1, [mixC, mixS], []), se.autoAlloc(mixP, 1, [mixS, mixC], [])]), [{ [mixC]: handStake(mixC, 1, true).n }, { [mixS]: handStake(mixS, 1, false).n }]);
+check('  auto-fill keeps to the kind of the first raw asked for AND fills the stake (counts = the by-hand slot maximum or the first count past the planet ceiling, 2026-12-07)', safe(() => [se.autoAlloc(mixP, 1, [mixC, mixS], []), se.autoAlloc(mixP, 1, [mixS, mixC], [])]), [{ [mixC]: fillN(mixP, mixC, 1, true) }, { [mixS]: fillN(mixP, mixS, 1, false) }]);
 // a processor is a standard-stake building: with one on the stake, auto-fill never adds a cultivation extractor
 const procP = se.planets.filter(p => p.stakeable && rawsOn(p, true).length && rawsOn(p, false).length && se.processable(p, 1).length).sort((a, b) => a.key.localeCompare(b.key))[0];
 const procId = procP && se.processable(procP, 1)[0].id, pC = procP && rawsOn(procP, true)[0], pS = procP && rawsOn(procP, false)[0];
@@ -227,11 +257,12 @@ check('  ... the cleaned stake lays out ok; an unmixed stake comes back untouche
 check('  ... and a processor on a stake cleaned to cultivation is dropped with it', safe(() => { const c = se.cleanStake(procP, 1, { [pC]: 3 }, [procId]); return [c.kind, c.procs, c.goneProcs]; }), ['cultivation', [], [procId]]);
 // the Empire tab's Auto-fill (deck-empire.js refill), driven on the prototype with the stake engine and a bill
 fresh('deck-empire.js');
-const refill = (stake, rows) => { window.DeckEmpireTab.prototype.refill.call({ se, cov: { rows } }, stake); return stake.alloc; };
+// (2026-12-07: `this` inherits the tab's prototype, so refill's helpers - richHere, rateHere, ... - are there)
+const refill = (stake, rows) => { const P = window.DeckEmpireTab.prototype; P.refill.call(Object.assign(Object.create(P), { se, cov: { rows } }), stake); return stake.alloc; };
 const nameOf = (p, raw) => p.deposits.get(raw).name;
 check('  Auto-fill on a standard stake with a processor, when the bill lacks only a cultivation raw, still fills it with standard raws', safe(() => { const a = refill({ key: procP.key, tier: 1, alloc: {}, procs: [procId] }, [{ name: nameOf(procP, pC), perHour: 0 }, { name: nameOf(procP, pS), perHour: 5 }]); return [Object.keys(a).length > 0, Object.keys(a).some(r => CULT_RAWS.includes(r)), se.layout(procP, 1, a, [procId]).ok]; }), [true, false, true]);
 check('  Auto-fill never turns a standard stake into a cultivation one (the bill lacks the cultivation raw first)', safe(() => { const a = refill({ key: mixP.key, tier: 1, alloc: { [mixS]: 3 }, procs: [] }, [{ name: nameOf(mixP, mixC), perHour: 0 }]); return [Object.keys(a).some(r => CULT_RAWS.includes(r)), Object.keys(a).length > 0]; }), [false, true]);
-check('  ... an empty stake takes the kind of the raw the bill lacks', safe(() => refill({ key: mixP.key, tier: 1, alloc: {}, procs: [] }, [{ name: nameOf(mixP, mixC), perHour: 0 }])), { [mixC]: handStake(mixC, 1, true).n });
+check('  ... an empty stake takes the kind of the raw the bill lacks', safe(() => refill({ key: mixP.key, tier: 1, alloc: {}, procs: [] }, [{ name: nameOf(mixP, mixC), perHour: 0 }])), { [mixC]: fillN(mixP, mixC, 1, true) });
 check('  the cultivation stake\'s research gate is read from its own entry in the gate map', safe(() => [research.stakeGate(3, 'cultivation'), research.stakeGate(3)]), [D.research.gates.claimStakes['cultivation-stake-tier-3'], D.research.gates.claimStakes['claim-stake-tier-3']]);
 check('  a saved processor id that cannot run here is dropped and named (unknown id, and a kit of another tier)', safe(() => { const c = se.cleanStake(procP, 1, { [pS]: 2 }, [procId, 'no-such-processor-t1', procId.replace(/-t1$/, '-t3')]); return [c.procs, c.goneProcs.length, c.alloc]; }), [[procId], 2, { [pS]: 2 }]);
 // the Empire tab itself, headless: a stake saved by the September build is cleaned at load and the card says so
@@ -246,11 +277,87 @@ const tabCult = safe(() => empTab({ stakes: [{ id: 's_c', key: mixP.key, tier: 1
 check('  a cultivation stake\'s card says so, carries no note, and turns the standard raws\' + off; a standard card does not say cultivation', safe(() => { const h = cardOf(tabCult, tabCult.stakes[0]), h2 = cardOf(tabMixed, tabMixed.stakes[0]); const head = x => (x.match(/<div class="cd-stake-head">[\s\S]*?<\/div>/) || [''])[0]; return [/ · cultivation stake · /.test(head(h)), tabCult.stakes[0].note === undefined, plusOff(h, mixS), plusOff(h, mixC), / · cultivation stake · /.test(head(h2))]; }), [true, true, true, false, false]);
 check('  a mixed layout that reached the card anyway says why it is refused', safe(() => { const s = { id: 's_m', key: mixP.key, tier: 1, alloc: { [mixC]: 1, [mixS]: 1 }, procs: [] }; return /need separate stakes/.test(cardOf(tabCult, s)); }), true);
 SAVED = {};
-check('stake note says the stake burns (power plant + central hub), not just the power plants', [/power plant \+ central hub/.test(html), /power plants burn/.test(html)], [true, false]);
-check('measure note does not claim only terrestrial or oceanic hubs give a trickle', /terrestrial or oceanic/.test(html), false);
-STORE.s.tick = 8; const h8 = safe(() => { ct.render(); return ct.root.innerHTML; }); STORE.s.tick = 60; STORE.shipPrice = () => 0;
-check('articles before numbers: "an 8 s tick", never "a 8 s tick"', [/an 8.0 s tick|an 8 s tick/.test(h8), /a 8(.0)? s tick/.test(h8)], [true, false]);
-check('the measure box defaults to a T3 extractor (T1 gains ~1.3 units an hour)', ct.measure.tier, 3);
+// (2026-12-07: on the chain the burn is the stake's, 1 per 500 raw extracted - was "power plant + central hub", the
+//  export's per-building rates, which the fallback still says: checked in "-- B11")
+check('stake upkeep says the chain\'s burn (1 per 500 raw extracted), not the power plants', [/fuel \/ h \(1 per 500 raw extracted\)/.test(html), /power plants burn/.test(html)], [true, false]);
+STORE.shipPrice = () => 0;
+check('the tab still leads with the verdict and keeps the fair price; no break-even tick is left', [/class="cd-verdict /.test(html), /fair price/.test(html), /break-even/i.test(html)], [true, true, false]);
+
+// ---- B11 (2026-12-07): Ships vs Stakes on the chain. The hull and the stake are compared on ONE real planet: the rule's
+// lowest-richness stakeable planet of the player's territory that holds the raw and can host its extractor at the tier
+// (else any territory). The stake is the stake AT ITS CEILING: the fewest extractors whose raw total (+ the hub's passive
+// rows) reaches the planet's ceiling for the tier, or every extractor that fits. Every expectation below is computed HERE
+// from the chain rows (Data/stake-chain-data.js) and the bodies bundle (Data/stake-bodies-data.js) with BigInt - not
+// through StakeOutput or production(). Only the extractor's planet gate (extractorFor) is the engine's.
+console.log('-- B11 Ships vs Stakes on the chain');
+const crowOf = b => b && SCH.buildings[CKEY(b.name + ' Tier ' + b.tier)];
+const bodyOfP = (p, sbo) => (sbo || SBO).bodies[p.system + '|' + p.name];
+const cargoOf = (raw, t) => crowOf(BY.get(`${raw}-extractor-t${t}`)).extract.find(x => slugOf(x.r) === raw).r;
+const richOf = (p, cargo) => { const b = bodyOfP(p), i = b && CIX.get(cargo); return b && i != null && b.r[i] != null ? b.r[i] : null; };
+const nomInto = (c, q, body, m) => (c.extract || []).forEach(x => { const i = CIX.get(x.r); if (i == null || body.r[i] == null) return; m.set(x.r, (m.get(x.r) || 0n) + BigInt(q) * BigInt(Math.round(x.ps * 1024)) * richBig(body.r[i]) / Q48); });
+const total = m => { let s = 0n; m.forEach(v => { s += v; }); return s; };
+// the rule by hand: richness compared as the stored U16F48 integer
+const handRef = (raw, t, terr) => {
+    const cargo = cargoOf(raw, t);
+    const all = se.planets.filter(p => p.stakeable && p.deposits.has(raw) && se.extractorFor(p, raw, t) && richOf(p, cargo) != null);
+    const best = l => l.slice().sort((a, b) => { const x = richBig(richOf(a, cargo)), y = richBig(richOf(b, cargo)); return x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name) || a.key.localeCompare(b.key); })[0] || null;
+    const own = best(all.filter(p => p.terr === terr));
+    return own ? { p: own, home: true } : (best(all) ? { p: best(all), home: false } : null);
+};
+// the stake by hand on planet p: n extractors (0 = the ceiling's count), capped output of the raw per hour, fuel per s
+const handAt = (p, raw, t, n0) => {
+    const body = bodyOfP(p), cult = cultOnly(BY.get(`${raw}-extractor-t${t}`));
+    const hub = crowOf(BY.get(`${p.slug}-${cult ? 'cultivation-hub' : 'central-hub'}-t${t}`)), ext = crowOf(BY.get(`${raw}-extractor-t${t}`));
+    const C = BigInt((cult ? body.cult : body.std)[t - 1]) * 1024n / 86400n;
+    const nomAt = n => { const m = new Map(); nomInto(hub, 1, body, m); nomInto(ext, n, body, m); return m; };
+    const max = handStake(raw, t, cult, undefined, p.slug).n;
+    let kCeil = null; for (let n = 1; n <= max; n++) if (total(nomAt(n)) >= C) { kCeil = n; break; }
+    const k = n0 || kCeil || max, m = nomAt(k), N = total(m), capd = new Map();
+    m.forEach((v, r) => capd.set(r, N > C ? C * v / N : v));
+    const out = capd.get(cargoOf(raw, t)) || 0n, fuel = (total(capd) + 499n) / 500n, hs = handStake(raw, t, cult, k, p.slug);
+    return { k, max, kCeil, perH: Number(out) / 1024 * 3600, ceilH: Number(C) / 1024 * 3600, fuel: Number(fuel) / 1024, crew: hs.crew, storage: hs.storage };
+};
+const tabAt = (raw, t, n) => { STORE.s.calc = { raw, ref: 'Armstrong IMP Tap', cfg: 'Default', tier: t, ext: n ? { [t]: n } : {} }; return ct.compute(); };
+const shape = (c, h) => [c.where.planet.key, c.stake.k, c.stake.max, c.stake.kCeil, near(c.stake.perTick * 3600, h.perH, 1e-6), near(c.stake.ceiling * 3600, h.ceilH, 1e-9), c.stake.fuel, c.stake.crew, c.stake.storage];
+const want = (p, h) => [p.key, h.k, h.max, h.kCeil, true, true, h.fuel, h.crew, h.storage];
+check('  the rule picks Copper Ore\'s planet per territory: MUD / ONI / UST (Tiers 1 and 5) = the by-hand rule', ['mud', 'oni', 'ustur'].flatMap(f => [1, 5].map(t => { const r = se.refPlanet('copper-ore', t, f); return r && [r.planet.name, r.richness, r.home]; })), ['MUD', 'ONI', 'UST'].flatMap(T => [1, 5].map(t => { const h = handRef('copper-ore', t, T); return [h.p.name, Number(richOf(h.p, 'Copper Ore')), h.home]; })));
+// a raw whose reference planet is NOT richness 1 (positive control of the richness path): Nitrogen in UST territory
+const NIT = handRef('nitrogen', 1, 'UST');
+check('  precondition: Nitrogen\'s reference planet in UST territory has richness above 1 (the richness path is exercised)', NIT && Number(richOf(NIT.p, cargoOf('nitrogen', 1))), v => v > 1);
+for (const raw of ['copper-ore', 'nitrogen']) for (let t = 1; t <= 5; t++) {
+    const r = handRef(raw, t, 'UST'), h = r && handAt(r.p, raw, t, 0);
+    check(`  ${raw} T${t} on ${r && r.p.name}: planet, extractors to the ceiling (of max), output / h, ceiling / h, fuel / s, crew, storage = by hand`, safe(() => shape(tabAt(raw, t), h)), want(r.p, h));
+}
+// the stepper: one under the ceiling's count is under it (output lower), the max is at it with the same output
+// (past the ceiling the capped shares are floored per cargo, so the max differs from the ceiling's count by rounding only:
+//  at most 2 units per 1,024 s)
+check('  copper-ore T5: one extractor under the ceiling\'s count (by hand) makes less, every extractor that fits makes the same but for rounding', safe(() => { const r = handRef('copper-ore', 5, 'UST'), h = handAt(r.p, 'copper-ore', 5, 0), lo = handAt(r.p, 'copper-ore', 5, h.k - 1), hi = handAt(r.p, 'copper-ore', 5, h.max); return [shape(tabAt('copper-ore', 5, h.k - 1), lo)[4], shape(tabAt('copper-ore', 5, h.max), hi)[4], lo.perH < h.perH - 3600, near(hi.perH, h.perH, 2 * 3600 / 1024), h.k < h.max]; }), [true, true, true, true, true]);
+// the hull mines at its rate x the raw's richness on the SAME planet
+check('  the hull mines at the Tap\'s 19.192 / s x the raw\'s richness on that planet (copper-ore T1, nitrogen T1)', safe(() => [tabAt('copper-ore', 1).ref.rate, tabAt('nitrogen', 1).ref.rate]), [19.192 * Number(richOf(handRef('copper-ore', 1, 'UST').p, 'Copper Ore')), 19.192 * Number(richOf(NIT.p, cargoOf('nitrogen', 1)))]);
+// the verdict sentence and the planet line for the Tap against the Copper Ore T1 stake
+const timesH = v => (v >= 100 ? fmt(v, 0) : fmt(v, v >= 10 ? 1 : 2));
+const vCu = (() => { const r = handRef('copper-ore', 1, 'UST'), h = handAt(r.p, 'copper-ore', 1, 0); return { r, h, head: `<h2>One IMP Tap mines what <b>${timesH(19.192 * 3600 / h.perH)}</b> T1 stakes at their ceiling do.</h2>` }; })();
+const vHtml = safe(() => { tabAt('copper-ore', 1); ct.render(); return ct.root.innerHTML; });
+check(`  verdict for the Tap against Copper Ore T1: "${vCu.head.replace(/<[^>]+>/g, '')}"`, vHtml.includes(vCu.head), true);
+check('  the note under the verdict names the planet, its richness and the T1 ceiling per hour', vHtml.includes(`Compared on ${vCu.r.p.name} (${vCu.r.p.system}): Copper Ore richness 1, the T1 ceiling is ${fmt(vCu.h.ceilH)} raw / h.`), true);
+check('  wording: no "tick", no "full T1 stake" for a stake at its ceiling; the stake card says "at its ceiling"; built at its own tier', [/\btick/i.test(vHtml.replace(/<[^>]*>/g, ' ')), /full T1 stake/.test(vHtml), /Claim stake, at its ceiling/.test(vHtml), /built at its own tier/.test(vHtml)], [false, false, true, true]);
+check('  the every-tier table carries the ceiling and crew columns', [/<th>ceiling \/ h<\/th>/.test(vHtml), /<th>crew<\/th><\/tr><\/thead>/.test(vHtml)], [true, true]);
+// the hub's passive trickle of OTHER raws counts against the ceiling and is said to be left out
+check('  the hub\'s passive rows of other raws are left out of the output and said so (copper-ore T1: Copper Ore only in perTick)', safe(() => { const c = tabAt('copper-ore', 1); return [c.stake.other > 0, /passive trickle of other raws/.test(vHtml)]; }), [true, true]);
+// the stored-integer richness form (StakeOutput.richInt) reads as its decimal: a bundle copy with Imos's copper as 2^48 x 1
+const SBO_INT = JSON.parse(JSON.stringify(SBO)); { const r = handRef('copper-ore', 1, 'UST'); SBO_INT.bodies[r.p.system + '|' + r.p.name].r[CIX.get('Copper Ore')] = String(Q48 * 3n / 2n); }
+const seInt = new StakeEngine(D.buildings, rm, D.planets, { stakeChain: SCH, stakeBodies: SBO_INT, StakeOutput: window.StakeOutput });
+check('  a richness stored as the U16F48 integer string (2^48 x 1.5) reads as 1.5, not 4.2e14', safe(() => seInt.richnessOf(seInt.planetByKey.get(handRef('copper-ore', 1, 'UST').p.key), 'copper-ore', 1)), 1.5);
+// NEGATIVE control 1: the ceiling removed from a copy of the engine inputs -> the copper T1..T5 checks above would fail
+const SBO_NC = JSON.parse(JSON.stringify(SBO)); Object.values(SBO_NC.bodies).forEach(b => { b.std = null; b.cult = null; });
+const seNC = new StakeEngine(D.buildings, rm, D.planets, { stakeChain: SCH, stakeBodies: SBO_NC, StakeOutput: window.StakeOutput }), ctNC = new CalcTab(root(), { se: seNC, empire, rm });
+check('  NEGATIVE: with the ceiling removed from the inputs the tab\'s copper T1..T5 figures differ from the by-hand ones', [1, 2, 3, 4, 5].map(t => safe(() => { STORE.s.calc = { raw: 'copper-ore', ref: 'Armstrong IMP Tap', tier: t, ext: {} }; const c = ctNC.compute(), r = handRef('copper-ore', t, 'UST'); return JSON.stringify(shape(c, handAt(r.p, 'copper-ore', t, 0))) !== JSON.stringify(want(r.p, handAt(r.p, 'copper-ore', t, 0))); })), [true, true, true, true, true]);
+// NEGATIVE control 2: the old fullStake path (made-up planet, every extractor, no ceiling) gives another Tier 5 figure
+check('  NEGATIVE: the old fullStake path\'s copper Tier 5 output differs from the stake at its ceiling', safe(() => { const r = handRef('copper-ore', 5, 'UST'), h = handAt(r.p, 'copper-ore', 5, 0), f = se.fullStake(5, 'copper-ore'); return [f.k, h.k, near(f.perTick * 3600, h.perH, 1)]; }), [7, 6, false]);
+// item 5, the fallback: no chain files -> the export's rates, every extractor that fits, no ceiling, said in one line
+const seFB = new StakeEngine(D.buildings, rm, D.planets, null), ctFB = new CalcTab(root(), { se: seFB, empire, rm });
+check('  fallback (engine.chain false): copper T5 = every extractor that fits x the export rate + the hub\'s own copper row, no ceiling; the tab says so', safe(() => { STORE.s.calc = { raw: 'copper-ore', ref: 'Armstrong IMP Tap', tier: 5, ext: {} }; const c = ctFB.compute(); ctFB.render(); const h = ctFB.root.innerHTML, ex = D.buildings.buildings.find(b => b.id === 'copper-ore-extractor-t5'), hub = D.buildings.buildings.find(b => b.id === `${c.where.planet.slug}-central-hub-t5`); return [seFB.chain, c.stake.k === c.stake.max, c.stake.kCeil, near(c.stake.perTick, c.stake.k * ex.resourceExtractionRate['copper-ore'] + ((hub.resourceExtractionRate || {})['copper-ore'] || 0), 1e-9), c.ref.rate, /Export figures: the chain's stake files did not load/.test(h), /ceiling \/ h/.test(h), /power plant \+ central hub/.test(h)]; }), [false, true, null, true, 19.192, true, false, true]);
+STORE.s.calc = { raw: 'copper-ore', ref: 'Armstrong IMP Tap' };
 
 // ---- B3 / B6 / B8 / B2 on the Loadouts tab
 console.log('-- B3 composition, B6 text, B8 bouts, cheapest fit');

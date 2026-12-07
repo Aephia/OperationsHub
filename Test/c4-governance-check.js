@@ -198,6 +198,111 @@ function supersededCases(G, rows0, at) {
   ok(same, 'superseded: the whole systems map equals the chain without the old rows');
 }
 
+// Refunds (2026-12-07): a governanceModuleContribution with consumed 2 is a delivery the program gave back
+// (refundGovernanceModuleContribution, lpEarned 0); only consumed 1 funds the project. The probe dump holds the real
+// case: Tooth Fairy at Pergamos, Alloy Frame 2360 refunded + 2360 counted (the page read 4720 before the fix).
+const TOOTH_FAIRY = 'BhEWqdoRmc9AxD8Xybj2jL1ZF4z2erQFcru3AuEjo2cv';
+function refundCases(G, rows0, at) {
+  const C = (o) => JSON.parse(JSON.stringify(o)), J = JSON.stringify;
+  const ids = (R) => (R.governanceModulePolicy[0] || { resourceIds: [] }).resourceIds.map(Number);
+  // the chain rule on the ROWS: for every project and resource, sum(quantity | consumed 1) = funded[i]
+  const rowRule = (R, keep) => { let h = 0, t = 0; for (const pj of R.governanceModuleProject) pj.funded.forEach((f, i) => { t++;
+    const s = R.governanceModuleContribution.filter((c) => String(c.project) === String(pj.address) && Number(c.resourceIndex) === i && keep(c)).reduce((a, c) => a + BigInt(c.quantity), 0n);
+    if (s === BigInt(f)) h++; }); return [h, t]; };
+  // the same rule on the BUILT block: contributor rows of a system, summed per resource id, = mod.funded
+  const outRule = (R, g) => { const id = ids(R); let h = 0, t = 0;
+    for (const [sys, s] of Object.entries(g.systems)) if (s.mod) s.mod.funded.forEach((f, i) => { t++;
+      const q = g.contributors.filter((c) => c.sys === sys).reduce((a, c) => a + c.res.filter((r) => r.id === id[i]).reduce((x, r) => x + r.q, 0), 0);
+      if (q === f || (f === 0 && !id[i])) h++; }); return [h, t]; };
+  const L = C(rows0);
+  const [h0, t0] = rowRule(L, (c) => Number(c.consumed) === 1), [hAll] = rowRule(L, () => true);
+  ok(t0 > 0 && h0 === t0, `refund: rows rule sum(quantity | consumed 1) = funded holds on every project-resource of the probe (${h0}/${t0})`);
+  ok(hAll === t0 - 1, `refund: known-weaker control - summing EVERY receipt breaks the rule exactly once, on the refunded one (${hAll}/${t0})`);
+  const g = G.buildGov(L, at, FIXTURE_NAMES);
+  const [ho, to] = outRule(L, g);
+  ok(to > 0 && ho === to, `refund: every project's contributor rows sum to its funded, per resource (${ho}/${to})`);
+  const ref = L.governanceModuleContribution.find((c) => Number(c.consumed) === 2);
+  const pj = ref && L.governanceModuleProject.find((p) => String(p.address) === String(ref.project));
+  ok(ref && pj && String(ref.profile) === TOOTH_FAIRY, 'refund: the probe holds the refunded receipt of Tooth Fairy (positive control)');
+  if (!ref || !pj) return;
+  const sys = String(pj.system), tf = g.contributors.find((c) => c.p === TOOTH_FAIRY && c.sys === sys) || {};
+  const alloy = (tf.res || []).find((r) => r.id === 1007) || {};
+  ok(alloy.q === 2360 && tf.units === 5100, `refund: Tooth Fairy at the refund's system reads Alloy Frame 2360 and 5100 units, not 4720 / 7460 (${alloy.q} / ${tf.units})`);
+  ok(tf.refunded === 2360 && J(tf.refundedRes) === J([{ id: 1007, q: 2360, n: 'Alloy Frame' }]), `refund: the refunded delivery stays visible: refunded 2360, refundedRes Alloy Frame 2360 (${tf.refunded} ${J(tf.refundedRes)})`);
+  const lpAll = L.governanceModuleContribution.filter((c) => String(c.profile) === TOOTH_FAIRY && String(c.project) === String(pj.address)).reduce((a, c) => a + Number(c.lpEarned), 0);
+  ok(tf.lp === lpAll && tf.rows === 6, `refund: lp unchanged (every receipt, ${tf.lp} = ${lpAll}); rows count only funding receipts (${tf.rows})`);
+  ok(g.contributors.filter((c) => c !== tf).every((c) => !('refunded' in c) && !('refundedRes' in c)), 'refund: a row with no refund carries no refunded / refundedRes key');
+  // fake rows on another profile's project: a split delivery, a profile with only a refunded receipt, odd consumed values
+  const M = C(L), cs = M.governanceModuleContribution;
+  const one = cs.find((c) => String(c.profile) !== TOOTH_FAIRY && Number(c.consumed) === 1);
+  const sys2 = one && String((M.governanceModuleProject.find((p) => String(p.address) === String(one.project)) || {}).system);
+  ok(!!one && !!g.systems[sys2], 'refund: the probe has a counted receipt of another profile to split (positive control)');
+  if (!one || !g.systems[sys2]) return;
+  const q0 = BigInt(one.quantity);
+  one.quantity = String(q0 - 17n);
+  cs.push({ ...C(one), address: 'SPLIT2', quantity: '17', lpEarned: '85' });
+  cs.push({ ...C(one), address: 'REFONLY', profile: 'REFUNDONLYPROFILE', quantity: '500', consumed: 2, lpEarned: '0' });
+  cs.push({ ...C(one), address: 'ODD7', profile: 'ODDPROFILE7', quantity: '300', consumed: 7, lpEarned: '0' });
+  const noC = { ...C(one), address: 'ODDNONE', profile: 'ODDPROFILENONE', quantity: '300', lpEarned: '0' }; delete noC.consumed; cs.push(noC);
+  cs.push({ ...C(one), address: 'ODDX', profile: 'ODDPROFILEX', quantity: '300', consumed: 'x', lpEarned: '0' });
+  cs.push({ ...C(one), address: 'ODDSAME', quantity: '300', consumed: 9, lpEarned: '0' });   // odd, on a profile that also has counted receipts
+  const [h1, t1] = rowRule(M, (c) => Number(c.consumed) === 1);
+  ok(h1 === t1, `refund: the fake rows keep the rows rule (${h1}/${t1})`);
+  let g1 = null; const e1 = (() => { try { g1 = G.buildGov(M, at, FIXTURE_NAMES); return null; } catch (e) { return e.message; } })();
+  ok(!e1, `refund: odd consumed values (7, absent, "x") do not fail the read${e1 ? ': ' + e1 : ''}`);
+  if (!g1) return;
+  const was = g.contributors.find((c) => c.p === String(one.profile) && c.sys === sys2), now = g1.contributors.find((c) => c.p === String(one.profile) && c.sys === sys2);
+  const rq = (c) => (c.res.find((r) => r.id === ids(M)[Number(one.resourceIndex)]) || {}).q;
+  ok(was && now && rq(now) === Number(q0) && now.units === was.units && now.rows === was.rows + 1, `refund: a split delivery (two counted receipts) is summed (${now && rq(now)} = ${q0}, rows ${was && was.rows} -> ${now && now.rows})`);
+  ok(!g1.contributors.some((c) => /^(REFUNDONLY|ODD)/.test(c.p)), `refund: a profile with only a refunded or odd receipt is not a contributor row (${J(g1.contributors.map((c) => c.p).filter((p) => /^(REFUNDONLY|ODD)/.test(p)))})`);
+  ok(g1.systems[sys2].mod.contributors === g.systems[sys2].mod.contributors, `refund: mod.contributors does not count a refunded-only or odd-only profile (${g.systems[sys2].mod.contributors} -> ${g1.systems[sys2].mod.contributors})`);
+  ok(g1.contributors.filter((c) => 'refunded' in c).length === 1, 'refund: an odd consumed value is not shown as refunded');
+  const [ho1, to1] = outRule(M, g1);
+  ok(ho1 === to1, `refund: the built rows still sum to funded on the fake rows (${ho1}/${to1})`);
+}
+
+// The page: C4Live/c4-analytics.js "Who put what where" shows a refund small under the row's resources. Run on the
+// real file and on a copy with the refund line compiled out (that copy must FAIL the first check).
+function analyticsRefundCases() {
+  console.log('\n[page] Analytics "Who put what where": a refund is shown small beside the row');
+  const AN = path.join(ROOT, 'C4Live', 'c4-analytics.js');
+  const load = (from, to) => {
+    let src = fs.readFileSync(AN, 'utf8');
+    if (from) { if (src.split(from).length !== 2) return null; src = src.replace(from, () => to); }
+    const f = path.join(os.tmpdir(), `c4-analytics-refund-${process.pid}-${Math.random().toString(36).slice(2)}.js`);
+    fs.writeFileSync(f, src);
+    try { return require(f); } finally { try { fs.unlinkSync(f); } catch { /* temp */ } }
+  };
+  const gov = (cons) => ({ v: 2, systems: {}, voters: { top: [] }, module: { minTier: 2, bill: [{ id: 1007, q: 2360, n: 'Alloy Frame' }] }, contributors: cons });
+  const TF = { p: 'PTF', sys: 'S1', lp: 29010, units: 5100, rows: 6, res: [{ id: 1007, q: 2360, n: 'Alloy Frame' }, { id: 1027, q: 1620, n: 'Control Circuit' }],
+    refunded: 2360, refundedRes: [{ id: 1007, q: 2360, n: 'Alloy Frame' }] };
+  const PLAIN = { p: 'PPLAIN', sys: 'S1', lp: 400, units: 100, rows: 1, res: [{ id: 1016, q: 100, n: 'Bio Stabilizer' }] };
+  const who = (A, cons) => {
+    const el = { innerHTML: '', className: '', addEventListener() {} };
+    A.render(el, A.build({ gov: gov(cons) }, null), { width: 900 });
+    const h = el.innerHTML, i = h.indexOf('c4an-who');
+    return i < 0 ? '' : h.slice(h.lastIndexOf('<div', i), h.indexOf('</h5>', h.indexOf('</table>', i)) + 400);
+  };
+  const rowOf = (h, p) => { const m = h.match(new RegExp('<tr><th scope="row"[^>]*>' + p + '.*?</tr>')); return m ? m[0] : ''; };
+  const run = (A, label) => {
+    const h = who(A, [TF, PLAIN]);
+    ok(rowOf(h, 'PTF').includes('Alloy Frame 2,360, Control Circuit 1,620<br><small class="c4an-refund">2,360 Alloy Frame refunded</small></td><td>5,100</td>'),
+      `${label}page: a row with a refund shows "2,360 Alloy Frame refunded" small under its resources, units 5,100 (${rowOf(h, 'PTF').slice(0, 260)})`);
+    ok(rowOf(h, 'PPLAIN') && !rowOf(h, 'PPLAIN').includes('refund'), `${label}page: a row without a refund shows none (positive control: the row is there)`);
+    ok(h.includes('shown small as refunded') && !who(A, [PLAIN]).includes('refunded'), `${label}page: the caption explains the refund only when a shown row has one`);
+    const hz = who(A, [{ ...TF, refundedRes: undefined }]);
+    ok(rowOf(hz, 'PTF').includes('<small class="c4an-refund">2,360 units refunded</small>'), `${label}page: a refund without its split reads in units`);
+    const hx = who(A, [{ ...TF, refundedRes: [{ id: 1, q: 5, n: '<img src=x onerror=1>' }] }]);
+    ok(!/<img/.test(hx) && hx.includes('5 &lt;img src=x onerror=1&gt; refunded'), `${label}page: a hostile resource name in a refund is escaped`);
+  };
+  run(load(), '');
+  const M = load("(c.refunded ? '<br><small", "(false ? '<br><small");
+  if (!M) { ok(false, 'page negative: the refund line is found exactly once in c4-analytics.js'); return; }
+  const caught = []; quiet = caught;
+  try { run(M, 'NEG '); } finally { quiet = false; }
+  ok(caught.some((c) => /shows "2,360 Alloy Frame refunded"/.test(c)), `page negative: with the refund line compiled out the first page check fails (${caught.length} failed)`);
+}
+
 // A2 (b)-(d): newest ballot wins, last 7 of 9 days ascending, voters.top sorted by power and capped at 50 of 60.
 function orderCases(G, rows0, at) {
   const C = (o) => JSON.parse(JSON.stringify(o));
@@ -252,10 +357,11 @@ async function readerCases(G, P, F) {
       } else if (!quiet && LEAD_FIXTURE) { skips++; console.log(`  SKIP the lead's reference fixture is gone (${LEAD_FIXTURE})`); }
       const g3 = G.buildGov(rows, P.takenAt, { 1007: 'Cargo 1007' });
       ok(g3.module.bill.find((r) => r.id === 1007).n === 'Cargo 1007' && !('n' in g3.module.bill.find((r) => r.id === 1102)), 'bill[].n = the cargo name when known, absent when not (positive + negative)');
-      ok(!('atlasDecimals' in g) && g.v === 1, `the block carries shape v 1 and NO atlasDecimals (unverified divisor) (v ${g.v}, atlasDecimals ${'atlasDecimals' in g ? g.atlasDecimals : 'absent'})`);
+      ok(!('atlasDecimals' in g) && g.v === 2, `the block carries shape v 2 (refunds split out, 2026-12-07) and NO atlasDecimals (unverified divisor) (v ${g.v}, atlasDecimals ${'atlasDecimals' in g ? g.atlasDecimals : 'absent'})`);
       ok(JSON.stringify(g.policy.constant) === JSON.stringify({ craft: 10000, mkt: 0, local: 0, dist: 0 }), `policy.constant = the kit's constant fees (${JSON.stringify(g.policy.constant)})`);
       supersededCases(G, rows, P.takenAt);
       orderCases(G, rows, P.takenAt);
+      refundCases(G, rows, P.takenAt);
       ok(JSON.stringify(g).length > 10000 && Object.keys(g.systems).length === 36, `positive control: the probe block has 36 systems (${Object.keys(g.systems).length})`);
       // the same rows as the decoders give them live (bigint, not the dump's strings) build the same block
       const big = (v) => (typeof v === 'string' && /^-?\d+$/.test(v) && v.length > 0 ? BigInt(v) : Array.isArray(v) ? v.map(big) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'address' || k === 'system' ? x : big(x)])) : v);
@@ -347,10 +453,13 @@ async function collectorCases2(collectorFile, govFile) {
     { epoch: E1, accounts: oneOfEach, fail: { democracyPtrRoot: new Error('INJECTED') }, before: (d) => editDb(d, (g) => { delete g.v; }) }, // 5 old shape: no v
     { epoch: E1, accounts: oneOfEach },                                                         // 6 good again
     { epoch: E1, accounts: oneOfEach, fail: { democracyPtrRoot: new Error('INJECTED') }, before: (d) => editDb(d, (g) => { g.atlasDecimals = 8; }) }, // 7 v 1 + atlasDecimals
+    { epoch: E1, accounts: oneOfEach },                                                         // 8 good again
+    { epoch: E1, accounts: oneOfEach, fail: { democracyPtrRoot: new Error('INJECTED') }, before: (d) => editDb(d, (g) => { g.v = 1; }) }, // 9 v 1 (refunds counted)
   ]);
-  const [a, b, c, d, , f, , h] = r;
+  const [a, b, c, d, , f, , h, , v1] = r;
   const fine = (x) => x && !x.err && x.code === 0 && x.latest;
-  ok(r.length === 8 && r.every((x) => !x.err && x.code === 0), `limits: every pass completes, exit 0 (${r.map((x) => x.err ? 'ERR ' + x.err.message.slice(0, 70) : x.code).join(', ')})`);
+  ok(fine(v1) && v1.latest.gov === null && noteHas(v1, 'older shape'), 'shape: a stored v 1 block (refunds counted as contributions) + a failed read -> gov null, not re-served');
+  ok(r.length === 10 && r.every((x) => !x.err && x.code === 0), `limits: every pass completes, exit 0 (${r.map((x) => x.err ? 'ERR ' + x.err.message.slice(0, 70) : x.code).join(', ')})`);
   ok(fine(b) && b.ms < 5000 && noteHas(b, 'governance read failed: timed out after 0.3 s') && JSON.stringify(b.latest.gov) === JSON.stringify(a.latest.gov),
     `limits: a governance read that never settles fails at its own limit, the pass still writes and keeps the previous block (${b && b.ms} ms)`);
   ok(sawSig && sawSig.aborted, 'limits: the reader\'s signal is aborted when the limit fires (in-flight calls are cancelled)');
@@ -359,14 +468,21 @@ async function collectorCases2(collectorFile, govFile) {
     `redact: an RPC error quoting the URL reaches the note as the host only (${fine(d) && (d.latest.quality.notes || []).find((n) => n.includes('governance'))})`);
   ok(fine(f) && f.latest.gov === null && noteHas(f, 'older shape') && !(f.db && f.db.state.gov), `shape: a stored block without v + a failed read -> gov null, note says why`);
   ok(fine(h) && h.latest.gov === null && noteHas(h, 'older shape'), 'shape: a stored block carrying atlasDecimals + a failed read -> gov null, note says why');
-  ok(fine(a) && a.latest.gov.v === 1 && !('atlasDecimals' in a.latest.gov), 'shape: a fresh block is written with v 1 and no atlasDecimals (positive control: step 3 kept it)');
+  ok(fine(a) && a.latest.gov.v === 2 && !('atlasDecimals' in a.latest.gov), 'shape: a fresh block is written with v 2 and no atlasDecimals (positive control: step 3 kept it)');
   return r;
 }
 
 // ---- mutants: each removes one guard; the named cases must catch it --------------------------------------
 const MUTANTS = [
-  { file: 'gov', label: 'a contributor resource keeps only its last row (not summed)', from: 'r.res.set(ri, (r.res.get(ri) || 0n) + B(c.quantity));', to: 'r.res.set(ri, B(c.quantity));' },
-  { file: 'gov', label: 'contributor resources not split by resource', from: 'const ri = N(c.resourceIndex);', to: 'const ri = 0;' },
+  { file: 'gov', label: 'a contributor resource keeps only its last row (not summed)', from: 'r.res.set(ri, (r.res.get(ri) || 0n) + q);', to: 'r.res.set(ri, q);', want: /split delivery/ },
+  { file: 'gov', label: 'contributor resources not split by resource', from: 'const ri = N(c.resourceIndex), q = B(c.quantity);', to: 'const ri = 0, q = B(c.quantity);' },
+  // refunds (2026-12-07): `want` = the case that must be among the failures, not only the fixture diff
+  { file: 'gov', label: 'refunded receipts counted as funding (the filter compiled out)', from: 'const v = Number(c.consumed); return v === FUNDS ? FUNDS : v === REFUNDED ? REFUNDED : 0;', to: 'return FUNDS;', want: /Tooth Fairy at the refund's system reads Alloy Frame 2360/ },
+  { file: 'gov', label: 'an odd consumed value is shown as refunded', from: 'v === REFUNDED ? REFUNDED : 0;', to: 'REFUNDED;', want: /odd consumed value is not shown as refunded/ },
+  { file: 'gov', label: 'mod.contributors counts every receipt', from: 'cs.filter((c) => Number(c.consumed) === 1).map(', to: 'cs.map(', want: /mod\.contributors does not count/ },
+  { file: 'gov', label: 'a profile with only a refunded receipt is listed', from: '.filter((r) => r.rows > 0).sort(', to: '.sort(', want: /not a contributor row/ },
+  { file: 'gov', label: 'the refund is dropped, not shown', from: 'if (r.refunded > 0n) {', to: 'if (false) {', want: /stays visible/ },
+  { file: 'gov', label: 'shape version not bumped (a stored v 1 block re-served)', from: 'export const GOV_SHAPE = 2;', to: 'export const GOV_SHAPE = 1;', want: /stored v 1 block/ },
   { file: 'gov', label: 'no size check', from: "if (typeof decoder.fixedSize === 'number' && data.length !== decoder.fixedSize)", to: 'if (false)' },
   { file: 'gov', label: 'no discriminator check', from: 'if (data[i] !== disc[i]) throw', to: 'if (false) throw' },
   { file: 'gov', label: 'a failed type becomes empty (partial block)', from: 'try { rowsByType[n] = await readGovType(rpc, program, n, { signal, game }); } catch (e) { failed ??= e; throw e; }', to: 'try { rowsByType[n] = await readGovType(rpc, program, n, { signal, game }); } catch (e) { rowsByType[n] = []; }' },
@@ -433,7 +549,7 @@ async function runMutants(G0, P, F) {
       const G = await import(pathToFileURL(govFile).href);
       const caught = []; quiet = caught;
       try { await readerCases(G, P, F); await collectorCases(colFile, govFile); await collectorCases2(colFile, govFile); } catch (e) { caught.push('threw: ' + e.message.slice(0, 80)); } finally { quiet = false; }
-      ok(caught.length > 0, `mutant "${m.label}" is caught (${caught.length} case(s): ${caught.slice(0, 2).join('; ').slice(0, 160)})`);
+      ok(caught.length > 0 && (!m.want || caught.some((c) => m.want.test(c))), `mutant "${m.label}" is caught${m.want ? ' by ' + m.want : ''} (${caught.length} case(s): ${caught.slice(0, 2).join('; ').slice(0, 160)})`);
     } finally { for (const f of [govFile, colFile]) try { fs.unlinkSync(f); } catch { /* gone */ } }
   }
 }
@@ -473,6 +589,7 @@ async function main() {
   await collectorCases(COLLECTOR_SRC, GOV_SRC);
   console.log('\n[collector] governance limit, pass abort, stored shape, redaction');
   await collectorCases2(COLLECTOR_SRC, GOV_SRC);
+  analyticsRefundCases();
   await runMutants(G, P, F);
   await liveCase(G);
   console.log(`\n${passes} passed, ${fails} failed, ${skips} skipped`);

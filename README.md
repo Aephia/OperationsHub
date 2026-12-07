@@ -338,14 +338,36 @@ Plan claim stake construction and analyze building efficiency
     the on-chain table). The stake panel says the read date and how many buildings did not match (a building not on
     chain keeps the export's figures, is marked `*`, and its rates - in other units - are left out of the production
     totals); without the bundle the page runs on the export's figures and says so once
-  - **fuel burn is a rule measured on live stakes, not a building figure** (the chain's rows carry no Fuel): Fuel per
-    1,024 s = ceil(0.002 x the stake's output per 1,024 s), which fit 431 of 431 live stakes without a processor in the
-    2026-12-04 C4 Live read (417 of 417 on 2026-12-03). Stakes with a processor fit only 4 of 26, so a plan with one
-    shows the figure as an estimate. The rule is measured on each live stake's stored output; a plan's own output is
-    the buildings' base rates, before the planet's richness and the tier's output cap, so a plan's output and fuel
-    differ from a live stake's (the Fuel burn and net production cards say so). Without the bundle the export's
-    per-building fuel is shown, labelled "export". The building tip shows no Fuel line under its rates on chain, only
-    "Fuel: a stake rule, see Fuel burn"
+  - **the plan's output is the chain's** (2026-12-07): with `Data/stake-bodies-data.js` and `Utils/StakeOutput.js`
+    loaded (both below) the net production card, the fuel burn and the PNG's production column come from
+    `StakeOutput.compute` over the plan's buildings, stacked by building: each raw at the planet's chain richness, the
+    planet's ceiling for the stake's tier and family (over it, every raw is scaled to its share and more extractors
+    add nothing - one line on the card says which, in units per hour, with the room left when under), processors after
+    the ceiling and never throttled (a short input shows as a deficit to haul in), and **fuel burn = 1 Fuel per 500
+    units of capped raw extraction, rounded up per 1,024 s** (a stake rule: the chain's building rows carry no Fuel;
+    processor output does not count). Figures read per second (a stake tick is 1 s). The deposit chips and the
+    extractor tip show the planet's chain richness; an extractor for a cargo the planet's chain body lacks shows 0 with
+    the reason, never its base rate. Every stake of the C4 Live read that loads completely reproduces its stored
+    output and use rows exactly (`node Test/stake-builder-onchain-check.js`, section OUT). Without either file (or for a
+    planet the bodies file lacks) the page keeps base building rates and says so in one line on the card; without the
+    chain bundle the export's per-building fuel is shown, labelled "export". The building tip shows no Fuel line under
+    its rates on chain, only "Fuel: a stake rule, see Fuel burn"
+  - **per-planet richness and output ceilings from the chain** (2026-12-07): `Data/stake-bodies-data.js`
+    (`window.stakeBodies`, ~400 KB, planets only) holds each planet's resource richness and its claim extraction
+    ceilings (standard and cultivation, stake tier 1..5, units per day) read from the CelestialBody account; the shape
+    and the conversion to per-1,024 s are written in its `meta`. Rebuild after a game redeploy:
+    `node probe-ceilings.mjs` (run in `Tools/c4-live`; writes the git-ignored `Data/c4-live/body-ceilings.json`), then
+    `node RefreshData/stake-bodies.mjs` (`--check` compares without writing). Check:
+    `node Test/stake-bodies-data-check.js` (skips when `Data/c4-live` is absent)
+  - **one stake output module for every page** (2026-12-07): `Utils/StakeOutput.js` (`window.StakeOutput`, also a
+    node module; no dependencies) computes a stake's output on the chain's rules - extraction per building stack with
+    the planet's richness (U16F48, rounded from the decimal's digits), the planet's ceiling for the stake's family and
+    tier, processors added after the ceiling and never throttled, fuel = ceil(capped extraction / 500) netted on the
+    Fuel row - as integers per 1,024 s (`perSecond()` for per second). `StakeOutput.fromBundle()` reads a planet from
+    `Data/stake-bodies-data.js`. The API is written in the file's head comment; an unknown planet gives no ceiling and a
+    `complete: false` flag instead of an invented richness. Check: `node Test/stake-output-check.js` - every stake of
+    the C4 Live read exact (461 of 461 on the 2026-12-03 read), four wrong rules that must score worse, hand-worked
+    unit cases and the browser path (the live part skips when `Data/c4-live` is absent)
   - changing the stake tier: a building at the old stake tier follows the stake up and down; one below it keeps its
     tier when the new stake holds it, else comes down to the new tier; the toast says how many changed tier, how many
     did not fit, and how many duplicate hubs were merged (a hub whose every tag the hubs already placed provide). A hub that
@@ -358,7 +380,7 @@ Plan claim stake construction and analyze building efficiency
   - **Construct facility** plays the build sequence on the pad (tiles rise in dependency order with the running
     clock); Export PNG draws the pad and the three sheets to a 2,800 px image
   - the sheet is five always-on charts drawn as plain HTML bars (no Chart.js on this page any more), one row of
-    three plus a row of two: bill of materials (with build time, storage and fuel burn), net production per tick
+    three plus a row of two: bill of materials (with build time, storage and fuel burn), net production per second
     (deficits in orange, made / used in the tooltip; since 2026-10-03 the central hub's passive extraction is listed by
     default, each row tagged HUB; owner rule: the hub yields only the raws this planet has a deposit of, though its
     list in buildings.json is per planet type - so a no-kit raw like Zinc Ore comes from the hub only where it is a deposit), build timeline (gantt in build order, with the plan verdict),
@@ -631,7 +653,7 @@ three.js install). Checks: `node Test/ship-teardown-check.js`, `node Test/ship-t
 ### 7. 🧭 **Command Deck**
 The module that joins the others (built 2026-10-04, Loadouts tab 2026-10-05). `CommandDeck/deck-model.js` builds
 on the Resources and Recipe explorers' own models (so every count agrees with theirs) and adds four engines: the
-research tree, a same-tier claim-stake engine, an empire coverage model, and a loadout engine (deck-loadout.js) on the Ship Explorer's
+research tree, a claim-stake engine (a stake holds buildings of its tier and lower), an empire coverage model, and a loadout engine (deck-loadout.js) on the Ship Explorer's
 configuration calculator. Four tabs, everything always visible, no Chart.js, no animation.
 
 - **Research tab:** the export's research tree, which no other module shows - 425 nodes on seven tracks drawn as one
@@ -711,6 +733,17 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   every building placed, the hull sizes, zone access for each stake and fleet body, and the plan's recipes, lists
   every node still to research (prerequisites included) per category in three columns - Council Rank, Pilot, Mining,
   Building, Crafting... with the track level each one asks - and lights them on the tree. Planet rows and stake cards carry the zone (low risk / medium risk / another faction's).
+- **Empire tab stakes on the chain's figures** (2026-12-07): every stake on the tab (card, bill coverage, ledger) is
+  the engine's `production()` through `Utils/StakeOutput.js` - the planet's chain richness (no switch), the planet's
+  ceiling for the stake's tier, processors after the ceiling, fuel = ceil(capped raw / 500) per 1,024 s. The stake
+  card shows each raw's richness and what one extractor makes on THAT planet, and one ceiling line per hour: under it
+  "Raw extraction X of Y per hour - room for Z more"; at it "At this planet's Tier N ceiling: Y per hour. The
+  extractors would make X; every raw is scaled to its share (P %). Another extractor adds nothing but rounding." The
+  + on a raw stays enabled at the ceiling, its title saying what one more adds (`extractorGain`); auto-fill stops at
+  the ceiling and says how many slots it left free. If the chain's files do not load, one line under the strip says
+  the figures are the export's base figures and the ceiling line is absent. Checks: `Test/command-deck-check.js`
+  section N (expectations from the chain rows and the bodies bundle in BigInt; `--deck-src=<dir>` runs the tab's
+  scripts from a copy, the negative run) and `Test/command-deck-chain-check.js` (the engine against the chain).
   **Hab schedule** (2026-10-08): the plan's crafts placed on the hab's real jobs - one lane per job (the hab's job
   at 1x, each station job at its speed, each storage job bonus at 1x), a block per run of one craft, the critical
   path in gold, the busy share of each job, then the path as a chain of segments marked *after a free job* or
@@ -719,22 +752,34 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   crafted inputs are in the pool and a lane is free; the fastest free lane takes the ready craft with the longest
   tail). The tile shows the scheduled time with the lower bound (work / speed) beside it. Reference: Power
   Regulation Module x100 on a T3 hab + S station + T3 storage (5 jobs) takes 88.4 min, 9.4 h on one job
-- **Ships vs Stakes tab:** a hull's mining rate is per **second**, an extractor's is per **tick**, and no export
-  field gives the tick length - so the tab takes the tick as an input. Reworked 2026-10-26 to lead with the
-  decision: pick a raw, any hull with a mining rate (61 of 67; the Tap by default) and its **configuration** (the
+- **Ships vs Stakes tab:** a hull's mining rate is per **second**, and so is a stake's (`CommandDeck.TICK_S` = 1 in
+  `deck-model.js`; fixed, not a setting, since 2026-12-07). Reworked 2026-10-26 to lead with the decision: pick a raw, any hull with a mining rate (61 of 67; the Tap by default) and its **configuration** (the
   48 fits, applied by the Loadouts engine - Default equals the base row), a stake tier (T1-T5 chips) and, on the
   stake card, **how many extractors** (1 to the most that fit, kept per tier; crew quarters and power plants follow
-  the count - a T5 copper stake needs one power plant at every count, so its fuel stays 114.4 a tick while crew falls
-  895 -> 395 at 3 extractors),
-  and a **verdict** says it in words ("One IMP Tap
-  mines what 33.8 T5 stakes do" at a 60 s tick), the tick at which it flips, the same per dollar, and what each asks
-  of you (unload every 28 min against storage full in 4.2 days, no pilot). Below it the two go **head to head** as
-  cards with their art (`Images/ships` via its manifest, `Images/stake/extractor.webp`), the asks typed on the cards;
-  then **one chart** (units / h or per dollar, log-log, ONLY the chosen hull and stake tier - no default miners or
-  tiers - with their equal point marked) that you
-  drag or click to set the tick. **Measure your tick** (one extractor, storage read twice an hour apart: tick =
-  3,600 x rate x richness / units gained) folds open right under the tick setting; **Every tier and hull** folds
-  away the break-even ticks, fair prices and the hold / storage / fuel / food / crew tables.
+  the count). **On the chain since 2026-12-07:** both sides are compared on ONE real planet, picked by a rule and
+  named under the verdict with its richness and ceiling - the **lowest-richness** stakeable planet of your faction's
+  territory that holds the raw and can host its extractor at the tier, ties by name, else of any territory
+  (`StakeEngine.refPlanet`; Copper Ore: Imos for UST, CSS-ONI-KING-01-P4 for ONI, Pilgrim's Rest for MUD, all
+  richness 1; Nitrogen for UST: Arkum, richness 2.7). The hull mines at its rate x the raw's richness there; the
+  stake goes through the engine (extractors x rate x richness, capped at the planet's ceiling for the tier, fuel 1 per
+  500 raw after it). The reference stake is the stake **at its ceiling** (`StakeEngine.stakeAtCeiling`): the fewest
+  extractors whose raw output reaches it - on Imos 3 of the 6 that fit at T1, 6 of 7 at T5 - or every extractor that
+  fits when the slots run out first ("a full T5 stake, under its ceiling"). Output is the chosen raw's share; the
+  central hub's passive trickle of other raws counts against the ceiling and is left out (11 / h on Imos). A stake is
+  built at its own tier here (lower-tier buildings are allowed on a stake; this tab does not mix them). The
+  **verdict** says it in words ("One IMP Tap mines what 21.8 T1 stakes at their ceiling do", "One T5 stake at its
+  ceiling (6 extractors) mines what 10.3 IMP Taps do": 714,122 Copper Ore an hour against the Tap's 69,091), the
+  same per dollar, and what each asks of you (unload every 28 min against storage full in 10 h, no pilot). The T5
+  stake burns 1,431 fuel an hour with 770 crew; a 7th extractor adds 3.5 an hour (the ceiling) and costs a second
+  power plant (900 crew); 3 extractors make 405,007 an hour with 395 crew. Below it the two
+  go **head to head** as cards with their art (`Images/ships` via its manifest, `Images/stake/extractor.webp`), the
+  asks typed on the cards; **Every tier and hull** folds away, per tier on the same planet, the ceiling, the
+  extractors that reach it, output per hour, fair prices and crew, then the hold / storage / fuel / food / crew
+  tables. Figures from `node Test/command-deck-loadout-check.js` "-- B11" (by hand with BigInt from the chain rows
+  and the bodies bundle). Off the chain (a data file did not load) the tab uses the export's rates, every extractor
+  that fits and no ceiling, and says so in one line. Strontium Crystals and Titanium Ore have no planet a stake can
+  extract them on: the tab says so. (The tick setting, the output-against-tick chart, the break-even ticks and the
+  "measure your tick" panel were removed on 2026-12-07.)
 - **Loadouts tab:** one set of two to four **loadouts** (a hull + one of its 48 configurations - Tier One..Five,
   Cargo Boost / Fast Freight / Mining / Scanning / Salvage / Repair / Rescue Min-Mid-Max, eight damage kits) shared by
   six sub-tabs. Engine `CommandDeck/deck-loadout.js`: the Ship Explorer's `ShipConfigCalculator`
@@ -788,9 +833,10 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   - **Data:** `JSON/combat.json` / `Data/combat-data.js` (`combatData`), a new projection in `split-uber-export.js`:
     `globalCombatConfig.fleet_points` + `.combat`, `shipConfigurations.allShips`, `.combatFormula`,
     `.combatSimulatorConsumables`. Link in: `?tab=vs`
-- **Inputs that are not in the data, and say so on the page:** the tick length (shown as "assumed" until set or
-  measured; one value for the Empire and Ships vs Stakes tabs), whether richness multiplies a stake's output (a
-  switch, on by default), and prices (the boxes start with asks quoted on 2026-10-04 and keep what you type).
+- **Inputs that are not in the data, and say so on the page:** prices (the boxes start with asks quoted on
+  2026-10-04 and keep what you type). Richness is not one of them any more: a stake's output is the planet's chain
+  richness, always, and the Empire tab's old "multiply by richness" switch is gone (2026-12-07; a saved setting is
+  ignored).
   **Zone access is an open point:** two nodes grant medium-risk access (*Medium Risk Building*, Building 1, and
   *Contested Space Scanning*, Data Running 5), three grant enemy-zone access; the export does not say whether each
   covers every activity, so the page uses the grant on the activity's own track, or else the cheapest, and names
@@ -808,15 +854,25 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   not stored). Farms (a second, slower organic building) are not modelled.
   Check: the *cultivation stakes* block of `node Test/command-deck-loadout-check.js` (expected values searched by hand
   from the building rows; `--old-model=<dir>` loads a pre-change `deck-model.js` and must fail)
-- **Owner rules applied:** a stake holds tier-N buildings only; a belt holds no stake; the central hub yields only
-  raws the planet has a deposit of; release status is never shown
+- **Owner rules applied:** a stake is bought per tier and never upgraded, and holds buildings of its tier and lower
+  (the chain's rule; since 2026-12-07 in the Deck too: each raw row on a stake card picks the extractor tier, T1…TN,
+  with a count per tier; processors of every tier up to the stake's are offered, each marked with its tier; an
+  extraction or processing hub is the lowest tier that serves what stands on it, the central hub, storage hub, crew
+  quarters and power plants are the stake's tier. A saved stake's `alloc` is `{raw: n}` = n at the stake's tier, as
+  before, or `{raw: {"<tier>": n}}`; auto-fill, the suggestions and Ships vs Stakes still build at the stake's tier.
+  Check: section L of `node Test/command-deck-check.js`); a belt holds no stake; the central hub yields only raws the
+  planet has a deposit of; release status is never shown
 - **Data:** `Data/research-data.js`, from `JSON/research.json`, which `split-uber-export.js` now writes from the
   export's `researchNodes`, `researchGateMap` (reduced to its AND-sets) and `levelThresholds`
 - **Check:** `node Test/command-deck-check.js` - 140 checks of the model against figures derived by other code in
-  two research reports (full-stake layouts, break-even ticks, fair prices, a research path), identities (the
+  two research reports (full-stake layouts, fair prices, a research path), identities (the
   bill equals the Recipe Explorer planner's; loadout stats equal a fresh ShipConfigCalculator run), a by-hand
   derivation of the raw-gathering paths from the raw bundles, the hauling maths by hand and the crossovers against a
-  direct scan of the two curves; `--sabotage` corrupts four inputs and must fail
+  direct scan of the two curves; `--sabotage` corrupts four inputs and must fail.
+  `node Test/command-deck-tick-check.js` proves the fixed one-second tick on the real tab code: no tab renders a tick
+  control, a saved state that still carries a tick (older browsers) gives exactly a fresh state's figures, and a
+  stake's units per hour equal its per-second rate x 3,600 from the buildings data (`--src=<dir>` runs it on an
+  older copy of `CommandDeck/`, which must fail)
 
 **Use Case:** "what do I unlock, where do I stake, which hulls do I fly, how long does the plan take, and which
 fitting hauls, mines or fights best, what my fleet cap allows, and what the fit costs" in one place.
@@ -846,6 +902,7 @@ the live chain; every other module reads the static uber-export. It has two halv
   voting power, the governance module and who funded it) into `latest.gov`: 15 extra calls, about 1 s, ~26 KB
   (`Tools/c4-live/governance.mjs`). Like names and prices it never fails a read: if it fails, the last good governance
   of the same chain version is kept with its own time and a note. Check: `node Test/c4-governance-check.js`.
+  Only a module receipt with `consumed` 1 counts as funding (2026-12-07: it sums to each project's `funded` on 49/49 project-resources); a refunded one (`consumed` 2, 0 LP) is shown small as "refunded" beside the player's row, never in their units.
 - **Collector** (`Tools/c4-live/`, Node, for local copies): reads every fleet, star system, asteroid being mined, claim stake
   and player owner through Aephia's [Atlas Kit](https://docs.atlaskit.dev/) (`@aephia/atlas-kit`
   0.8.0-next.18 from the registry since 2026-12-01, on `@staratlas/dev-sage` 0.57.0; pinned by lockfile, own folder,
@@ -898,6 +955,11 @@ the live chain; every other module reads the static uber-export. It has two halv
     (`#` | `%`), nodes nobody holds included. A node that needs council rank and a career sits in the career's
     window (its tooltip names the rank); a node every player holds (the Starting Node) is left out and named in the
     caption; a read saved before this shows one "refresh the read" note. Probe: `Tools/c4-live/probe-research.mjs`).
+    Since 2026-12-07 the read also keeps **research points**: `owners[].xp[k].sp` (points spent in each career),
+    `owners[].rankSp` / `owners[].rankEarned` (council points spent / earned) and `latest.research.nodes[].c` (each
+    node's point cost per tree, aligned with `t`); a value that is not a points count is left out (a cost becomes 0
+    with a quality note), and a read without them still loads. On the 2026-12-07 read, spent <= level and spent = the
+    picked nodes' costs held for all 233 players and 7 tracks. Check: `node Test/c4-collector-check.js --offline`, [research].
     **Every section starts collapsed** (2026-11-28); the top button reads "Expand all", a nav jump opens its section.
     Then governance (2026-11-24, from `latest.gov`: systems with governance,
     modules installed, systems where votes set the fees and voting power allocated; per faction, the systems, modules,
@@ -1075,6 +1137,8 @@ tier's highest such stake, drawn only when at least 3 stakes are that close (`CA
 repeated on the banner of the three sections that have a chart with a total (Mining rate per ship, Council rank, Ships
 against claim stakes). It is one setting: a press on any of them switches all three charts.
 
+**Research points** (added 2026-12-07): the owner drawer lists, under Careers (XP), one row per track (council rank, then the six careers) with level, points spent, points free and the number of picks; a track with points to spend is marked, and each row opens to the research nodes held in that track with their point cost (a node in two trees appears under both). Free = level - spent for a career and council points earned - spent for the council (measured on the chain 2026-12-07); a read without these fields shows "-" and says so. Check: `C4_ONLY=points node Test/c4-live-check.js`.
+
 **Fleet view** (added 2026-11-25): the owner drawer has a **Fleet view** button next to "Fly to fleets". It opens
 every fleet of that owner full screen, one card per fleet (flagship picture, state, ship models, hull / shield / cargo
 bars, where it is), largest fleet first, with totals on top and a chip per state. A card opens that fleet's **hero
@@ -1228,7 +1292,7 @@ All analytics are powered by the **CrossExplorerAnalytics** engine, combining da
 6. **Cross-module planning** (Command Deck)
    - Research path and bill for any recipe, building, hull or tier
    - Empire coverage: stakes and fleets against a production plan's bill
-   - Ships versus stakes by tick length and by price
+   - Ships versus stakes by output and by price
 
 ---
 
@@ -1348,8 +1412,8 @@ Rules these pages share:
   Resonator (12825) are crafted at a starbase. The pages name the chain cargo and never count it as the hub item.
 - Every rate is modelled at full supply: it assumes the inputs never run out and says so on the page.
 
-Not done: the Command Deck still places only buildings of the stake's own tier (the chain allows lower tiers), and
-its Empire tab still opens on an assumed 60 second tick (the game team confirmed 1 second on 2026-11-20).
+The Command Deck places buildings of the stake's tier and lower since 2026-12-07 (the chain's rule; a stake is never
+upgraded). (Its stake tick is a fixed one second since 2026-12-07.)
 
 ## 📁 Project Structure
 
@@ -1432,6 +1496,9 @@ node Test/test-recipes.js
 
 # Command Deck model against independently derived figures (175 checks; --sabotage must fail)
 node Test/command-deck-check.js
+
+# Command Deck: the stake tick is a fixed 1 s (no control, a saved tick changes nothing, per hour = per second x 3,600)
+node Test/command-deck-tick-check.js
 
 # Crew Explorer model and feed walk (no network; every rule also has mutants that must fail)
 node Test/crew-explorer-check.js

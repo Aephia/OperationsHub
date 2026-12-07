@@ -25,6 +25,11 @@
 //   fix round 2 (2026-12-04, G1-G4): the building tip and every input/output reader leave out the export-kept fuel (the tip
 //       says "Fuel: a stake rule"); the Fuel burn and net production cards say the plan's figures are base rates; a tier
 //       change merges a duplicate hub and always prints the lost count
+//   2026-12-07 (the plan's output on the chain's rules: Utils/StakeOutput.js + Data/stake-bodies-data.js, loaded here as
+//       the page loads them): the old fuel fit "ceil(0.002 x output)" with its "431 of 431 / 4 of 26" counts is replaced
+//       by the rule as now known (1 Fuel per 500 capped raw extracted, rounded up per 1,024 s), re-measured on every run
+//       on ALL live stakes without a processor, and five live stakes WITH a processor (the old rule's misses) rebuilt in
+//       the builder burn their own Fuel; G2 now asserts the cards' new wording (chain rules / base rates in one line)
 // Needs Data/c4-live/config/claim_stake_buildings.json (local) and Data/stake-chain-data.js. Without: exit 3 (not a pass).
 // SB_DUMP=<file> writes every (a) difference there.
 //   node Test/stake-builder-chain-rules-check.js < /dev/null
@@ -50,8 +55,8 @@ const realTimeout = global.setTimeout; global.setTimeout = () => 0; global.clear
 const load = f => require(path.join(ROOT, f));
 const bundlePath = path.join(ROOT, 'Data/stake-chain-data.js');
 if (!fs.existsSync(bundlePath)) { console.log('CANNOT RUN: no Data/stake-chain-data.js (node RefreshData/stake-chain.mjs). Not a pass.'); process.exit(3); }
-['Data/stake-chain-data.js', 'Data/buildings-data.js', 'Data/planet-data.js', 'Data/resources-data.js'].forEach(load);   // as the page loads them
-const BUNDLE = window.stakeChain;
+['Data/stake-chain-data.js', 'Data/stake-bodies-data.js', 'Utils/StakeOutput.js', 'Data/buildings-data.js', 'Data/planet-data.js', 'Data/resources-data.js'].forEach(load);   // as the page loads them
+const BUNDLE = window.stakeChain, SO_MOD = window.StakeOutput, BODIES = window.stakeBodies;
 load('ClaimStakeExplorer/stake-visual.js');
 const CH = JSON.parse(fs.readFileSync(chainPath, 'utf8'));
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), chainBy = new Map(CH.rows.map(r => [norm(r.name), r]));
@@ -60,7 +65,7 @@ const HUBK = id => (id >= 20 && id <= 24 ? 'extraction_hub' : id >= 30 && id <= 
 function run(source, quiet) {
     let pass = 0, fail = 0; const failed = [];
     const check = (label, ok, got) => { if (ok) pass++; else { fail++; failed.push(label); } if (!quiet) console.log((ok ? 'PASS  ' : 'FAIL  ') + label + (got === undefined ? '' : ': ' + (typeof got === 'string' ? got : JSON.stringify(got)))); };
-    registry = {}; store = {}; delete window.constructionManager; window.stakeChain = BUNDLE;
+    registry = {}; store = {}; delete window.constructionManager; window.stakeChain = BUNDLE; window.StakeOutput = SO_MOD; window.stakeBodies = BODIES;
     try { new Function(source)(); window.initializeConstructionTab(); } catch (e) { check('the Stake Builder loads', false, String(e.message).slice(0, 160)); return { pass, fail, failed }; }
     const sb = window.constructionManager, SD = window.StakeData, B = SD.buildings;
     const chainRow = b => chainBy.get(norm(b.name + ' Tier ' + b.tier)) || chainBy.get(norm(b.name));
@@ -243,25 +248,35 @@ function run(source, quiet) {
     else {
         const fuelOf = st => (st.use || []).filter(x => x.r === 'Fuel').reduce((a, x) => a + x.ps, 0);
         const noProc = LIVE.stakes.filter(st => fuelOf(st) > 0 && !(st.bl || []).some(x => x.k === 'processor'));
-        const fits = noProc.filter(st => Math.ceil(0.002 * Math.round((st.out || []).reduce((a, x) => a + x.ps, 0) * 1024) - 1e-9) === Math.round(fuelOf(st) * 1024)).length;
-        check('F1 the fuel rule (ceil(0.002 x output per 1,024 s) per 1,024 s) fits >= 95% of live stakes with no processor: ' + fits + ' of ' + noProc.length, noProc.length > 100 && fits >= 0.95 * noProc.length);
-        // five live stakes rebuilt from their buildings, whose base output is the stake's own output: the plan burns their fuel
-        sb.mine.latest = LIVE; const sTo = sb.toast; sb.toast = () => {}; const five = [], tried = [];
-        for (const st of noProc.slice().sort((x, y) => (x.a < y.a ? -1 : 1))) {
+        // 2026-12-07: the rule as it is now known (Utils/StakeOutput.js R4): 1 Fuel per 500 units of CAPPED raw extraction,
+        // rounded up per 1,024 s; processor output does not count. A stake with no processor outputs exactly its capped
+        // extraction, so on those the rule reads off the stored rows alone - re-measured on every run, ALL must fit.
+        const fits = noProc.filter(st => Math.ceil((st.out || []).reduce((a, x) => a + Math.round(x.ps * 1024), 0) / 500) === Math.round(fuelOf(st) * 1024)).length;
+        check('F1 the fuel rule (1 Fuel per 500 raw extracted, rounded up per 1,024 s) fits every live stake with no processor: ' + fits + ' of ' + noProc.length, noProc.length > 100 && fits === noProc.length);
+        // the old rule's blind spot was a stake WITH a processor (4 of 26 on 2026-12-04): five of them rebuilt in the builder
+        // burn the stake's own Fuel (stakes whose Fuel row is a pure burn, no Fuel made on the stake)
+        const withProc = LIVE.stakes.filter(st => fuelOf(st) > 0 && (st.bl || []).some(x => x.k === 'processor') && !(st.out || []).some(x => x.r === 'Fuel'));
+        sb.mine.latest = LIVE; const sTo = sb.toast; sb.toast = () => {}; const five = [];
+        for (const st of withProc.slice().sort((x, y) => (x.a < y.a ? -1 : 1))) {
             if (five.length >= 5) break;
-            const r = sb.loadStake(st.a, { link: true }); if (!r || r.placed !== r.total) continue;
-            const v = sb.compute(), out = v.ledger.filter(x => x.id !== 'fuel').reduce((a, x) => a + Math.max(0, x.net), 0), liveOut = (st.out || []).reduce((a, x) => a + x.ps, 0);
-            if (Math.abs(out - liveOut) > 1e-6) continue;
-            tried.push(st.a.slice(0, 6)); five.push({ a: st.a.slice(0, 6), plan: Math.round(v.fuel * 1024), live: Math.round(fuelOf(st) * 1024) });
+            const r = sb.loadStake(st.a, { link: true }); if (!r || r.placed !== r.total || r.missing) continue;
+            const o = sb.compute().out; if (o.mode !== 'chain' || o.outside.length) continue;
+            five.push({ a: st.a.slice(0, 6), plan: o.fuelRaw, live: Math.round(fuelOf(st) * 1024) });
         }
         sb.toast = sTo; sb.mine.latest = null;
-        check('F1 five live stakes rebuilt in the builder burn the stake\'s own Fuel (plan output = stake output; Fuel per 1,024 s)', five.length === 5 && five.every(x => x.plan === x.live && x.plan > 0), five);
+        check('F1 five live stakes WITH a processor (' + withProc.length + ' in the read) rebuilt in the builder burn the stake\'s own Fuel per 1,024 s', five.length === 5 && five.every(x => x.plan === x.live && x.plan > 0), five);
     }
     // F1 a plan that produces burns fuel, and the page labels the figure as the measured rule
     const ob1b = named('Ore Breaker - Copper Ore', 1), pF = planetFor(1, [ob1b.id]); setPlan(pF, 1, 'standard'); sb.addBuilding(ob1b.id, false);
-    const vF = sb.compute(); sb.renderCharts(); const chartsHTML = sb.$('sbCharts').innerHTML;
-    const wantF = Math.ceil(0.002 * Math.round(vF.ledger.filter(x => x.id !== 'fuel').reduce((a, x) => a + Math.max(0, x.net), 0) * 1024) - 1e-9) / 1024;
-    check('F1 a T1 plan with an extractor burns the rule\'s fuel (not "none") and says "fuel rule measured on live stakes", with the fit in the hover', vF.fuel > 0 && Math.abs(vF.fuel - wantF) < 1e-12 && /fuel rule measured on live stakes/.test(chartsHTML) && /431 of 431/.test(chartsHTML), [vF.fuel, wantF]);
+    const vF = sb.compute().out; sb.renderCharts(); const chartsHTML = sb.$('sbCharts').innerHTML;
+    // the plan's raw extraction read off its own ledger: every row's capped figure (no processor on this plan)
+    const capRaw = vF.ledger.reduce((a, x) => a + Math.round((x.capped || 0) * 1024), 0), wantF = Math.ceil(capRaw / 500) / 1024;
+    check('F1 a T1 plan with an extractor burns the rule\'s fuel (not "none"), states the rule, and prints no fit count', vF.mode === 'chain' && vF.fuel > 0 && Math.abs(vF.fuel - wantF) < 1e-12 && /Fuel burn <small>1 Fuel per 500 raw extracted, rounded up per 1,024 s<\/small>/.test(chartsHTML) && !/431 of 431|of 26|measured on live stakes/.test(chartsHTML), [vF.fuel, wantF]);
+    // the same rule on base rates (no Utils/StakeOutput.js): ceil(base output per 1,024 s / 500), and only the stake rule
+    window.StakeOutput = undefined;
+    const vB = sb.compute().out, outB = vB.ledger.filter(x => x.id !== 'fuel').reduce((a, x) => a + Math.max(0, x.net), 0), wantB = Math.ceil(Math.round(outB * 1024) / 500) / 1024;
+    window.StakeOutput = SO_MOD;
+    check('F1 on base rates (module not loaded) the plan burns ceil(base output / 500) per 1,024 s, and the export\'s per-building fuel is not added', vB.mode === 'base' && vB.fuel > 0 && Math.abs(vB.fuel - wantB) < 1e-12 && Math.abs(vB.ledger.find(x => x.id === 'fuel').cons - wantB) < 1e-12, [vB.fuel, wantB]);
     // F2 setTier: a building AT the stake's tier follows it; one below keeps its tier when the new stake holds it
     const obT = t => named('Ore Breaker - Copper Ore', t), nonHub = () => sb.plan.items.filter(i => !i.b.comesWithStake).map(i => i.b.id).sort();
     const toasts = []; const sToast = sb.toast; sb.toast = m => toasts.push(m);
@@ -306,7 +321,7 @@ function run(source, quiet) {
     // G1 the building tip leaves out every rate kept from the export (the fuel: a stake rule on chain) and says so once
     const fromExp = B.filter(b => b.chain && (b.rateFromExport || []).length), tipOf = b => { sb.showTip(b.id, 0, 0, null); return sb.$('sbTip').innerHTML; };
     setPlan(pF, 1, 'standard');
-    const ratesSec = h => (/<h5>Rates \/ tick<\/h5>([\s\S]*?)<\/div>/.exec(h) || [, ''])[1];
+    const ratesSec = h => (/<h5>Rates per second<\/h5>([\s\S]*?)<\/div>/.exec(h) || [, ''])[1];   // a chain building's rates: per second (the tick is 1 s)
     const tipBad = fromExp.filter(b => { const h = tipOf(b); return /Fuel<\/span>/.test(ratesSec(h)) || !/Fuel: a stake rule, see Fuel burn/.test(h); });
     const ochub = B.find(b => b.id === 'oceanic-central-hub-t1'), ocTip = ochub ? tipOf(ochub) : '';
     const procWithRates = B.find(b => b.chain && kindOf2(b) === 'processor' && SD.rates(b).some(([, v]) => v > 0)), posTip = procWithRates ? tipOf(procWithRates) : '';
@@ -315,10 +330,13 @@ function run(source, quiet) {
     // G1 sweep: the other readers of resourceRate (inputs/outputs: catalogue rows, search, flow lines, deposit highlight, cargo map)
     const inBad = B.filter(b => (b.rateFromExport || []).some(k => SD.inputs(b).includes(k) || SD.outputs(b).includes(k) || sb.outputsOf(b).includes(k)));
     check('G1 sweep: no export-kept rate is a building\'s input or output (catalogue rows, search, flow lines, deposit highlight); ' + B.filter(b => SD.inputs(b).length).length + ' buildings keep chain inputs', !inBad.length && B.filter(b => SD.inputs(b).length).length > 50, inBad.slice(0, 3).map(b => b.id));
-    // G2 the plan's figures are base rates and the page says so where the fuel and the production sit
+    // G2 (2026-12-07: the plan's figures are now the chain's rules) the cards say which figures they are: after richness and
+    // the ceiling with everything loaded; base rates, in one line, without the module
     setPlan(pF, 1, 'standard'); sb.addBuilding(ob1b.id, false); sb.renderCharts(); const g2HTML = sb.$('sbCharts').innerHTML;
-    check('G2 the Fuel burn card reads "fuel rule measured on live stakes, before richness and the tier cap"', /Fuel burn <small>(estimate, )?fuel rule measured on live stakes, before richness and the tier cap<\/small>/.test(g2HTML));
-    check('G2 the net production card says "Base rates: before the planet\'s richness and the tier\'s output cap" once', (g2HTML.match(/Base rates: before the planet's richness and the tier's output cap/g) || []).length === 1);
+    check('G2 the Fuel burn card states the rule and drops "estimate" and "before richness and the tier cap"', /Fuel burn <small>1 Fuel per 500 raw extracted, rounded up per 1,024 s<\/small>/.test(g2HTML) && !/estimate|before richness and the tier cap/.test(g2HTML));
+    check('G2 the net production card says once that its figures are after this planet\'s richness and its ceiling, and no "Base rates"', (g2HTML.match(/After this planet's richness and its ceiling, as the chain computes them/g) || []).length === 1 && !/Base rates/.test(g2HTML) && /data-ceil="(under|over)"/.test(g2HTML));
+    window.StakeOutput = undefined; sb.renderCharts(); const g2Base = sb.$('sbCharts').innerHTML; window.StakeOutput = SO_MOD;
+    check('G2 without Utils/StakeOutput.js the card says "Base rates: without the planet\'s richness and its ceiling" once, and the fuel "on base rates"', (g2Base.match(/Base rates: without the planet's richness and its ceiling/g) || []).length === 1 && /rounded up per 1,024 s, on base rates<\/small>/.test(g2Base) && !/data-ceil/.test(g2Base));
     // F7 a chain cargo resources-data does not hold shows under the chain's own name
     const chainCargo = new Map(); Object.values(BUNDLE.buildings).forEach(c => ['net', 'extract', 'cost'].forEach(k => (c[k] || []).forEach(x => { if (!chainCargo.has(slugR(x.r))) chainCargo.set(slugR(x.r), x.r); })));
     const resIds = new Set(window.resourcesData.resources.map(r => r.id)), absent = [...chainCargo.keys()].filter(k => !resIds.has(k));
@@ -328,8 +346,8 @@ function run(source, quiet) {
     try { new Function(source)(); window.initializeConstructionTab(); const s2 = window.constructionManager; s2.plan = { key: terr.key, system: terr.system, planet: terr.planet, index: terr.index, tier: 1, kind: 'standard', items: [] }; s2.addStakeBuildings();
         const hub = s2.plan.items[0] && s2.plan.items[0].b, ex = window.rawBuildingData.buildings.find(x => x.id === (hub && hub.id));
         check('without the bundle the page still works on the export\'s figures and says so once', !!hub && s2.compute().storage === ex.storage && /not loaded/.test(s2.sourceNote()), [hub && hub.id, s2.compute().storage, s2.sourceNote()]);
-        const v2 = s2.compute(); s2.renderCharts(); const h2 = s2.$('sbCharts').innerHTML;
-        check('F1 without the bundle the fuel burn is the export\'s, labelled "export"', v2.fuel === -((ex.resourceRate || {}).fuel || 0) && v2.fuel > 0 && v2.fuelRule === null && /<small>export<\/small>/.test(h2), [v2.fuel, ex.resourceRate]);
+        const v2 = s2.compute().out; s2.renderCharts(); const h2 = s2.$('sbCharts').innerHTML;
+        check('F1 without the bundle the fuel burn is the export\'s, labelled "export" (and the export\'s figures keep "per tick")', v2.mode === 'export' && v2.fuel === -((ex.resourceRate || {}).fuel || 0) && v2.fuel > 0 && v2.fuelRule === null && /<small>export<\/small>/.test(h2) && /Net production per tick/.test(h2), [v2.fuel, ex.resourceRate]);
     } catch (e) { check('without the bundle the page still works', false, String(e.message).slice(0, 120)); }
     // F5 a building the bundle does not hold (marked *) keeps export rates in other units: they stay out of the totals
     try {
@@ -339,8 +357,15 @@ function run(source, quiet) {
         s3.plan = { key: pF.key, system: pF.system, planet: pF.planet, index: pF.index, tier: 3, kind: 'standard', items: [] }; s3._cat = null; s3._catKey = null; s3._pg = null; s3.addStakeBuildings();
         const b1 = S3.buildings.find(b => b.id === ob1b.id), b2 = S3.buildings.find(b => b.id === obT(2).id);
         s3.addBuilding(b1.id, false); s3.addBuilding(b2.id, false);
-        const v3 = s3.compute(), cu = v3.ledger.find(r => r.id === 'copper-ore'), hubX = s3.plan.items.filter(i => i.b.comesWithStake).reduce((a, i) => a + (s3.extOf(i.b).find(([k]) => k === 'copper-ore') || [0, 0])[1], 0);
-        check('F5 with Ore Breaker Copper T2 cut from the bundle: it is marked unmatched, its export rate stays out of the copper total, and the note says so', b2.chain === false && b1.chain === true && v3.outside.length === 1 && !!cu && Math.abs(cu.prod - (b1.resourceExtractionRate['copper-ore'] + hubX)) < 1e-12 && /left out of the production totals/.test(s3.sourceNote()), { cu, b1: b1.resourceExtractionRate, outside: v3.outside.map(b => b.id) });
+        // on base rates (module off) the copper total is the matched extractor + the hub, as before
+        window.StakeOutput = undefined;
+        const v3 = s3.compute().out, cu = v3.ledger.find(r => r.id === 'copper-ore'), hubX = s3.plan.items.filter(i => i.b.comesWithStake).reduce((a, i) => a + (s3.extOf(i.b).find(([k]) => k === 'copper-ore') || [0, 0])[1], 0);
+        window.StakeOutput = SO_MOD;
+        check('F5 with Ore Breaker Copper T2 cut from the bundle: it is marked unmatched, its export rate stays out of the copper total, and the note says so', v3.mode === 'base' && b2.chain === false && b1.chain === true && v3.outside.length === 1 && !!cu && Math.abs(cu.prod - (b1.resourceExtractionRate['copper-ore'] + hubX)) < 1e-12 && /left out of the production totals/.test(s3.sourceNote()), { cu, b1: b1.resourceExtractionRate, outside: v3.outside.map(b => b.id) });
+        // on the chain's rules too: the ledger is the same with and without the unmatched building on the pad
+        const withIt = JSON.stringify(s3.compute().out.ledger), it = s3.plan.items.find(i => i.b === b2);
+        s3.plan.items = s3.plan.items.filter(i => i !== it); const withoutIt = JSON.stringify(s3.compute().out.ledger); s3.plan.items.push(it);
+        check('F5 on the chain\'s rules the unmatched building adds nothing either (ledger identical without it)', s3.compute().out.mode === 'chain' && s3.compute().out.outside.length === 1 && withIt === withoutIt && /copper/i.test(withIt));
     } catch (e) { check('F5 a bundle missing one building still runs', false, String(e.message).slice(0, 120)); }
     window.stakeChain = BUNDLE;
     return { pass, fail, failed };
@@ -367,22 +392,27 @@ if (process.argv.includes('--mutants')) {
         ['the restore note fires on an unchanged plan', 'if (n > (b.get(id) || 0)) out.push', 'if (n >= (b.get(id) || 0)) out.push'],
         // fix round 1 (2026-12-04)
         ['F1 the overlay blanks the export\'s fuel (the chain carries none)', "if (b.resourceRate && b.resourceRate.fuel != null && rate.fuel == null) { rate.fuel = b.resourceRate.fuel; rateFromExport.push('fuel'); }", ''],
-        ['F1 the fuel rule is off (fuel burn "none")', 'if (burn) cons.fuel = (cons.fuel || 0) + burn;', ''],
-        ['F1 the fuel rule rounds down', 'Math.ceil(FUEL_PER_OUTPUT * Math.round(out * FUEL_WINDOW_S) - 1e-9)', 'Math.floor(FUEL_PER_OUTPUT * Math.round(out * FUEL_WINDOW_S) + 1e-9)'],
+        ['F1 the fuel rule is off on base rates (fuel burn "none")', 'if (burn) cons.fuel = (cons.fuel || 0) + burn;', ''],
+        ['F1 the fuel rule rounds down on base rates', 'Math.ceil(Math.round(out * FUEL_WINDOW_S) / FUEL_DIVISOR)', 'Math.floor(Math.round(out * FUEL_WINDOW_S) / FUEL_DIVISOR)'],
+        // 2026-12-07 the chain's rules (production())
+        ['F1 the chain fuel is dropped (fuel burn "none")', 'fuel: res.fuel / W, fuelRaw: res.fuel,', 'fuel: 0, fuelRaw: 0,'],
+        ['F1 the builder ignores the module: base rates always', "else if (!SO || typeof SO.compute !== 'function' || typeof SO.fromBundle !== 'function') why = 'module';", "else why = 'module';"],
+        ['F5 an unmatched building goes into the chain stacks', 'bs.forEach(b => (onChain && b.chain === false ? outside : inside).push(b));', 'bs.forEach(b => { if (onChain && b.chain === false) outside.push(b); inside.push(b); });'],
         ['F1 the export\'s per-building fuel is summed on top of the rule', 'if (onChain && v < 0 && (b.rateFromExport || []).includes(k)) return;', ''],
         ['F2 the old setTier: a building at the stake\'s tier stays when the stake goes up', 'const to = i.b.tier === from || i.b.tier > tier ? tier : i.b.tier;', 'const to = i.b.tier > tier ? tier : i.b.tier;'],
         ['F2 every building follows the stake (lower tiers rise)', 'const to = i.b.tier === from || i.b.tier > tier ? tier : i.b.tier;', 'const to = tier;'],
         ['F4a a hub with dependents is removed anyway', 'if (dependents) {', 'if (false) {'],
         ['F4b the auto-added hub stays when the building does not fit', 'if (!this.place(b)) return rollback();', 'if (!this.place(b)) return false;'],
-        ['F5 an unmatched building\'s export rates count in the totals', 'if (onChain && b.chain === false) { outside.push(b); return; }', 'if (onChain && b.chain === false) outside.push(b);'],
+        ['F5 an unmatched building\'s export rates count in the base totals', 'const r = this.baseProduction(inside, onChain);', 'const r = this.baseProduction(bs, onChain);'],
         ['F7 the chain\'s cargo name is not used', 'if (this.chainName && this.chainName.has(id)) return this.chainName.get(id); ', ''],
         // fix round 2 (2026-12-04)
         ['G1 the tip lists the export-kept fuel under "Rates / tick"', 'rate = StakeData.rates(b), leftOut', 'rate = Object.entries(b.resourceRate || {}), leftOut'],
         ['G1 the tip leaves the fuel out without saying so', "${leftOut.includes('fuel') ? '<div class=\"sb-tip-note\">Fuel: a stake rule, see Fuel burn</div>' : ''}", ''],
         ['G1 sweep: rates() keeps the export-kept keys (inputs/outputs carry the fuel)', '.filter(([k]) => !x.includes(k)); },', '; },'],
         ['G1 sweep: inputs() reads every rate again (the fuel is an input of 140 buildings)', 'inputs(b) { return this.rates(b)', 'inputs(b) { return Object.entries(b.resourceRate || {})'],
-        ['G2 the Fuel burn label drops "before richness and the tier cap"', 'fuel rule measured on live stakes, before richness and the tier cap</small>', 'fuel rule measured on live stakes</small>'],
-        ['G2 the net production card drops the base-rates clause', "Base rates: before the planet's richness and the tier's output cap.", 'Richness is not applied: the export has no yield formula.'],
+        ['G2 the Fuel burn label keeps the old "estimate" wording', "'1 Fuel per ' + FUEL_DIVISOR + ' raw extracted, rounded up per '", "'estimate, fuel rule measured on live stakes, before richness and the tier cap; 1 Fuel per ' + FUEL_DIVISOR + ' raw extracted, rounded up per '"],
+        ['G2 the net production card calls chain figures base rates', "const foot = O.mode === 'chain'", "const foot = false"],
+        ['G2 the base-rate line is never shown', "if (!o || o.mode !== 'base') return '';", "return '';"],
         ['G3 a duplicate hub is carried (two Extraction Hub T1)', 'if (pt.every(t => have.has(t))) { merged++; return; }', ''],
         ['G4 the lost count is dropped when nothing was kept', "if (lost) said.push(lost + ' did not fit');", ''],
         // fix round 1 of the processing line (2026-12-06)

@@ -225,7 +225,8 @@ const moduleHelpContent = {
             { heading: 'Empire tab', content: `
                 <ul>
                     <li><strong>Production plan:</strong> the Recipe Explorer's plan. Add, remove or resize recipes on either page</li>
-                    <li><strong>Claim stakes:</strong> pick a tier and a planet; the planner ranks planets by how many still-missing raws they carry. A stake fills itself with every extractor that fits; move extractors between raws with the steppers and switch first-stage processors on</li>
+                    <li><strong>Claim stakes:</strong> pick a tier and a planet; the planner ranks planets by how many still-missing raws they carry. A stake fills itself with every extractor that fits; move extractors between raws with the steppers and switch first-stage processors on. A stake holds buildings of its tier and lower: the T1…T5 chips under a raw pick the extractor tier the steppers act on (each shows how many stand), and every processor names its tier, with a tier filter when several are offered. An extraction or processing hub is the lowest tier that serves what stands on the stake; the central hub, storage hub, crew quarters and power plants are the stake's tier</li>
+                    <li><strong>Stake figures are the chain's:</strong> each raw at the planet's chain richness (always - there is no switch), capped at the planet's ceiling for the stake's tier, processors after the ceiling, fuel from the capped raw. A raw row shows the richness and what one extractor makes on that planet; one line on the card says how much room is left under the ceiling, or, at it, what the extractors would make and the share every raw is scaled to. At the ceiling + still works but its tip says it adds nothing, and Auto-fill stops there and says how many slots it left free. If the chain files do not load, a line under the settings strip says the figures are the export's base figures</li>
                     <li><strong>Mining fleets:</strong> a hull, a count, one raw and the body it mines. Fleets are the only source for raws no stake can extract</li>
                     <li><strong>Who supplies what:</strong> sources on the left, one row per line of the bill with the time to gather it, the plan's recipes on the right. Hover anything to trace it</li>
                     <li><strong>Hab schedule:</strong> the plan's crafts on your hab's real jobs (the Crafting Hab Explorer's saved build: the hab's job, each station's jobs at its speed; cargo storage adds no job). One lane per job, a block per run of one craft, the critical path in gold, the busy share of each job. Below it: the path as a chain, a sentence saying whether the queue (crafts waiting for a free job) or the chain (crafts waiting for an input) sets the time, the busiest and idlest job, and the queue in start order. The tile shows the scheduled time with the lower bound beside it. Raws are taken as in hand; with no hab build saved, one job at 1x stands in</li>
@@ -233,9 +234,11 @@ const moduleHelpContent = {
                 </ul>` },
             { heading: 'Ships vs Stakes tab', content: `
                 <ul>
-                    <li>A hull's mining rate is per second and a stake's is per tick, so the answer depends on how long a tick lasts. The charts show output against tick length and the tick at which a stake and a hull are equal</li>
+                    <li>Pick a raw, a hull (and its configuration) and a stake tier: the verdict says how many of one equal the other. Stake and hull rates are per second, shown per hour</li>
+                    <li>Both are compared on one real planet, named under the verdict with its richness and the stake's ceiling: the lowest-richness planet in your faction's territory that holds the raw and can host its extractor (any territory if yours has none). The hull mines at its rate times that richness; the stake's output is capped at the planet's ceiling for its tier</li>
+                    <li>The stake starts at its ceiling: the fewest extractors that reach it, or every one that fits if the slots run out first. Built at its own tier; the hub's small trickle of other raws is left out</li>
                     <li>Type the asks you see on the market for output per dollar and for the price a stake would need to match a hull</li>
-                    <li><strong>Measure your tick:</strong> one extractor, storage read twice an hour apart; the button stores the result for the whole module</li>
+                    <li>Step the stake's extractors on its card - past the ceiling one more adds almost nothing; <strong>Every tier and hull</strong> folds away each tier's ceiling, the extractors that reach it, output, fair prices, hold, storage, fuel, food and crew</li>
                 </ul>` },
             { heading: 'Loadouts tab', content: `
                 <ul>
@@ -250,7 +253,6 @@ const moduleHelpContent = {
                 </ul>` },
             { heading: 'Tips', content: `
                 <ul>
-                    <li>The tick length is in no export field. Until you set or measure it the module says "assumed" beside the number</li>
                     <li>The export has no prices; the price boxes start with asks quoted on 2026-10-04 and keep what you type</li>
                     <li>How track XP and points are earned, the hardness of a deposit, and crew, food and fuel prices are not in the data</li>
                 </ul>` }

@@ -7,8 +7,11 @@
 //     it (the shortfall of what it does not make itself) are billed in its place (2026-12-06, fix round 1). A
 //     processor making the chain's Gold or Resonium counts for no plan good: the export files those under the hub
 //     items Conductive Alloy / Lunar Resonator, which are other cargos on chain (deck-model.js CHAIN_OUT)
-//   - SUPPLY is what the stakes net per tick and what the fleets mine per second, both turned into units per hour
-//     with the tick length the player set (the tick is not in the data - see deck-store.js)
+//   - SUPPLY is what the stakes net and what the fleets mine, both per second (a stake tick is one second), turned
+//     into units per hour. A stake's figures are the chain's (2026-12-07, deck-model.js production() through
+//     Utils/StakeOutput.js): the planet's chain richness, always (no switch), its ceiling for the stake's tier
+//     (the stake card's ceiling line), processors after the ceiling, fuel = the module's burn. If the chain's stake
+//     files did not load, the tab says in one line that it shows the export's base figures instead.
 //   - the flow chart is the sheet: sources on the left, one row per bill line in the middle with the time it takes
 //     to gather it, the plan's recipes on the right; link width = share of that line's supply / of its need
 // A stake here is laid out automatically: the hubs its buildings need, the storage hub, crew quarters and power
@@ -46,13 +49,18 @@
     class EmpireTab {
         constructor(root, ctx) {
             this.root = root; this.ctx = ctx; this.se = ctx.se; this.empire = ctx.empire; this.rc = ctx.rc; this.rm = ctx.rm;
+            // stake card view state, not saved: the extractor tier a raw row's + / - act on ("stakeId|raw" -> tier; the
+            // stake's tier when unset) and the processors' tier filter (stakeId -> 'all' | tier; 'all' when unset)
+            this.pickTier = new Map(); this.procTier = new Map();
             // saved bytes are untrusted (2026-10-25): every shape checked, ids re-made unless plain word characters (they
             // land unescaped in data- attributes), stakes kept only on a planet that exists and can hold one
             const saved = Store.read(KEY, {}) || {};
             const arr = v => (Array.isArray(v) ? v : []), obj = v => v && typeof v === 'object' && !Array.isArray(v), str = v => (typeof v === 'string' ? v : '');
             const idOr = (v, p) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : uid(p));
             this.stakes = arr(saved.stakes).filter(s => obj(s) && [1, 2, 3, 4, 5].includes(+s.tier) && this.se.planetByKey.has(s.key) && this.se.planetByKey.get(s.key).stakeable)
-                .map(s => ({ id: idOr(s.id, 's'), key: s.key, tier: +s.tier, alloc: obj(s.alloc) ? Object.fromEntries(Object.entries(s.alloc).filter(([, n]) => +n > 0).map(([k, n]) => [k, Math.floor(+n)])) : {}, procs: arr(s.procs).filter(x => typeof x === 'string') }));
+                // alloc (shape: deck-model.js head comment): raw -> count at the stake's tier, or raw -> { "<tier 1-5>": count }.
+                // A tier above the stake's is kept here and reported as gone by cleanStake below
+                .map(s => ({ id: idOr(s.id, 's'), key: s.key, tier: +s.tier, alloc: obj(s.alloc) ? Object.fromEntries(Object.entries(s.alloc).map(([k, v]) => [k, obj(v) ? Object.fromEntries(Object.entries(v).filter(([t, n]) => /^[1-5]$/.test(t) && +n > 0).map(([t, n]) => [t, Math.floor(+n)])) : +v > 0 ? Math.floor(+v) : 0]).filter(([, v]) => (obj(v) ? Object.keys(v).length > 0 : v > 0))) : {}, procs: arr(s.procs).filter(x => typeof x === 'string') }));
             // the data may have moved under a saved stake (2026-11-12 export: thinner deposits, and standard and
             // cultivation extractors no longer share a stake): drop what cannot stand any more and say so on the card
             this.stakes.forEach(s => {
@@ -60,8 +68,14 @@
                 if (c.gone.length) parts.push(`${c.gone.map(nm).join(', ')} (no deposit or no extractor kit here in the current data)`);
                 if (c.offKind.length) parts.push(`${c.offKind.map(nm).join(', ')} (${c.kind === 'cultivation' ? 'standard' : 'cultivation'} extractors need a stake of their own)`);
                 if (c.goneProcs.length) parts.push(`${c.goneProcs.length} processor${c.goneProcs.length > 1 ? 's' : ''} that cannot run here`);
+                // a stack above the stake's tier is the saved plan's fault, not the data's: named by raw AND tier, the
+                // raw's lower stacks stay (2026-12-07 review)
+                const up = (c.above || []).map(x => `${x.n} Tier ${x.t} ${nm(x.raw)} extractor${x.n === 1 ? '' : 's'}`);
                 s.alloc = c.alloc; s.procs = c.procs;
-                if (parts.length) s.note = 'The game data changed under this saved stake. Removed: ' + parts.join('; ') + '.';
+                const notes = [];
+                if (parts.length) notes.push('The game data changed under this saved stake. Removed: ' + parts.join('; ') + '.');
+                if (up.length) notes.push(`Removed ${up.join(', ')}: above this Tier ${s.tier} stake (a stake holds buildings of its tier and lower).`);
+                if (notes.length) s.note = notes.join(' ');
             });
             // a fleet's job (2026-10-26): mine (raw at body, dest = drop-off system or ''), haul / supply (stake `from` <-> dest)
             const G = ctx.galaxy, sysOr = v => (typeof v === 'string' && G && G.byKey.has(v) ? v : '');
@@ -130,7 +144,7 @@
             const head = `<p class="cd-sug-p"><b>${who}</b> · ${plural(m.fleets.length, 'fleet')}, ${plural(m.stakes.length, 'claim stake')} · ${plural(total, 'bill line')}</p>
                 <div class="cd-sug-chips">${chip(n.held, 'ok', 'already in your inventory')}${chip(n.producing, 'ok', 'you already produce')}${chip(n.planned, 'plan', 'sourced by this plan')}${chip(n.lacking, 'need', 'still without a source')}</div>`;
             // stakes to place: the planet row of step 2 (one Place button per tier), with what the pick extracts
-            const stakes = S.picks.map(k => `<div class="cd-sug-pick"><p class="cd-sug-why">A tier-${k.tier} ${k.kind === 'cultivation' ? 'cultivation ' : ''}stake here extracts ${k.covers.map(x => `<b>${esc(x.name)}</b> ×${num(x.richness)}`).join(', ')}${k.gated ? ` <span class="warn">· the starbase of this system is too low for a tier-${k.tier} kit</span>` : ''}</p>${this.planetRow(k.planet)}</div>`).join('');
+            const stakes = S.picks.map(k => `<div class="cd-sug-pick"><p class="cd-sug-why">A tier-${k.tier} ${k.kind === 'cultivation' ? 'cultivation ' : ''}stake here extracts ${k.covers.map(x => `<b>${esc(x.name)}</b> ×${num(this.richHere(k.planet, x.raw, k.kind))}`).join(', ')}${k.gated ? ` <span class="warn">· the starbase of this system is too low for a tier-${k.tier} kit</span>` : ''}</p>${this.planetRow(k.planet)}</div>`).join('');
             // ships: every lacking raw a ship can mine; a raw a suggested stake covers is listed as the other way to get it
             // one row per fleet: a fleet mines up to eight raws of one body at once, its rate shared equally
             const byName = new Map(S.lines.map(l => [l.name, l]));
@@ -199,7 +213,9 @@
                 if ((el = q('[data-goal-remove]'))) { const gi = +el.dataset.goalI; /* remove by row: a pinned and an unpinned entry can share an id */ this.saveItems(this.items().filter((it, i) => Number.isInteger(gi) && el.dataset.goalI !== '' ? i !== gi : it.id !== el.dataset.goalRemove)); snd('deselect'); this.render(); return; }
                 if ((el = q('[data-stake-remove]'))) { const id = el.dataset.stakeRemove; this.stakes = this.stakes.filter(s => s.id !== id); this.fleets = this.fleets.filter(f => f.task === 'mine' || f.from !== id); snd('deselect'); this.save(); this.render(); return; }
                 if ((el = q('[data-stake-auto]'))) { const s = this.stakes.find(x => x.id === el.dataset.stakeAuto); if (s) { delete s.note; this.refill(s); snd('select'); this.save(); this.render(); } return; }
-                if ((el = q('[data-alloc]'))) { const [id, raw, d] = el.dataset.alloc.split('|'); this.bump(id, raw, +d); return; }
+                if ((el = q('[data-alloc]'))) { const [id, raw, d] = el.dataset.alloc.split('|'); this.bump(id, raw, +d, +el.dataset.t); return; }
+                if ((el = q('[data-ext-tier]'))) { const [id, raw, t] = el.dataset.extTier.split('|'); this.pickTier.set(id + '|' + raw, +t); snd('click'); this.render(); return; }
+                if ((el = q('[data-proc-tier]'))) { const [id, t] = el.dataset.procTier.split('|'); this.procTier.set(id, t === 'all' ? 'all' : +t); snd('click'); this.render(); return; }
                 if ((el = q('[data-proc]'))) { const [id, pid] = el.dataset.proc.split('|'); this.toggleProc(id, pid); return; }
                 if ((el = q('[data-sug-fleet]'))) { const g = this.sug && this.sug.fleets[+el.dataset.sugFleet]; if (g) this.addMiningFleet(g.raws[0].name, g.body.key, g.raws.slice(1).map(x => x.name)); return; }
                 if ((el = q('[data-fleet-more]'))) {
@@ -235,12 +251,21 @@
             const order = name => { const i = rows.findIndex(r => r.name === name); return i < 0 ? 1e9 : i; };
             const lacking = ext.filter(x => rows.some(r => r.name === x.name && r.perHour <= 0));
             const needed = ext.filter(x => rows.some(r => r.name === x.name));
-            const pick = (lacking.length ? lacking : needed.length ? needed : ext).sort((a, b) => order(a.name) - order(b.name) || b.richness - a.richness);
+            const rich = x => this.richHere(planet, x.raw, x.kind) || 0;
+            const pick = (lacking.length ? lacking : needed.length ? needed : ext).sort((a, b) => order(a.name) - order(b.name) || rich(b) - rich(a));
             s.alloc = this.se.autoAlloc(planet, s.tier, pick.map(x => x.raw), s.procs);
+            // autoAlloc stops at the planet's ceiling: say so when it left slots free (shown while the stake is unchanged)
+            const L = this.se.layout(planet, s.tier, s.alloc, s.procs), cap = this.se.cappedRaw(planet, s.tier, s.alloc, s.procs), free = L.S - L.used;
+            delete s.fillNote;
+            if (cap && cap.isCapped && free > 0) s.fillNote = { at: JSON.stringify([s.alloc, s.procs]), text: `Auto-fill stopped at the ceiling: ${free} slot${free === 1 ? '' : 's'} free.` };
         }
-        bump(id, raw, d) {
+        // one more / one fewer extractor of `raw` at building tier t (the stake's when not given)
+        bump(id, raw, d, t) {
             const s = this.stakes.find(x => x.id === id); if (!s) return;
-            const next = Object.assign({}, s.alloc); next[raw] = Math.max(0, (next[raw] || 0) + d); if (!next[raw]) delete next[raw];
+            const bt = Number.isInteger(t) && t >= 1 && t <= s.tier ? t : s.tier;
+            const st = this.se.stacks(s.alloc, s.tier), cur = st.find(x => x.raw === raw && x.t === bt);
+            if (cur) cur.n = Math.max(0, cur.n + d); else if (d > 0) st.push({ raw, t: bt, n: d });
+            const next = this.se.packAlloc(st, s.tier);
             if (d > 0 && !this.se.layout(this.se.planetByKey.get(s.key), s.tier, next, s.procs).ok) { snd('error'); return; }
             s.alloc = next; snd('click'); this.save(); this.render();
         }
@@ -250,10 +275,10 @@
             if (s.procs.includes(pid)) s.procs = s.procs.filter(x => x !== pid);
             else {
                 s.procs = s.procs.concat(pid);
-                // make room: take extractors off the largest allocation until the stake fits again
+                // make room: take extractors off the largest stack (a raw at one tier) until the stake fits again
                 for (let guard = 0; guard < 200 && !this.se.layout(planet, s.tier, s.alloc, s.procs).ok; guard++) {
-                    const top = Object.entries(s.alloc).sort((a, b) => b[1] - a[1])[0]; if (!top) break;
-                    if (top[1] <= 1) delete s.alloc[top[0]]; else s.alloc[top[0]] = top[1] - 1;
+                    const st = this.se.stacks(s.alloc, s.tier), top = st.slice().sort((a, b) => b.n - a.n)[0]; if (!top) break;
+                    top.n -= 1; s.alloc = this.se.packAlloc(st, s.tier);
                 }
                 if (!this.se.layout(planet, s.tier, s.alloc, s.procs).ok) { s.procs = s.procs.filter(x => x !== pid); snd('error'); this.render(); return; }
             }
@@ -320,12 +345,12 @@
         // ------------------------------------------------------------------ render
         render() {
             this.stale = false;
-            const s = Store.s, items = this.items();
+            const items = this.items();
             // operations first: a mining fleet with a drop-off supplies what its whole cycle delivers, not its rate at the body
-            const ops = this.ops = this.empire.ops(this.stakes, this.fleets, { tick: s.tick, richness: s.richness, galaxy: this.ctx.galaxy, stats: n => this.statsOf(n) });
+            const ops = this.ops = this.empire.ops(this.stakes, this.fleets, { galaxy: this.ctx.galaxy, stats: n => this.statsOf(n) });
             const opsById = new Map(ops.fleets.map(r => [r.id, r]));
             if (this.map) this.map.ops = ops;                                         // step 2's system card reads it before the map draws
-            const cov = this.cov = this.empire.coverage(items, this.stakes, this.fleets, { tick: s.tick, richness: s.richness, fleetPerSec: f => { const r = opsById.get(f.id); return r && r.dest ? r.perHour / 3600 : null; } });
+            const cov = this.cov = this.empire.coverage(items, this.stakes, this.fleets, { fleetPerSec: f => { const r = opsById.get(f.id); return r && r.dest ? r.perHour / 3600 : null; } });
             const plain = this.empire.expand(items, new Set());                       // every craft, for processor hints
             this.intermediates = new Set(plain.crafts.keys());
             const srcById = new Map(cov.sources.map(x => [x.id, x]));
@@ -338,6 +363,7 @@
             const byTask = t => this.fleets.filter(f => f.task === t).length, fuel = ops.ledger.get('Fuel');
             this.root.innerHTML = `
                 ${settingsStrip({ faction: true })}
+                ${this.se.chain ? '' : '<p class="cd-fallback warn" data-fallback>The chain\'s stake files did not load: stake figures on this tab are the export\'s base figures: no planet richness, no ceiling, the export\'s fuel rates.</p>'}
                 <div class="cd-build">
                     ${this.stepHTML('plan', 1, 'What to make', items.length ? `${names} · ${cov.covered} of ${cov.rows.length} bill lines have a source` : 'pick the recipes you want to craft', this.goalHTML(items) + this.suggestHTML(items, cov), items.length > 0)}
                     ${this.stepHTML('stakes', 2, 'Claim stakes', this.stakes.length ? `${plural(this.stakes.length, 'stake')} · ${plural(ext, 'extractor')} · ${num(made)} units / h` : 'search a planet and place a stake', this.stakesHTML(srcById), this.stakes.length > 0)}
@@ -423,6 +449,28 @@
         zoneOf(p) { const R = this.ctx.research; return R ? R.zoneClass(p, Store.s.faction) : 'medium'; }
         // bodies for a fleet: the player's own zone and territory first, then the richest
         bodies(raw) { return this.empire.bodiesFor(raw, p => ZONE_RANK[this.zoneOf(p)] + (String(p.terr).toLowerCase().startsWith(Store.s.faction.slice(0, 3)) ? 0 : 0.5)); }
+        // ---- a deposit as the chain holds it (2026-12-07). richHere: the planet's chain richness of a raw (Data/
+        // stake-bodies-data.js via StakeOutput.fromBundle); rateHere: what ONE extractor b makes of it on this planet,
+        // per second (StakeOutput R1 on the chain's rate.raw, no ceiling). Off chain (engine.chain false) the export's
+        // deposit richness and base rate; null on chain when the planet is not in the bodies bundle.
+        cargoName(raw) {
+            if (!this._cargo) { this._cargo = new Map(); (this.se.bl || []).forEach(b => { if (b.chainIds) b.chainIds.forEach((id, r) => { if (!this._cargo.has(id)) this._cargo.set(id, r); }); }); }
+            return this._cargo.get(raw) || null;
+        }
+        richHere(planet, raw, family) {
+            if (!this.se.chain) { const d = planet && planet.deposits.get(raw); return d ? d.richness : null; }
+            const body = planet && this.se.bodyOf(planet, family || 'standard'), c = this.cargoName(raw);
+            if (!body || !c || !Object.prototype.hasOwnProperty.call(body.rich, c)) return null;
+            const v = body.rich[c];
+            return typeof v === 'string' ? Number(BigInt(v)) / 2 ** 48 : Number(v);
+        }
+        rateHere(planet, b, raw, tier, family) {
+            if (!this.se.chain) return b.resourceExtractionRate[raw];
+            const body = planet && this.se.bodyOf(planet, family || 'standard'); if (!body) return null;
+            const SO = this.se.SO, res = SO.compute({ tier, family: family || 'standard', stacks: [{ q: 1, extract: b.chainExtract || [] }], body: { rich: body.rich, ceilDay: null } });
+            const r = res.rows.find(x => (b.chainIds && b.chainIds.get(x.r)) === raw);
+            return r ? r.nominal / SO.WINDOW_S : 0;
+        }
         zoneWord(p) { const z = this.zoneOf(p); return z === 'own' ? '' : z === 'enemy' ? ' · ' + FAC_LABEL[p.zone.faction] + ' zone' : ' · ' + z + ' risk'; }
         zoneBadge(p) { const z = this.zoneOf(p); return `<span class="cd-zone ${z}">${z === 'own' ? 'low risk' : z === 'enemy' ? 'low risk, ' + FAC_LABEL[p.zone.faction] + ' zone' : z + ' risk'}</span>`; }
 
@@ -430,11 +478,12 @@
         // a planet in the stake search: its plan raws, and one Place button per stake tier
         planetRow(p) {
             const rows = this.cov ? this.cov.rows : [];
-            const chips = Array.from(p.deposits.values()).map(d => ({ d, row: rows.find(r => r.name === d.name) })).filter(o => o.row).sort((a, b) => (a.row.perHour > 0) - (b.row.perHour > 0) || b.d.richness - a.d.richness).slice(0, 6)
-                .map(o => `<span class="cd-raw${o.row.perHour > 0 ? '' : ' need'}">${esc(o.d.name)} <b>×${num(o.d.richness)}</b></span>`).join('');
+            // richness = the planet's chain value (the export's deposit figure off chain)
+            const chips = Array.from(p.deposits.entries()).map(([raw, d]) => ({ d, rich: this.richHere(p, raw), row: rows.find(r => r.name === d.name) })).filter(o => o.row).sort((a, b) => (a.row.perHour > 0) - (b.row.perHour > 0) || (b.rich || 0) - (a.rich || 0)).slice(0, 6)
+                .map(o => `<span class="cd-raw${o.row.perHour > 0 ? '' : ' need'}">${esc(o.d.name)} <b>×${num(o.rich)}</b></span>`).join('');
             const sys = this.ctx.galaxy && this.ctx.galaxy.byKey.get(p.sysKey);
             const tiers = [1, 2, 3, 4, 5].map(t => {
-                const n = this.se.extractable(p, t).length, gate = sys && t > sys.sb;
+                const n = this.se.extractable(p, t, { lower: true }).length, gate = sys && t > sys.sb;   // with its lower-tier extractors (2026-12-07)
                 const title = `Place a T${t} stake here: ${num(this.se.slots[t])} slots, ${n} raw${n === 1 ? '' : 's'} it can extract` + (gate ? `. Tier-${t} kits need a Level-${t} starbase; this system's is ${sys.sb ? 'Level ' + sys.sb : 'none'}` : '');
                 return `<button type="button" class="sb-btn${gate ? ' gate' : ''}" data-stake-add="${esc(p.key)}|${t}" title="${esc(title)}">T${t}</button>`;
             }).join('');
@@ -455,31 +504,67 @@
                     <input type="search" class="sb-input" id="cdePlanetFind" placeholder="Search a planet or system by name…" autocomplete="off" spellcheck="false" value="${esc(this.add.q)}">
                     <div class="cd-planets" id="cdePlanetResults"></div>
                 </div>
-                ${cards ? `<div class="cd-cards">${cards}</div><div class="cd-stage-foot"><p class="rx-note">◆ before a raw marks a raw in the plan's bill. Use + / − to move extractors between raws.</p><button type="button" class="sb-btn ghost" data-clear-empire>Clear stakes and fleets</button></div>` : ''}`;
+                ${cards ? `<div class="cd-cards">${cards}</div><div class="cd-stage-foot"><p class="rx-note">◆ before a raw marks a raw in the plan's bill. Use + / − to move extractors between raws; T1…T5 under a raw picks the extractor tier they act on (a stake holds buildings of its tier and lower). The central hub, storage hub, crew quarters and power plants are the stake's tier; an extraction or processing hub is the lowest tier that serves what stands on it.</p><button type="button" class="sb-btn ghost" data-clear-empire>Clear stakes and fleets</button></div>` : ''}`;
         }
         stakeCard(s, src) {
-            const planet = this.se.planetByKey.get(s.key), p = src ? src.prod : this.se.production(planet, s.tier, s.alloc, s.procs, { richness: Store.s.richness }), L = p.layout;
+            const planet = this.se.planetByKey.get(s.key), p = src ? src.prod : this.se.production(planet, s.tier, s.alloc, s.procs), L = p.layout;
             const rows = this.cov ? this.cov.rows : [];
             const inBill = name => rows.some(r => r.name === name);
-            const ext = this.se.extractable(planet, s.tier).sort((x, y) => (inBill(y.name) - inBill(x.name)) || ((s.alloc[y.raw] || 0) - (s.alloc[x.raw] || 0)) || x.name.localeCompare(y.name));
-            const canAdd = raw => { const next = Object.assign({}, s.alloc); next[raw] = (next[raw] || 0) + 1; return this.se.layout(planet, s.tier, next, s.procs).ok; };
+            // extractors are stacks (a raw at a building tier, the stake's or lower): nOf(raw) all tiers, nOf(raw, t) one
+            const st = this.se.stacks(s.alloc, s.tier), nOf = (raw, t) => st.reduce((a, x) => a + (x.raw === raw && (t == null || x.t === t) ? x.n : 0), 0);
+            const ext = this.se.extractable(planet, s.tier, { lower: true }).sort((x, y) => (inBill(y.name) - inBill(x.name)) || (nOf(y.raw) - nOf(x.raw)) || x.name.localeCompare(y.name));
+            // the tier a row's + / - act on: the player's pick; else, when the stake's tier has no stack on this raw but a
+            // lower tier does, the highest tier holding one (a row with extractors never reads 0 - browser drive
+            // 2026-12-07); else the stake's tier, else the highest this raw has here
+            const tierOf = x => {
+                const k = this.pickTier && this.pickTier.get(s.id + '|' + x.raw), held = x.tiers.filter(y => nOf(x.raw, y.t) > 0);
+                return x.tiers.find(y => y.t === k) || (!nOf(x.raw, s.tier) && held.length ? held[held.length - 1] : null) || x.tiers.find(y => y.t === s.tier) || x.tiers[x.tiers.length - 1];
+            };
+            const canAdd = (raw, t) => this.se.layout(planet, s.tier, this.se.packAlloc(st.concat([{ raw, t, n: 1 }]), s.tier), s.procs).ok;
             // a stake is standard or cultivation by what stands on it: a raw of the other kind needs its own stake
             const cur = (L.extractors || L.processors) ? L.kind : null;
-            const fits = x => !cur || !this.se.kindOf(x.b) || x.kind === cur;
-            const firstFit = ext.find(fits), anyRoom = firstFit ? canAdd(firstFit.raw) : false;
+            const kindAt = y => this.se.kindOf(y.b) || 'standard', fits = y => !cur || !this.se.kindOf(y.b) || kindAt(y) === cur;
             const procs = this.se.processable(planet, s.tier).filter(b => !cur || !this.se.kindOf(b) || this.se.kindOf(b) === cur);   // processors are standard-stake buildings
             const procOut = b => this.se.outputs(b).map(([k]) => this.se.resName(k));
-            const shown = procs.filter(b => s.procs.includes(b.id) || procOut(b).some(n => this.intermediates.has(n) || inBill(n)));
+            const wanted = procs.filter(b => s.procs.includes(b.id) || procOut(b).some(n => this.intermediates.has(n) || inBill(n)));
+            // processors of the stake's tier and lower: a tier filter once more than one tier is offered (placed ones always show)
+            const pTiers = Array.from(new Set(wanted.map(b => b.tier))).sort((a, b) => a - b);
+            const pf0 = this.procTier && this.procTier.get(s.id), pf = pTiers.includes(pf0) ? pf0 : 'all';
+            const shown = wanted.filter(b => pf === 'all' || b.tier === pf || s.procs.includes(b.id));
+            const hubName = h => window.CommandDeck.StakeEngine.HUB_LABEL[h] + (L.hubTier && L.hubTier[h] && L.hubTier[h] !== s.tier ? ' T' + L.hubTier[h] : '');
             const pct = Math.min(100, 100 * L.used / L.S);
+            // the planet's ceiling (on chain; the Stake Builder's line, per hour): under it, how much room is left; at it,
+            // what the extractors would make and the share every raw is scaled to. data-ceil-* carry the module's own
+            // integers per 1,024 s (Test/command-deck-check.js section N)
+            const fam = L.kind === 'cultivation' ? 'cultivation' : 'standard', H = 3600, pw = p.perWindow;
+            const ceilLine = !p.chain ? ''
+                : !p.complete ? `<p class="cd-ceil warn" data-ceil="unknown">This planet is not in the chain's bodies file: its extraction is left out, not guessed.</p>`
+                : p.ceiling == null ? ''
+                : `<p class="cd-ceil${p.isCapped ? ' at' : ''}" data-ceil="${p.isCapped ? 'at' : 'under'}" data-ceil-c="${pw.ceiling}" data-ceil-n="${pw.nominalTotal}" data-ceil-x="${pw.cappedTotal}">${p.isCapped
+                    ? `At this planet's Tier ${s.tier} ceiling: <b>${num(p.ceiling * H)}</b> per hour. The extractors would make ${num(p.nominal * H)}; every raw is scaled to its share (${num(100 * p.capped / p.nominal, 1)} %). Another extractor adds nothing but rounding.`
+                    : `Raw extraction <b>${num(p.capped * H)}</b> of ${num(p.ceiling * H)} per hour - room for ${num((p.ceiling - p.capped) * H)} more.`}</p>`;
+            // + at the ceiling stays enabled, its title says what one more adds (StakeEngine.extractorGain)
+            const plusTitle = (x, y) => {
+                if (!p.chain || !p.isCapped) return '';
+                const g = this.se.extractorGain(planet, s.tier, s.alloc, s.procs, x.raw, y.t); if (!g) return '';
+                return ` title="At this planet's ceiling: one more Tier ${y.t} ${esc(x.name)} extractor adds ${g.gain > 0 ? `only ${num(g.gain * H)} per hour (rounding)` : 'nothing'} to the stake's raw output."`;
+            };
+            const fillNote = s.fillNote && s.fillNote.at === JSON.stringify([s.alloc, s.procs]) ? `<p class="rx-note" data-fill-note>${esc(s.fillNote.text)}</p>` : '';
             return `<article class="cd-stake${L.ok ? '' : ' over'}">
                 <div class="cd-stake-head"><i class="t t${s.tier}">T${s.tier}</i><b>${esc(planet.name)}</b><small>${esc(planet.system)} · ${esc(planet.catName)}${L.kind === 'cultivation' ? ' · cultivation stake' : ''} · <span class="f-${planet.faction}">${FAC_LABEL[planet.faction]}</span> · ${this.zoneBadge(planet)}</small><button type="button" class="rp-x" data-stake-remove="${s.id}" title="Remove this stake">&times;</button></div>
-                <div class="hb-gauge${L.ok ? '' : ' over'}"><div class="hb-gauge-head"><span>Slots</span><b>${num(L.used)} / ${num(L.S)}</b></div><div class="hb-gauge-bar"><b style="width:${pct.toFixed(1)}%;background:#4fd8ff"></b></div><small>${L.extractors} extractors${L.processors ? ` · ${L.processors} processor${L.processors > 1 ? 's' : ''}` : ''} · ${L.ncq} crew quarters · ${L.npp} power plant${L.npp === 1 ? '' : 's'} · ${L.hubs.map(h => esc(window.CommandDeck.StakeEngine.HUB_LABEL[h])).join(', ')} · crew ${num(L.crewNeed)} / ${num(L.crewCap)}</small></div>
+                <div class="hb-gauge${L.ok ? '' : ' over'}"><div class="hb-gauge-head"><span>Slots</span><b>${num(L.used)} / ${num(L.S)}</b></div><div class="hb-gauge-bar"><b style="width:${pct.toFixed(1)}%;background:#4fd8ff"></b></div><small>${L.extractors} extractor${L.extractors === 1 ? '' : 's'}${L.processors ? ` · ${L.processors} processor${L.processors > 1 ? 's' : ''}` : ''} · ${L.ncq} crew quarters · ${L.npp} power plant${L.npp === 1 ? '' : 's'} · ${L.hubs.map(h => esc(hubName(h))).join(', ')} · crew ${num(L.crewNeed)} / ${num(L.crewCap)}</small></div>
+                ${ceilLine}
                 <div class="cd-alloc">
-                    ${ext.map(x => { const n = s.alloc[x.raw] || 0, out = (p.extracted.get(x.raw) || 0); return `<div class="cd-alloc-row${n ? ' on' : ''}"><span class="nm${inBill(x.name) ? ' need' : ''}" title="${esc(x.name)} - ${inBill(x.name) ? 'in the bill' : 'not in the bill'}">${esc(x.name)}</span><span class="rk">×${num(x.richness)}${x.kind === 'cultivation' ? ' · cult.' : ''}</span><span class="rt">${num(x.rate)} / tick</span><span class="st"><button type="button" data-alloc="${s.id}|${esc(x.raw)}|-1" ${n ? '' : 'disabled'} aria-label="One fewer ${esc(x.name)} extractor">−</button><b>${n}</b><button type="button" data-alloc="${s.id}|${esc(x.raw)}|1" ${anyRoom && fits(x) ? '' : 'disabled'} ${fits(x) ? '' : `title="${x.kind === 'cultivation' ? 'Needs a cultivation stake' : 'Needs a standard claim stake'}: this one is a ${cur} stake. Place a second stake on the planet for it."`} aria-label="One more ${esc(x.name)} extractor">+</button></span><span class="ot">${n ? num(out) + ' / tick' : ''}</span></div>`; }).join('') || '<p class="rx-note">No raw on this planet has an extractor a stake of this tier can run.</p>'}
+                    ${ext.map(x => {
+                        const y = tierOf(x), n = nOf(x.raw), nt = nOf(x.raw, y.t), out = (p.extracted.get(x.raw) || 0), ok = fits(y), kd = kindAt(y);
+                        // tier chips T1..TN (the tiers this raw has an extractor of here), each with its count when placed
+                        const chips = x.tiers.length > 1 || y.t !== s.tier ? `<span class="cd-xt">${x.tiers.map(z => { const c = nOf(x.raw, z.t); return `<button type="button" class="cd-xt-c${z.t === y.t ? ' on' : ''}" data-ext-tier="${s.id}|${esc(x.raw)}|${z.t}" title="Tier ${z.t}: ${esc(z.b.name)}, ${num(z.rate)} / s each${c ? `, ${c} placed` : ''}. + / − act on this tier.">T${z.t}${c ? `<small>×${c}</small>` : ''}</button>`; }).join('')}</span>` : '';
+                        return `<div class="cd-alloc-row${n ? ' on' : ''}"><span class="nm${inBill(x.name) ? ' need' : ''}" title="${esc(x.name)} - ${inBill(x.name) ? 'in the bill' : 'not in the bill'}">${esc(x.name)}${chips}</span><span class="rk">×${num(this.richHere(planet, x.raw, fam))}${kd === 'cultivation' ? ' · cult.' : ''}</span><span class="rt" title="What one Tier ${y.t} extractor makes on this planet (its rate × the planet's richness), before the ceiling">${num(this.rateHere(planet, y.b, x.raw, s.tier, fam))} / s</span><span class="st"><button type="button" data-alloc="${s.id}|${esc(x.raw)}|-1" data-t="${y.t}" ${nt ? '' : 'disabled'} aria-label="One fewer Tier ${y.t} ${esc(x.name)} extractor">−</button><b>${nt}</b><button type="button" data-alloc="${s.id}|${esc(x.raw)}|1" data-t="${y.t}" ${ok && canAdd(x.raw, y.t) ? '' : 'disabled'} ${ok ? plusTitle(x, y) : `title="${kd === 'cultivation' ? 'Needs a cultivation stake' : 'Needs a standard claim stake'}: this one is a ${cur} stake. Place a second stake on the planet for it."`} aria-label="One more Tier ${y.t} ${esc(x.name)} extractor">+</button></span><span class="ot">${n ? num(out) + ' / s' : ''}</span></div>`;
+                    }).join('') || '<p class="rx-note">No raw on this planet has an extractor a stake of this tier can run.</p>'}
                 </div>
-                ${shown.length ? `<div class="cd-procs"><span>Processors</span>${shown.map(b => { const on = s.procs.includes(b.id); const row = on && p.procs.find(r => r.b.id === b.id); return `<button type="button" class="chip${on ? ' on' : ''}" data-proc="${s.id}|${esc(b.id)}" title="${esc(b.name)}: ${esc(this.se.inputs(b).map(([k, v]) => `${-v} ${this.se.resName(k)}`).join(' + '))} → ${esc(this.se.outputs(b).map(([k, v]) => `${v} ${this.se.resName(k)}`).join(' + '))} per tick${this.se.outputs(b).some(([k]) => this.se.chainHub(k)) ? ` (the chain's ${esc(procOut(b).join(', '))}, a cargo apart from the hub item ${esc(this.se.outputs(b).map(([k]) => this.se.chainHub(k)).filter(Boolean).join(', '))}: it counts for no plan good of that name)` : ''}">${esc(procOut(b).join(', '))}${row ? `<small>${num(row.makes[0].out)} / tick · ${(100 * row.fed).toFixed(0)} % of inputs made here${row.hauled.length ? ` · ${esc(row.hauled.map(h => `${h.name} ${num(h.rate)} / tick`).join(', '))} hauled in, modelled at full supply` : ''}</small>` : ''}</button>`; }).join('')}</div>` : ''}
-                ${L.mixed ? `<p class="rx-note warn">${esc(L.reason)}: remove the extractors of one kind.</p>` : ''}${s.note ? `<p class="rx-note warn">${esc(s.note)}</p>` : ''}
-                <div class="cd-stake-foot"><span>${Array.from(p.passive.keys()).length ? `Hub passive: ${Array.from(p.passive.entries()).map(([k, v]) => `${esc(this.se.resName(k))} ${num(v)}`).join(', ')} / tick. ` : ''}${p.fuel ? `Burns ${num(p.fuel)} fuel / tick.` : ''}${procs.length > shown.length ? ` ${procs.length - shown.length} other processors could run here; none makes anything in the plan.` : ''}</span><button type="button" class="sb-btn ghost" data-stake-auto="${s.id}" title="Clear this stake's extractors and fill every slot that fits again - the raws the plan still lacks first, then the ones it needs. Processors stay.">Auto-fill extractors</button></div>
+                ${wanted.length ? `<div class="cd-procs"><span>Processors</span>${pTiers.length > 1 ? `<span class="cd-xt cd-pf">${['all'].concat(pTiers).map(t => `<button type="button" class="cd-xt-c${t === pf ? ' on' : ''}" data-proc-tier="${s.id}|${t}" title="${t === 'all' ? 'Show the processors of every tier' : `Show the Tier ${t} processors (placed ones always show)`}">${t === 'all' ? 'All' : 'T' + t}</button>`).join('')}</span>` : ''}${shown.map(b => { const on = s.procs.includes(b.id); const row = on && p.procs.find(r => r.b.id === b.id); return `<button type="button" class="chip${on ? ' on' : ''}" data-proc="${s.id}|${esc(b.id)}" data-tier="T${b.tier}" title="${esc(b.name)}: ${esc(this.se.inputs(b).map(([k, v]) => `${-v} ${this.se.resName(k)}`).join(' + '))} → ${esc(this.se.outputs(b).map(([k, v]) => `${v} ${this.se.resName(k)}`).join(' + '))} per second${this.se.outputs(b).some(([k]) => this.se.chainHub(k)) ? ` (the chain's ${esc(procOut(b).join(', '))}, a cargo apart from the hub item ${esc(this.se.outputs(b).map(([k]) => this.se.chainHub(k)).filter(Boolean).join(', '))}: it counts for no plan good of that name)` : ''}. Tier ${b.tier}.">${esc(procOut(b).join(', '))}${row ? `<small>${num(row.makes[0].out)} / s · ${(100 * row.fed).toFixed(0)} % of inputs made here${row.hauled.length ? ` · ${esc(row.hauled.map(h => `${h.name} ${num(h.rate)} / s`).join(', '))} hauled in, modelled at full supply` : ''}</small>` : ''}</button>`; }).join('')}</div>` : ''}
+                ${L.mixed ? `<p class="rx-note warn">${esc(L.reason)}: remove the extractors of one kind.</p>` : ''}${s.note ? `<p class="rx-note warn">${esc(s.note)}</p>` : ''}${fillNote}
+                <div class="cd-stake-foot"><span>${Array.from(p.passive.keys()).length ? `Hub passive: ${Array.from(p.passive.entries()).map(([k, v]) => `${esc(this.se.resName(k))} ${num(v)}`).join(', ')} / s. ` : ''}${p.fuel ? `Burns ${num(p.fuel)} fuel / s.` : ''}${procs.length > wanted.length ? (procs.length - wanted.length === 1 ? ' 1 other processor could run here; it makes nothing in the plan.' : ` ${procs.length - wanted.length} other processors could run here; none makes anything in the plan.`) : ''}</span><button type="button" class="sb-btn ghost" data-stake-auto="${s.id}" title="Clear this stake's extractors and fill every slot that fits again - the raws the plan still lacks first, then the ones it needs. Processors stay.">Auto-fill extractors</button></div>
             </article>`;
         }
 
@@ -603,7 +688,7 @@
         researchNeed(items, cov) {
             const R = this.ctx.research; if (!R) return null;
             items = items || this.items();
-            cov = cov || this.empire.coverage(items, this.stakes, this.fleets, { tick: Store.s.tick, richness: Store.s.richness });
+            cov = cov || this.empire.coverage(items, this.stakes, this.fleets);
             const run = new Set(), craft = new Set(), zones = new Map();
             const zone = (body, prefer) => { if (!body) return; const cls = R.zoneClass(body, Store.s.faction), n = R.zoneGrant(cls, prefer); if (n) { n.tags.forEach(t => run.add(t)); zones.set(cls + '|' + n.name, { cls, n }); } };
             cov.sources.forEach(x => {

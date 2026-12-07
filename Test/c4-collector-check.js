@@ -1453,19 +1453,26 @@ const resCatalog = () => ({
   sequenceId: 77n,
   nodes: [
     { id: 20, name: '  Zed‮   node ', xpCosts: [{ category: 'mining', costRaw: 5n, minimumLevel: 2 }] },
-    { id: 3, name: 'Two trees', xpCosts: [{ category: 'council-rank', minimumLevel: 1 }, { category: 'pilot', minimumLevel: 3 }] },
-    { id: 9, name: 'Odd tree', xpCosts: [{ category: 'sorcery', minimumLevel: 1 }, { category: 'data-runner', minimumLevel: 4 }] },
-    { id: 3, name: 'Duplicate of three', xpCosts: [{ category: 'combat', minimumLevel: 9 }] },
-    { id: 11, name: RES_LONG, xpCosts: [{ category: 'building', minimumLevel: 0 }, { category: 'crafting', minimumLevel: 6 }] },
+    { id: 3, name: 'Two trees', xpCosts: [{ category: 'council-rank', costRaw: '2', minimumLevel: 1 }, { category: 'pilot', costRaw: 1n, minimumLevel: 3 }] },
+    { id: 9, name: 'Odd tree', xpCosts: [{ category: 'sorcery', costRaw: 'junk', minimumLevel: 1 }, { category: 'data-runner', costRaw: 4n, minimumLevel: 4 }] },
+    { id: 3, name: 'Duplicate of three', xpCosts: [{ category: 'combat', costRaw: 9n, minimumLevel: 9 }] },
+    { id: 11, name: RES_LONG, xpCosts: [{ category: 'building', costRaw: 2n ** 60n, minimumLevel: 0 }, { category: 'crafting', costRaw: 3, minimumLevel: 6 }] },
     { id: 5, name: 'No cost', xpCosts: [] },
   ],
 });
 const resChars = { AP0: [5, 3, 3, 7n, -1, 1.5, '4', 20], AP1: undefined, AP2: 'not a list', AP3: [], AP4: [100, 2] };
+// points spent per track: bigint (kit), decimal string (JSON copy), number; missing, fraction, negative, text, huge = absent
+const resXp = {
+  AP0: { councilRank: { spent: '2', earned: '5', level: 3 }, pilot: { spent: 1n, earned: 10n, level: 2 }, mining: { spent: 5, earned: '700', level: 5 },
+    dataRunner: { earned: 4n, level: 4 }, crafting: { spent: '1.5', level: 1 }, combat: { spent: -1n, level: 0 }, building: { spent: 'x', earned: 0n, level: 0 } },
+  AP4: { councilRank: { spent: 2n ** 60n, earned: 7n, level: 1 }, combat: { spent: 0n, earned: 3n, level: 0 } },
+  AP3: { councilRank: { spent: 1n, earned: '2.5', level: 2 } },
+};
 const resWorld = (o = {}) => {
   const w = fakeWorld();
   w.getCharacterForProfile = async (ctx, p) => {
     if (o.failChar === p) throw new Error('INJECTED character failure');
-    return { atlas: 1, xp: {}, counts: {}, modifiers: resChars[p] === undefined ? {} : { unlockedNodes: resChars[p] } };
+    return { atlas: 1, xp: resXp[p] ?? {}, counts: {}, modifiers: resChars[p] === undefined ? {} : { unlockedNodes: resChars[p] } };
   };
   if (!o.noReader) w.getResearchCatalog = async () => { if (o.catalog instanceof Error) throw o.catalog; return o.catalog ? o.catalog() : resCatalog(); };
   return w;
@@ -1494,6 +1501,13 @@ async function researchSuite(file) {
   R.c = c[0];
   const d = await epochScenario(file, [{ world: () => resWorld({ noReader: true }), epoch: E }]);      // no reader at all
   R.d = d[0];
+  // points: the helper alone, and the catalogue's bad-cost count with and without a bad cost
+  R.pts = typeof M.pointsOf === 'function' ? [5n, '3', 2, 0n, '0', -1n, '1.5', 'x', 1.5, undefined, null, 2n ** 60n, ' 3', '3\n', '-2', 2 ** 60, {}].map(M.pointsOf) : null;
+  R.badCount = [M.buildResearch(resCatalog(), 5)?.badCost, M.buildResearch({ nodes: [{ id: 1, xpCosts: [{ category: 'mining', costRaw: 1n, minimumLevel: 0 }] }] }, 5)?.badCost];
+  // an older db (research nodes without c, written before this field) still loads: a failed catalogue read keeps that block
+  // as it is and the pass exits 0; the next good read writes c again
+  const stripC = (dir) => { const f = path.join(dir, 'db.json'); const j = JSON.parse(fs.readFileSync(f, 'utf8')); for (const n of j.state.research.nodes) delete n.c; fs.writeFileSync(f, JSON.stringify(j)); };
+  R.old = await epochScenario(file, [{ world: () => resWorld(), epoch: E }, { before: stripC, world: () => resWorld({ catalog: bad }), epoch: E }, { world: () => resWorld(), epoch: E }]);
   return R;
 }
 const resNodesOf = (r, p) => r.latest.owners.find((o) => o.p === p)?.nodes;
@@ -1520,7 +1534,22 @@ const RESEARCH_CASES = [
   ['a failed read with no previous block: research is null, the note says so, the pass is not partial', (R) => R.b.latest.research === null && R.b.code === 0 && !R.b.latest.quality.partial && resNotes(R.b).some((n) => /no research shown/.test(n))],
   ['owners still get their nodes when the catalogue failed', (R) => JSON.stringify(resNodesOf(R.b, 'AP0')) === JSON.stringify([3, 5, 7, 20])],
   ['a fake chain without a catalogue reader does not read the real one: no note, previous block kept, none = null', (R) => R.d.latest.research === null && resNotes(R.d).length === 0 && R.a[3].latest.research && R.a[3].latest.research.at === R.a[0].latest.research.at && resNotes(R.a[3]).length === 0],
+  // ---- points: owner.xp[k].sp, owner.rankSp, owner.rankEarned, research.nodes[i].c ----
+  ['pointsOf: bigint, decimal string and number become safe non-negative integers; fraction, negative, text, padded, huge, missing are null', (R) => JSON.stringify(R.pts) === JSON.stringify([5, 3, 2, 0, 0, null, null, null, null, null, null, null, null, null, null, null, null])],
+  ['owner.rankSp and owner.rankEarned: council spent / earned from a string, kept as integers (rank unchanged)', (R) => { const o = resOwner(R.a[0], 'AP0'); return o.rankSp === 2 && o.rankEarned === 5 && o.rank === 3; }],
+  ['owner.rankEarned from a bigint; a huge council spent is absent (not a wrong number)', (R) => { const o = resOwner(R.a[0], 'AP4'); return o.rankEarned === 7 && !('rankSp' in o) && o.rank === 1; }],
+  ['owner.rankEarned: a fraction is absent, the spent beside it is kept', (R) => { const o = resOwner(R.a[0], 'AP3'); return !('rankEarned' in o) && o.rankSp === 1; }],
+  ['owner.xp[k].sp from bigint, number and string; xp and lvl beside it unchanged', (R) => { const x = resOwner(R.a[0], 'AP0').xp; return x.pilot.sp === 1 && x.pilot.xp === 10 && x.pilot.lvl === 2 && x.mining.sp === 5 && x.mining.xp === 700 && x.mining.lvl === 5 && resOwner(R.a[0], 'AP4').xp.combat.sp === 0; }],
+  ['owner.xp[k].sp: missing, fraction, negative or text spent is absent, the track itself is kept', (R) => { const x = resOwner(R.a[0], 'AP0').xp; return ['dataRunner', 'crafting', 'combat', 'building'].every((k) => x[k] && !('sp' in x[k]) && typeof x[k].lvl === 'number') && x.dataRunner.xp === 4 && x.dataRunner.lvl === 4; }],
+  ['a character with no xp block: rank 0, no rankSp / rankEarned, six careers without sp (the pass does not throw)', (R) => { const o = resOwner(R.a[0], 'AP1'); return o.rank === 0 && !('rankSp' in o) && !('rankEarned' in o) && Object.keys(o.xp).length === 6 && Object.values(o.xp).every((v) => !('sp' in v)); }],
+  ['an unread character: xp null, no rankSp / rankEarned; a read one in the same pass keeps them', (R) => { const o = resOwner(R.c, 'AP2'), k = resOwner(R.c, 'AP0'); return o.xp === null && !('rankSp' in o) && !('rankEarned' in o) && k.rankSp === 2 && k.xp.pilot.sp === 1; }],
+  ['research c: a two-tree node keeps its costs aligned with t (string and bigint costs)', (R) => { const n = resNode(R.a[0], 3); return JSON.stringify(n.t) === '["councilRank","pilot"]' && JSON.stringify(n.c) === '[2,1]'; }],
+  ['research c: an unknown tree drops its cost too; one-tree, numeric and empty-cost nodes', (R) => JSON.stringify(resNode(R.a[0], 9).c) === '[4]' && JSON.stringify(resNode(R.a[0], 20).c) === '[5]' && JSON.stringify(resNode(R.a[0], 5).c) === '[]' && R.a[0].latest.research.nodes.every((n) => Array.isArray(n.c) && n.c.length === n.t.length)],
+  ['research c: a cost that is not a points count is 0, counted in ONE note; a clean catalogue counts none', (R) => JSON.stringify(resNode(R.a[0], 11).c) === '[0,3]' && resNotes(R.a[0]).filter((x) => /1 point cost\(s\) are not a points count/.test(x)).length === 1 && JSON.stringify(R.badCount) === '[1,0]' && !R.a[0].latest.quality.partial],
+  ['an older db whose research nodes have no c loads: a failed read keeps it as it is, exit 0; the next good read writes c', (R) => { const [, k, g] = R.old; return k.code === 0 && !k.err && k.latest.research && k.latest.research.nodes.every((n) => !('c' in n)) && k.latest.research.nodes.length === 5 && g.code === 0 && JSON.stringify(resNode(g, 3).c) === '[2,1]'; }],
 ];
+const resOwner = (r, p) => r.latest.owners.find((o) => o.p === p);
+const resNode = (r, id) => r.latest.research.nodes.find((q) => q.id === id);
 const RESEARCH_MUTANTS = [
   ['research: node ids not sorted', 'return [...out].sort((a, b) => a - b);', 'return [...out];'],
   ['research: node ids not de-duplicated', 'const out = new Set();', 'const out = { a: [], add(n) { this.a.push(n); }, [Symbol.iterator]() { return this.a[Symbol.iterator](); } };'],
@@ -1542,6 +1571,22 @@ const RESEARCH_MUTANTS = [
   ['research: the block is not stored in db.json', '...(research ? { research } : {}),', ''],
   ['research: the block is not in latest.json', '      research, // { seq, at, nodes', '      // { seq, at, nodes'],
   ['research: a fake chain falls through to the real reader', 'deps.chain && !deps.chain.getResearchCatalog ? null : K.getResearchCatalog', 'K.getResearchCatalog'],
+  ['points: career sp not kept', 'const sp = pointsOf(c.xp?.[k]?.spent);', 'const sp = null;'],
+  ['points: career sp read from earned', 'const sp = pointsOf(c.xp?.[k]?.spent);', 'const sp = pointsOf(c.xp?.[k]?.earned);'],
+  ['points: a bad career sp is written as null, not left out', 'return [k, sp === null ?', 'return [k, false ?'],
+  ['points: rankSp not kept', 'rankSp: c ? pointsOf(c.xp?.councilRank?.spent) ?? undefined : undefined,', 'rankSp: undefined,'],
+  ['points: a bad rankSp becomes 0', 'pointsOf(c.xp?.councilRank?.spent) ?? undefined', '(pointsOf(c.xp?.councilRank?.spent) ?? 0)'],
+  ['points: rankEarned not kept', 'rankEarned: c ? pointsOf(c.xp?.councilRank?.earned) ?? undefined : undefined,', 'rankEarned: undefined,'],
+  ['points: rankEarned read from the level', 'pointsOf(c.xp?.councilRank?.earned)', 'pointsOf(c.xp?.councilRank?.level)'],
+  ['points: rankEarned read on an unread character too', 'rankEarned: c ? pointsOf(c.xp?.councilRank?.earned) ?? undefined : undefined,', 'rankEarned: pointsOf(c?.xp?.councilRank?.earned) ?? 0,'],
+  ['points: any text is parsed as a number', "(/^\\d{1,15}$/.test(v) ? Number(v) : NaN)", 'Number(v)'],
+  ['points: negatives accepted', "return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;", "return typeof n === 'number' && Number.isSafeInteger(n) ? n : null;"],
+  ['points: research c not kept', 'nodes.push({ id, n: name, t, lv, c });', 'nodes.push({ id, n: name, t, lv });'],
+  ['points: an unknown tree keeps its cost (c misaligned with t)', 'unknown.add(String(x?.category).slice(0, 40)); continue; }', 'unknown.add(String(x?.category).slice(0, 40)); c.push(0); continue; }'],
+  ['points: a bad cost is written as null', 'c.push(cost ?? 0);', 'c.push(cost);'],
+  ['points: a bad cost is not counted', 'if (cost === null) badCost++;', ''],
+  ['points: a bad cost adds no note', 'if (built.badCost) (quality.notes ??= []).push(', 'if (false) (quality.notes ??= []).push('],
+  ['points: a bad cost marks the pass partial', 'if (built.badCost) (quality.notes', 'if (built.badCost) quality.partial = true; if (built.badCost) (quality.notes'],
 ];
 async function researchChecks() {
   console.log('\n[research] owners[].nodes and latest.research (offline, fake chain)');

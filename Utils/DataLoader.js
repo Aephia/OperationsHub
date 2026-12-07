@@ -362,7 +362,9 @@ class DataLoader {
 
             // Add processed building properties
             building.type = type;
-            building.comesWithStake = building.addedTags?.includes('central-hub') || false;
+            // the export's own flag stands (a cultivation stake's hub carries it and has no 'central-hub' tag: rewriting it from
+            // that tag alone left every cultivation stake in the Stake Builder with an empty pad, found in a browser 2026-12-07)
+            building.comesWithStake = building.comesWithStake === true || building.addedTags?.includes('central-hub') || building.addedTags?.includes('cultivation-hub') || false;
             building.cannotRemove = building.addedTags?.includes('cannot-remove') || false;
             building.hasExtraction = building.resourceExtractionRate &&
                 Object.keys(building.resourceExtractionRate).length > 0;

@@ -5,6 +5,8 @@
 //     further down read the same lists
 //   - trips are Loadout.trip / Loadout.mine (deck-loadout.js) over the straight-line distance between two systems,
 //     read as AU; hulls fly their Default configuration
+//   - a stake's rows in the ledger (made, burned, the Fuel row) are the engine's figures on the chain's rules
+//     (deck-model.js production() via Utils/StakeOutput.js: planet richness, the planet's ceiling, fuel = the burn)
 // Drag to pan, wheel to zoom. Motion budget: none (the map redraws on input only).
 (function () {
     'use strict';
@@ -274,7 +276,6 @@
 
         // ------------------------------------------------------------------ the ledger under the map
         ledgerHTML(ops, cov) {
-            const tick = Store.s.tick;
             const byName = new Map();
             ops.rows.forEach(r => byName.set(r.name, { name: r.name, made: r.made, burned: r.burned, haulIn: r.haulIn || 0, net: r.net, by: r.by, need: null, hours: null }));
             // a plan line also carries what "Who supplies what" drew (merged 2026-10-26): the recipes that use it, and why
@@ -336,14 +337,14 @@
                 return `<tr><th>${esc(f.label)}<small>${esc(TASK_LABEL[f.task])}</small></th><td class="txt">${route}</td><td>${f.d != null ? au(f.d) : '–'}</td><td>${trip ? (f.d === 0 ? 'same system' : `${trip.jumps} ${trip.mode === 'warp' ? 'warp' : 'subwarp'}`) : '–'}</td><td>${t ? esc(dur(f.task === 'mine' ? t.cycle : t.time)) : '–'}</td><td>${num(f.perHour)}${f.task !== 'mine' && f.cap ? ` <small>${(100 * f.busy).toFixed(0)} % busy</small>` : ''}</td><td>${f.fuel ? num(f.fuel) : '–'}</td><td>${f.food ? num(f.food) : '–'}</td><td>${f.fuel && f.perHour ? num(f.fuel / f.perHour) : '–'}</td></tr>`;
             }).join('');
             return `<section class="rx-panel cd-ledger">
-                <div class="rx-panel-head"><h3>Ledger</h3><span>per hour at a ${esc(dur(tick))} stake tick (${esc(Store.s.tickSource === 'assumed' ? 'assumed' : 'yours')}) · shortfalls first</span></div>
+                <div class="rx-panel-head"><h3>Ledger</h3><span>per hour · shortfalls first</span></div>
                 <div class="rx-facts cd-ledger-facts">${facts.map(([b, s, c]) => `<div${c ? ` class="${c}"` : ''}><b>${b}</b><span>${s}</span></div>`).join('')}</div>
                 ${alerts.length ? `<ul class="cd-alerts">${alerts.map(([c, t]) => `<li class="${c}">${t}</li>`).join('')}</ul>` : ''}
                 ${rows.length ? `<div class="an-tablewrap"><table class="an-table cd-ledger-t"><thead><tr><th>Resource</th><th>made / h</th><th>burned / h</th><th>net / h</th><th>plan needs</th><th class="l">gathered in <small>(bar: longest = gathered last)</small></th><th class="l">from</th><th class="l">used by (plan)</th></tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>` : ''}
                 ${stops.length ? `<p class="rx-note">The plan's bill stops at ${stops.map(esc).join(', ')}: a stake processor already makes ${stops.length > 1 ? 'them' : 'it'}, so the ore behind ${stops.length > 1 ? 'them' : 'it'} is not billed again${stopHauls.length ? `; what the stake hauls in for ${stops.length > 1 ? 'them' : 'it'} is billed instead (${stopHauls.map(esc).join(', ')}: hauled in, modelled at full supply)` : ''}.</p>` : ''}
                 ${ops.stakes.length ? `<h4 class="cd-sched-h">Stakes · storage and R4</h4><div class="an-tablewrap"><table class="an-table"><thead><tr><th>Stake</th><th>makes / h</th><th>hauled / h</th><th>storage</th><th>full in</th><th class="l">R4 needed / h <small>(the stake, its haulers, miners dropping off there)</small></th><th>R4 brought / h</th></tr></thead><tbody>${stakeRows}</tbody></table></div>` : ''}
                 ${ops.fleets.length ? `<h4 class="cd-sched-h">Fleets · trips</h4><div class="an-tablewrap"><table class="an-table"><thead><tr><th>Fleet</th><th class="l">route</th><th>distance</th><th>jumps</th><th>cycle</th><th>moves / h</th><th>fuel / h</th><th>food / h</th><th>fuel per unit</th></tr></thead><tbody>${fleetRows}</tbody></table></div>` : ''}
-                <p class="rx-note">Made = stake output (extraction, hub passive, processors) at the tick above, plus what mining fleets deliver. A fleet with a drop-off runs a full cycle - fill the hold at rate × richness, fly there and back - so its rate is per hour on the road, not at the body. Distance is the straight line between two systems read as AU; hulls fly their Default configuration; 1 unit = 1 CU of hold. Hardness, warp-lane fees and prices are not in the export. A stake's storage counts every hub and storage building it holds.</p>
+                <p class="rx-note">Made = stake output (extraction, hub passive, processors; stake rates are per second, here per hour), plus what mining fleets deliver. A fleet with a drop-off runs a full cycle - fill the hold at rate × richness, fly there and back - so its rate is per hour on the road, not at the body. Distance is the straight line between two systems read as AU; hulls fly their Default configuration; 1 unit = 1 CU of hold. Hardness, warp-lane fees and prices are not in the export. A stake's storage counts every hub and storage building it holds.</p>
             </section>`;
         }
     }

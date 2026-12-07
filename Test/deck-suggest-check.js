@@ -11,12 +11,15 @@ global.window = global;
 const load = f => require(path.join(ROOT, f));
 const D = { buildings: load('Data/buildings-data.js'), ships: load('Data/ships-data.js'), recipes: load('Data/recipes-data.js'), resources: load('Data/resources-data.js'), planets: load('Data/planet-data.js') };
 load('ResourcesExplorer/resource-model.js'); load('RecipeExplorer/recipe-model.js'); load('CommandDeck/deck-model.js');
+// the engine on the chain (2026-12-07): the page loads these three, StakeEngine reads them off window
+load('Data/stake-chain-data.js'); load('Data/stake-bodies-data.js'); load('Utils/StakeOutput.js');
 const MODEL_SRC = fs.readFileSync(path.join(ROOT, 'CommandDeck/deck-model.js'), 'utf8').replace(/\r\n/g, '\n');   // a CRLF checkout silenced a multi-line mutant target
 const slug = window.CommandDeck.slug;
 
 function models(src) {
     let CD = window.CommandDeck;
-    if (src) { const box = { window: {} }; box.window.ResourceModel = window.ResourceModel; box.window.RecipeModel = window.RecipeModel; vm.runInNewContext(src, box); CD = box.window.CommandDeck; }
+    // (2026-12-07) the mutant's window gets the same three chain inputs, so mutant and original both run on the chain
+    if (src) { const box = { window: {} }; box.window.ResourceModel = window.ResourceModel; box.window.RecipeModel = window.RecipeModel; Object.assign(box.window, { stakeChain: window.stakeChain, stakeBodies: window.stakeBodies, StakeOutput: window.StakeOutput }); vm.runInNewContext(src, box); CD = box.window.CommandDeck; }
     const rm = new window.ResourceModel(D.resources.resources, D.recipes.recipes, D.planets, D.buildings.buildings);
     const rc = new window.RecipeModel(rm);
     const se = new CD.StakeEngine(D.buildings, rm, D.planets);
@@ -104,7 +107,7 @@ function run(M, quiet) {
         const stale = { id: 's', task: 'mine', ship: miner.name, count: 1, raw: alien, more: [names[0], names[1]], body: body.key, richness: 3 };
         check('[6] a body without the fleet\'s first raw: one raw at the saved richness, no other raw booked', (m => m.size === 1 && Math.abs(m.get(alien) - miner.rate * 3 * 3600) < 1e-6 * m.get(alien))(empire.coverage([], [], [stale], {}).sources[0].supply) && empire.fleetRaws(stale).length === 1);
         check('[6] an extra raw the body does not carry is dropped; the others keep the rule', (r => r.length === 2 && r.every(x => body.deposits.has(slug(x.name))))(empire.fleetRaws({ raw: names[0], more: [alien, names[1]], body: body.key })));
-        const ops = empire.ops([], [f], { tick: 60, richness: true });
+        const ops = empire.ops([], [f], {});
         check('[6] the ledger books each raw its share of what the fleet mines', names.slice(0, 3).every(k => { const e = ops.ledger.get(k); return e && Math.abs(e.made - miner.rate * 2 * rich(k) / n * 3600) < 1e-6 * Math.max(1, e.made); }));
         // suggestions: fewest fleets
         const lack = names.slice(0, Math.min(names.length, 10)).map(k => row(k, 100));

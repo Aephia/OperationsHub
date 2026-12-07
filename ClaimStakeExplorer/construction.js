@@ -18,6 +18,9 @@
 // units per hour per crew, then fewest crew, then fewest slots); what may stand where is status(), as for any building.
 // Readouts sit in the bill card; "One full store of inputs lasts" needs Data/stake-processors-data.js (cargo sizes).
 // Test/stake-builder-line-check.js.
+// The plan's output (2026-12-07): the chain's rules through Utils/StakeOutput.js with Data/stake-bodies-data.js - the
+// planet's richness and ceiling, processors after it, fuel - see production(); base rates, said in one line, without them.
+// Test/stake-builder-onchain-check.js (OUT: every complete live stake reproduces its stored rows; UN: plans built there).
 // Slots per tier come from claimStakeDefinitions (65 / 487 / 2,049 / 6,251 / 15,553). Power is the signed sum of
 // every building's power (the central hub supplies +100 at T1). Crew: neededCrew must fit in crewSlots.
 (function () {
@@ -26,6 +29,9 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const slug = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const num = (v, d) => (typeof v === 'number' ? v.toLocaleString(undefined, { maximumFractionDigits: d == null ? (v && Math.abs(v) < 0.01 ? 4 : 3) : d }) : '0');
+    // a richness for display: the bodies bundle holds decimals, but the chain's own form is the U16F48 integer as a string
+    // (round(decimal x 2^48)); either way the page shows the decimal, never the 15-digit integer
+    const richNum = v => (typeof v === 'string' && /^\d{1,25}$/.test(v) ? +(Number(BigInt(v)) / 2 ** 48).toFixed(6) : Number(v));
     const T = window.StakeTiles;
     const kindOf = T.kindOf, KIND_LABEL = T.KIND_LABEL, KIND_GROUP = T.KIND_GROUP;
 
@@ -65,14 +71,14 @@
     const GROUPS = [['all', 'All'], ['hubs', 'Hubs'], ['extractors', 'Extractors'], ['processors', 'Processors'], ['farms', 'Farms'], ['support', 'Support']];
     const BUILD_RANK = { central_hub: 0, cultivation_hub: 0, power_plant: 1, crew_quarters: 1, extraction_hub: 2, processing_hub: 2, storage_hub: 2, farm_hub: 2 };
     const STORE_KEY = 'csx.stakePlan';
-    // FUEL IS A STAKE RULE, NOT A BUILDING FIGURE (2026-12-04). The chain's netResourceProduction carries no Fuel; a live
-    // stake burns Fuel per 1,024 s = ceil(0.002 x its stored output per 1,024 s) (906 -> 2, 6,856 -> 14, 91,439 -> 183).
-    // Measured on the C4 Live reads: 417 of 417 stakes without a processor on 2026-12-03, 431 of 431 on 2026-12-04;
-    // stakes WITH a processor fit only 4 of 26, so for a plan with one the figure is an estimate.
-    // Test/stake-builder-chain-rules-check.js re-measures the fit on Data/c4-live/latest.json.
-    const FUEL_PER_OUTPUT = 0.002, FUEL_WINDOW_S = 1024;
-    const FUEL_FIT = { stakes: '431 of 431 stakes without a processor', read: '2026-12-04', withProcessor: '4 of 26' };
-    const fuelBurn = out => (out > 0 ? Math.ceil(FUEL_PER_OUTPUT * Math.round(out * FUEL_WINDOW_S) - 1e-9) / FUEL_WINDOW_S : 0);
+    // FUEL IS A STAKE RULE, NOT A BUILDING FIGURE. The chain's netResourceProduction carries no Fuel; a stake burns 1 Fuel
+    // per 500 units of its CAPPED raw extraction, rounded up per 1,024 s (processor output is not counted). The rule, with
+    // richness, the planet's ceiling and processors, lives in Utils/StakeOutput.js (2026-12-07, 461 of 461 live stakes
+    // exact: Test/stake-output-check.js) and production() uses it. fuelBurn() is the same rule on BASE rates, for a page
+    // without that module or Data/stake-bodies-data.js (production() mode 'base', which says so).
+    // Test/stake-builder-chain-rules-check.js re-measures the rule on Data/c4-live/latest.json.
+    const FUEL_DIVISOR = 500, FUEL_WINDOW_S = 1024;
+    const fuelBurn = out => (out > 0 ? Math.ceil(Math.round(out * FUEL_WINDOW_S) / FUEL_DIVISOR) / FUEL_WINDOW_S : 0);
 
     // ---- the processing line (2026-12-06): the one rule "Fill processing line" places by. Pure: numbers in, numbers out.
     // o = { slotsMax, base: the stake's own hub {slots, power, crew, crewSlots},
@@ -206,6 +212,8 @@
             if (b.resourceRate && b.resourceRate.fuel != null && rate.fuel == null) { rate.fuel = b.resourceRate.fuel; rateFromExport.push('fuel'); }
             const o = Object.assign({}, b, {
                 chain: true, chainId: c.id, chainReq: c.req || [], chainProv: c.prov || [],
+                // the chain's own rows under the chain's cargo names, for StakeOutput (production(): rate.raw = ps x 1,024)
+                chainExtract: (c.extract || []).slice(), chainNet: (c.net || []).slice(),
                 slots: Number(c.slots), power: Number(c.power), neededCrew: Number(c.neededCrew), crewSlots: Number(c.crewSlots),
                 storage: Number(c.storage), constructionTime: Number(c.buildSeconds),
                 resourceExtractionRate: per(c.extract, x => Number(x.ps)), resourceRate: rate, rateFromExport
@@ -783,16 +791,86 @@
             const p = this.plan, bs = p.items.map(i => i.b);
             const slotsMax = StakeData.slots[p.kind][p.tier];
             const sum = f => bs.reduce((a, b) => a + (f(b) || 0), 0);
-            const prod = {}, cons = {}, cost = {};
-            // with the chain bundle loaded: a building not on it (marked *) has the export's rates, in other units (~15x),
-            // so they stay out of the totals; and the export's per-building fuel gives way to the chain's stake rule
-            const onChain = !!StakeData.chain, outside = [];
+            const cost = {};
+            bs.forEach(b => Object.entries(b.constructionCost || {}).forEach(([k, v]) => { cost[k] = (cost[k] || 0) + v; }));
+            const v = {
+                slotsUsed: sum(b => b.slots), slotsMax, power: sum(b => b.power), powerIn: sum(b => Math.max(0, b.power)), powerOut: sum(b => Math.max(0, -b.power)),
+                crewSlots: sum(b => b.crewSlots), crewNeeded: sum(b => b.neededCrew), storage: sum(b => b.storage), time: sum(b => b.constructionTime),
+                cost: Object.entries(cost).sort((a, b) => b[1] - a[1]),
+                out: this.production(bs)   // THE one reader of the plan's output: ledger, fuel, ceiling (production() below)
+            };
+            v.ledger = v.out.ledger;   // the same rows (read by Test/stake-builder-line-check.js S4); the page reads v.out
+            v.slotsOk = v.slotsUsed <= slotsMax; v.powerOk = v.power >= 0; v.crewOk = v.crewNeeded <= v.crewSlots;
+            v.valid = v.slotsOk && v.powerOk && v.crewOk;
+            return v;
+        }
+
+        // ---- the plan's output (2026-12-07): ONE accessor; every reader of the ledger, the fuel burn and the ceiling reads
+        // compute().out. Mode 'chain': the chain bundle, Data/stake-bodies-data.js and Utils/StakeOutput.js are loaded and the
+        // plan's planet is in the bodies bundle -> StakeOutput.compute over the plan's buildings stacked by building: the
+        // planet's richness, its claim ceiling for the stake's tier and family (every raw scaled to its share when over),
+        // processors after the ceiling (never throttled), Fuel = ceil(capped raw extraction / 500) per 1,024 s.
+        // Mode 'base' (the chain bundle without the bodies bundle or the module, or a planet it lacks): base building rates,
+        // the fuel rule on them, and `why` says what is missing. Mode 'export': no chain bundle, the export's figures.
+        // A building not on the chain bundle (marked *) has the export's rates in other units: out of the totals (outside).
+        // Every ledger row: { id, name, prod, cons, net } per SECOND (a stake tick is 1 s), passive (central hub only);
+        // mode 'chain' adds rawNet (per 1,024 s, the chain's unit), nominal / capped per second, and noYield rows (an
+        // extractor for a cargo the planet's chain body lacks: 0, with the reason).
+        production(bs) {
+            const p = this.plan, SO = window.StakeOutput, SB = window.stakeBodies;
+            const onChain = !!StakeData.chain, outside = [], inside = [];
+            bs.forEach(b => (onChain && b.chain === false ? outside : inside).push(b));
+            let why = '';
+            if (!onChain) why = 'export';
+            else if (!SO || typeof SO.compute !== 'function' || typeof SO.fromBundle !== 'function') why = 'module';
+            else if (!SB || !SB.meta || !SB.bodies) why = 'bodies';
+            else {
+                let body = null;
+                try { body = SO.fromBundle(SB, String(p.system.name || ''), String(p.planet.name || ''), p.kind === 'cultivation' ? 'cultivation' : 'standard'); } catch (e) { console.warn('StakeOutput.fromBundle: ' + e.message); }
+                if (!body) why = 'planet';
+                else { const r = this.chainProduction(inside, body, SO); if (r) { r.outside = outside; return r; } why = 'error'; }
+            }
+            const r = this.baseProduction(inside, onChain);
+            r.outside = outside; r.why = why;
+            return r;
+        }
+        chainProduction(bs, body, SO) {
+            const p = this.plan, W = SO.WINDOW_S, raw = ps => Math.round(Number(ps) * W);   // ps = raw / 1,024 exactly
+            const stacks = new Map();   // one stack per chain building (the chain counts a stake's buildings this way)
+            bs.forEach(b => { const k = b.chainId != null ? 'c' + b.chainId : 'n' + b.name + '|' + b.tier, s = stacks.get(k); if (s) s.q++; else stacks.set(k, { q: 1, b }); });
+            const list = [...stacks.values()];
+            let res;
+            try {
+                res = SO.compute({ tier: p.tier, family: p.kind === 'cultivation' ? 'cultivation' : 'standard', body,
+                    stacks: list.map(s => ({ q: s.q, extract: (s.b.chainExtract || []).map(x => ({ r: String(x.r), raw: raw(x.ps) })), net: (s.b.chainNet || []).map(x => ({ r: String(x.r), raw: raw(x.ps) })) })) });
+            } catch (e) { console.warn('StakeOutput.compute: ' + e.message); return null; }
+            // made / used per cargo, for the hover only (the rule and the net are StakeOutput's)
+            const made = new Map(), used = new Map(), own = new Set(), extracted = new Set(), add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+            list.forEach(s => {
+                const hub = !!s.b.comesWithStake;
+                (s.b.chainNet || []).forEach(x => { const v = s.q * raw(x.ps); if (v > 0) { add(made, String(x.r), v); if (!hub) own.add(String(x.r)); } else if (v < 0) add(used, String(x.r), -v); });
+                if (!hub) (s.b.chainExtract || []).forEach(x => { own.add(String(x.r)); extracted.add(String(x.r)); });
+            });
+            const row = (r, o) => Object.assign({ id: slug(r), name: StakeData.resName(slug(r)), cargo: r }, o);
+            // a cargo the planet holds at richness 0 yields 0: its row says so, as a missing cargo's does
+            const zeroRich = r => { try { return Object.prototype.hasOwnProperty.call(body.rich, r) && SO.richInt(body.rich[r]) === 0n; } catch (e) { return false; } };
+            const ledger = res.rows.map(x => {
+                const burn = x.r === 'Fuel' ? res.fuel : 0;
+                return row(x.r, { prod: (x.capped + (made.get(x.r) || 0)) / W, cons: ((used.get(x.r) || 0) + burn) / W, net: x.net / W, rawNet: x.net, nominal: x.nominal / W, capped: x.capped / W, passive: !!(x.capped > 0 && !own.has(x.r)), zeroRich: x.net === 0 && x.nominal === 0 && zeroRich(x.r) });
+            });
+            // an extractor placed for a cargo this planet's chain body does not hold yields nothing: a zero row with its reason
+            // (the central hub's list is per planet TYPE: its cargos the planet lacks are simply not there, no row)
+            const noYield = res.noYield.filter(r => extracted.has(r));
+            noYield.forEach(r => ledger.push(row(r, { prod: 0, cons: 0, net: 0, rawNet: 0, nominal: 0, capped: 0, passive: false, noYield: true })));
+            ledger.sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name));
+            return { mode: 'chain', ledger, fuel: res.fuel / W, fuelRaw: res.fuel, ceiling: res.ceiling, nominalTotal: res.nominalTotal, cappedTotal: res.cappedTotal, isCapped: res.isCapped, noYield, rich: body.rich, why: '' };
+        }
+        baseProduction(bs, onChain) {
+            const prod = {}, cons = {};
             bs.forEach(b => {
-                Object.entries(b.constructionCost || {}).forEach(([k, v]) => { cost[k] = (cost[k] || 0) + v; });
-                if (onChain && b.chain === false) { outside.push(b); return; }
                 this.extOf(b).forEach(([k, v]) => { prod[k] = (prod[k] || 0) + v; });
                 Object.entries(b.resourceRate || {}).forEach(([k, v]) => {
-                    if (onChain && v < 0 && (b.rateFromExport || []).includes(k)) return;
+                    if (onChain && v < 0 && (b.rateFromExport || []).includes(k)) return;   // the export's fuel gives way to the stake rule
                     if (v > 0) prod[k] = (prod[k] || 0) + v; else cons[k] = (cons[k] || 0) + -v;
                 });
             });
@@ -800,20 +878,19 @@
             if (onChain) {
                 const out = Object.keys(prod).reduce((a, k) => a + Math.max(0, prod[k] - (cons[k] || 0)), 0);
                 const burn = fuelBurn(out);
-                fuelRule = { out, burn, estimate: bs.some(b => kindOf(b) === 'processor') };
+                fuelRule = { out, burn };
                 if (burn) cons.fuel = (cons.fuel || 0) + burn;
             }
             const keys = [...new Set([...Object.keys(prod), ...Object.keys(cons)])];
             const ledger = keys.map(k => ({ id: k, name: StakeData.resName(k), prod: prod[k] || 0, cons: cons[k] || 0, net: (prod[k] || 0) - (cons[k] || 0), passive: !!(prod[k] && !bs.some(b => kindOf(b) !== 'central_hub' && kindOf(b) !== 'cultivation_hub' && ((b.resourceExtractionRate || {})[k] || ((b.resourceRate || {})[k] > 0)))) }))
                 .sort((a, b) => Math.abs(b.net) - Math.abs(a.net) || a.name.localeCompare(b.name));
-            const v = {
-                slotsUsed: sum(b => b.slots), slotsMax, power: sum(b => b.power), powerIn: sum(b => Math.max(0, b.power)), powerOut: sum(b => Math.max(0, -b.power)),
-                crewSlots: sum(b => b.crewSlots), crewNeeded: sum(b => b.neededCrew), storage: sum(b => b.storage), time: sum(b => b.constructionTime),
-                cost: Object.entries(cost).sort((a, b) => b[1] - a[1]), ledger, fuel: cons.fuel || 0, fuelRule, outside
-            };
-            v.slotsOk = v.slotsUsed <= slotsMax; v.powerOk = v.power >= 0; v.crewOk = v.crewNeeded <= v.crewSlots;
-            v.valid = v.slotsOk && v.powerOk && v.crewOk;
-            return v;
+            return { mode: onChain ? 'base' : 'export', ledger, fuel: cons.fuel || 0, fuelRule, ceiling: null };
+        }
+        // the visible line of a plan whose figures are NOT the chain's rules (mode 'base'), else ''
+        baseNote(o) {
+            if (!o || o.mode !== 'base') return '';
+            const what = o.why === 'planet' ? 'this planet is not in Data/stake-bodies-data.js' : o.why === 'error' ? 'the output module refused this plan (see the console)' : (o.why === 'module' ? 'Utils/StakeOutput.js' : 'Data/stake-bodies-data.js') + ' did not load';
+            return 'Base rates: without the planet\'s richness and its ceiling (' + what + ').';
         }
 
         buildOrder() {
@@ -961,7 +1038,9 @@
                 if (!s || !s.key) return;
                 const p = StakeData.planets.find(x => x.key === s.key);
                 if (!p || p.cat === 3) return;
-                this.plan = { key: s.key, system: p.system, planet: p.planet, index: p.index, tier: s.tier || 1, kind: s.kind || 'standard', items: [] };
+                // a saved tier / kind is checked as openStake checks a read's (a "3" string, 9 or markup never reaches the page)
+                const tier = [1, 2, 3, 4, 5].includes(+s.tier) ? +s.tier : 1, kind = s.kind === 'cultivation' ? 'cultivation' : 'standard';
+                this.plan = { key: s.key, system: p.system, planet: p.planet, index: p.index, tier, kind, items: [] };
                 if (ringsOf(s) > RINGS) this.plan.rings = ringsOf(s);   // a saved plan keeps the pad it had; an old save has none
                 if (typeof s.line === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.line)) this.plan.line = { out: s.line };   // the processing line's output (readouts only)
                 this.addStakeBuildings();
@@ -986,13 +1065,19 @@
             if (!this.plan) { el.innerHTML = `<div class="sb-pc-empty">No planet selected</div>`; return; }
             const p = this.plan.planet, s = this.plan.system, cat = p.type % 8, fac = FACTION[Math.floor(p.type / 8)] || 'oni';
             const sphere = window.Orrery ? Orrery.planetSphereHTML(p, 84) : `<i class="pdot big" style="--c:${CAT_COLOR[cat]}"></i>`;
-            const deps = (p.resources || []).slice().sort((a, b) => (StakeData.resTier(slug(a.name)) || 9) - (StakeData.resTier(slug(b.name)) || 9) || a.name.localeCompare(b.name));
+            // richness as the chain holds it (Data/stake-bodies-data.js) when the plan's output is on the chain's rules; a
+            // deposit the export lists and the chain body lacks yields nothing (0), one only the chain lists is added
+            const o = this.compute().out, rich = o.mode === 'chain' ? o.rich : null;
+            const depList = (p.resources || []).map(r => (rich ? { name: r.name, richness: Object.prototype.hasOwnProperty.call(rich, r.name) ? richNum(rich[r.name]) : 0, src: Object.prototype.hasOwnProperty.call(rich, r.name) ? 'chain' : 'none' } : { name: r.name, richness: r.richness, src: 'export' }));
+            if (rich) Object.keys(rich).forEach(n => { if (!depList.some(d => d.name === n)) depList.push({ name: n, richness: richNum(rich[n]), src: 'chain' }); });
+            const depTitle = r => r.name + (r.src === 'none' ? ': listed by the export but not on this planet on chain - an extractor here yields nothing' : ' richness ' + r.richness + (r.src === 'chain' ? ' on chain' : ' (export)'));
+            const deps = depList.sort((a, b) => (StakeData.resTier(slug(a.name)) || 9) - (StakeData.resTier(slug(b.name)) || 9) || a.name.localeCompare(b.name));
             el.innerHTML = `
                 <div class="sb-pc-visual">${sphere}</div>
                 <div class="sb-pc-body">
                     <div class="sb-pc-name">${esc(p.name || 'Planet ' + (this.plan.index + 1))}</div>
                     <div class="sb-pc-sub"><em class="f-${fac}">${FACTION_LABEL[fac]}</em> ${esc(CAT_NAME[cat])} &middot; ${esc(s.name || s.key)}${s.starbase && s.starbase.tier ? ' &middot; starbase T' + s.starbase.tier : ''}${s.closestFaction ? ' &middot; ' + esc(s.closestFaction) + ' territory' : ''}</div>
-                    <div class="rtags" id="sbDeposits">${deps.map(r => { const k = slug(r.name), t = StakeData.resTier(k), mx = StakeData.maxRich.get(k) || 1; return `<span class="rtag" data-res="${esc(k)}" title="${esc(r.name)} richness ${r.richness} (best anywhere ${mx})">${t ? `<i class="t t${t}">T${t}</i>` : '<i></i>'}<span class="rname">${esc(r.name)}</span><span class="rbar"><i style="width:${Math.round(100 * Math.min(1, r.richness / mx))}%"></i></span><span class="rval">${r.richness}</span></span>`; }).join('')}</div>
+                    <div class="rtags" id="sbDeposits">${deps.map(r => { const k = slug(r.name), t = StakeData.resTier(k), mx = StakeData.maxRich.get(k) || 1; return `<span class="rtag" data-res="${esc(k)}" data-rich="${esc(r.src)}" title="${esc(depTitle(r))} (best anywhere ${mx})">${t ? `<i class="t t${t}">T${t}</i>` : '<i></i>'}<span class="rname">${esc(r.name)}</span><span class="rbar"><i style="width:${Math.round(100 * Math.min(1, r.richness / mx))}%"></i></span><span class="rval">${r.richness}</span></span>`; }).join('')}</div>
                 </div>`;
         }
 
@@ -1025,9 +1110,22 @@
         }
         // the hover text of the fuel line: where the figure comes from
         fuelNote(v) {
-            const r = v.fuelRule;
-            if (!r) return 'Fuel from the export (buildings.json): the on-chain building table is not loaded.';
-            return 'Fuel rule measured on live stakes: Fuel per ' + FUEL_WINDOW_S.toLocaleString() + ' s = ceil(' + FUEL_PER_OUTPUT + ' x the stake\'s output per ' + FUEL_WINDOW_S.toLocaleString() + ' s). It fit ' + FUEL_FIT.stakes + ' in the C4 Live read of ' + FUEL_FIT.read + '; stakes with a processor fit ' + FUEL_FIT.withProcessor + (r.estimate ? ', so for this plan it is an estimate' : '') + '. This plan: output ' + num(r.out) + ' / tick (no richness applied).';
+            const o = v.out;
+            if (o.mode === 'export') return 'Fuel from the export (buildings.json): the on-chain building table is not loaded.';
+            const rule = 'The stake burns 1 Fuel per ' + FUEL_DIVISOR + ' units of raw extraction, rounded up per ' + FUEL_WINDOW_S.toLocaleString() + ' s; processor output does not count.';
+            if (o.mode === 'chain') return rule + ' This plan: raw extraction ' + o.cappedTotal.toLocaleString() + ' per ' + FUEL_WINDOW_S.toLocaleString() + ' s after richness and the planet\'s ceiling -> ' + o.fuelRaw.toLocaleString() + ' Fuel per ' + FUEL_WINDOW_S.toLocaleString() + ' s.';
+            return rule + ' This plan: on base rates, output ' + num(o.fuelRule.out) + ' per second. ' + this.baseNote(o);
+        }
+        // the production card's ceiling line (mode 'chain'): raw extraction against this planet's ceiling, per hour
+        ceilingLine(o) {
+            if (!o || o.mode !== 'chain') return '';
+            const ph = x => num(x * 3600 / FUEL_WINDOW_S, 0), fam = this.plan.kind === 'cultivation' ? 'cultivation' : 'claim';
+            if (o.ceiling === null) return `<p class="sb-ceil" data-ceil="unknown">Raw extraction ${ph(o.nominalTotal)} per hour. This planet's ceiling for a tier ${this.plan.tier} ${fam} stake is not in the chain data, so none is applied.</p>`;
+            const head = `Raw extraction ${ph(o.nominalTotal)} of ${ph(o.ceiling)} per hour <small>this planet's ceiling for a tier ${this.plan.tier} ${fam} stake</small>`;
+            // over: the ceiling figure first (the card is ~220 px wide); each raw is floored on its own, so one more extractor
+            // can still move the total by a unit or two - "nothing but rounding", not "nothing" (2026-12-07 browser drive)
+            if (o.isCapped) return `<p class="sb-ceil over" data-ceil="over">At this planet's tier ${this.plan.tier} ${fam} ceiling: ${ph(o.ceiling)} per hour.<br>The extractors would make ${ph(o.nominalTotal)}; every raw is scaled to its share (${num(100 * o.cappedTotal / o.nominalTotal, 1)}%).<br>Another extractor adds nothing but rounding.</p>`;
+            return `<p class="sb-ceil" data-ceil="under">${head}<br>Under the ceiling: room for ${ph(o.ceiling - o.nominalTotal)} more per hour.</p>`;
         }
         // where the figures come from: one line, never one per building (a building the chain lacks carries a quiet mark)
         sourceNote() {
@@ -1132,7 +1230,7 @@
             const list = this.$('sbCatList'), count = this.$('sbCatCount');
             const tf = this.$('sbTierF');
             if (!this.plan) { list.innerHTML = '<p class="sb-muted">Pick a planet to see what can be built there.</p>'; count.textContent = ''; tf.innerHTML = ''; return; }
-            const ctx = this.ctx();
+            const ctx = this.ctx(), O = this.compute().out;
             const q = this.cat.q, g = this.cat.group;
             const ft = this.cat.tier === 'all' || (this.cat.tier >= 1 && this.cat.tier <= this.plan.tier) ? this.cat.tier : this.plan.tier;
             tf.innerHTML = this.plan.tier > 1 ? [['all', 'All tiers']].concat(Array.from({ length: this.plan.tier }, (_, i) => [i + 1, 'T' + (i + 1)])).map(([k, n]) => `<button type="button" class="chip${ft === k ? ' on' : ''}" data-ft="${k}">${n}</button>`).join('') : '';
@@ -1149,7 +1247,13 @@
                 const cls = st.ok ? (st.chain ? 'chain' : 'ok') : (st.hard ? 'locked' : 'hub');
                 const ins = StakeData.inputs(b), outs = StakeData.outputs(b);
                 let line = '';
-                if (r.kind === 'extractor' || r.kind === 'farm') line = Object.entries(b.resourceExtractionRate || {}).map(([k, v]) => `+${num(v)} ${esc(StakeData.resName(k))}`).join(', ');
+                // on the chain's rules the card shows one building's rate on THIS planet (richness applied, before the
+                // ceiling) with the base rate in the hover; on base rates it shows the base rate (2026-12-07 browser drive)
+                if (r.kind === 'extractor' || r.kind === 'farm') line = Object.entries(b.resourceExtractionRate || {}).map(([k, v]) => {
+                    const h = this.hereOf(b, k, v, O), nm = esc(StakeData.resName(k));
+                    if (!h) return `+${num(v)} ${nm}`;
+                    return `<span class="sb-here" title="${esc('base +' + num(v) + ' per second; ' + (h.rich === null ? 'this planet holds none on chain' : 'at richness ' + h.rich + ' on this planet, before the ceiling'))}">+${num(h.here)} ${nm}</span>`;
+                }).join(', ');
                 else if (r.kind === 'processor') line = `${ins.map(k => esc(StakeData.resName(k))).join(' + ')} &rarr; ${outs.map(k => esc(StakeData.resName(k))).join(', ')}`;
                 else if (b.storage) line = `${b.storage.toLocaleString()} storage`;
                 else if (b.crewSlots) line = `houses ${b.crewSlots} crew`;
@@ -1185,8 +1289,8 @@
                 <button type="button" class="sb-tip-x" data-tip="close" aria-label="Close">&times;</button>
                 <div class="sb-tip-head">${T.thumbHTML(kind, 'tile-thumb lg')}<div><b>${esc(b.name)}</b><span>${esc(KIND_LABEL[kind])}${b.comesWithStake ? ' · comes with the stake' : ''}</span></div></div>
                 <div class="sb-tip-grid">${rows.map(([k, v]) => `<span>${k}</span><b>${esc(String(v))}</b>`).join('')}</div>
-                ${ext.length ? `<div class="sb-tip-sec"><h5>Extracts / tick</h5>${ext.map(([k, v]) => `<span class="pos">+${num(v)} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
-                ${rate.length ? `<div class="sb-tip-sec"><h5>Rates / tick</h5>${rate.map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '+' : ''}${num(v)} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
+                ${ext.length ? `<div class="sb-tip-sec"><h5>Extracts ${b.chain ? 'per second' : '/ tick'}</h5>${ext.map(([k, v]) => `<span class="pos">+${num(v)} ${esc(StakeData.resName(k))}${this.richHere(b, k, v)}</span>`).join('')}</div>` : ''}
+                ${rate.length ? `<div class="sb-tip-sec"><h5>Rates ${b.chain ? 'per second' : '/ tick'}</h5>${rate.map(([k, v]) => `<span class="${v < 0 ? 'neg' : 'pos'}">${v > 0 ? '+' : ''}${num(v)} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
                 ${leftOut.includes('fuel') ? '<div class="sb-tip-note">Fuel: a stake rule, see Fuel burn</div>' : ''}
                 ${Object.keys(b.constructionCost || {}).length ? `<div class="sb-tip-sec"><h5>Construction cost</h5>${Object.entries(b.constructionCost).map(([k, v]) => `<span>${v} ${esc(StakeData.resName(k))}</span>`).join('')}</div>` : ''}
                 ${!item && !st.ok ? `<div class="sb-tip-why">${esc(st.missing.map(m => m.text).join('; '))}</div>` : ''}
@@ -1199,6 +1303,23 @@
             tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x + 12)) + 'px';
             tip.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y + 12)) + 'px';
             if (window.spaceSounds) window.spaceSounds.openPopup();
+        }
+        // an extractor's rate on THIS planet (mode 'chain'): the chain's richness applied, one building, before the ceiling
+        richHere(b, k, v) {
+            const h = this.hereOf(b, k, v, this.plan && b.chain ? this.compute().out : null);
+            if (!h) return '';
+            if (h.rich === null) return ` <small class="sb-rich none">here 0: not on this planet on chain</small>`;
+            return ` <small class="sb-rich">here +${num(h.here)} at richness ${esc(String(h.rich))}, before the ceiling</small>`;
+        }
+        // one building's rate of cargo k (base v per second) on THIS planet when the plan is on the chain's rules (o = compute().out,
+        // mode 'chain'): floor(rate.raw x richInt / 2^48) per 1,024 s, before the ceiling. rich null = the planet lacks the cargo.
+        // null when the plan is not on the chain's rules (the page shows base rates then)
+        hereOf(b, k, v, o) {
+            if (!this.plan || !b.chain || !o || o.mode !== 'chain') return null;
+            const cargo = StakeData.resName(k), SO = window.StakeOutput;
+            if (!Object.prototype.hasOwnProperty.call(o.rich, cargo)) return { here: 0, rich: null };
+            const raw = Math.round(v * SO.WINDOW_S);
+            return { here: Number(BigInt(raw) * SO.richInt(o.rich[cargo]) / (2n ** 48n)) / SO.WINDOW_S, rich: richNum(o.rich[cargo]) };
         }
         hideTip() { const tip = this.$('sbTip'); if (tip && !tip.hidden) { tip.hidden = true; } }
 
@@ -1291,12 +1412,17 @@
 
             // 4. production net per resource: positive right (cool), negative left (warm)
             // the central hub extracts every raw its planet type lists, passively, from the moment the stake exists - shown by default
-            const led = v.ledger.filter(r => !r.passive).concat(v.ledger.filter(r => r.passive));
-            const nPassive = v.ledger.filter(r => r.passive).length;
+            const O = v.out, unitS = O.mode === 'export' ? 'per tick' : 'per second';   // an export figure keeps its own label
+            const led = O.ledger.filter(r => !r.passive).concat(O.ledger.filter(r => r.passive));
+            const nPassive = O.ledger.filter(r => r.passive).length;
             const hubTag = r => r.passive ? '<i class="hubt" title="Passive output of the central hub (only raws this planet has a deposit of)">HUB</i>' : '';
             const nmax = Math.max(0.001, ...led.map(r => Math.abs(r.net)));
-            const nrow = led.map(r => { const w = Math.abs(r.net) / nmax * 50; return `<div class="ch-row${r.passive ? ' passive' : ''}"><span class="ch-lbl">${hubTag(r)}${esc(r.name)}</span><div class="ch-div"><i class="axis"></i>${r.net < 0 ? `<b class="neg" style="right:50%;width:${w}%">${tip(r.name + ': made +' + num(r.prod) + ', used -' + num(r.cons))}</b>` : `<b class="pos" style="left:50%;width:${w}%">${tip(r.name + ': made +' + num(r.prod) + ', used -' + num(r.cons))}</b>`}</div><span class="ch-val ${r.net < 0 ? 'neg' : 'pos'}">${(r.net > 0 ? '+' : '') + num(r.net)}</span></div>`; }).join('');
-            const prod = `<div class="sb-card ch"><h4>Net production per tick <span>${nPassive ? 'incl. ' + nPassive + ' from the central hub' : ''}</span></h4><div class="ch-key"><span><i class="k-neg"></i>deficit (haul in)</span><span><i class="k-pos"></i>surplus</span></div>${nrow || '<p class="sb-muted">Nothing is produced yet.</p>'}<p class="sb-foot">A negative net must be hauled in (or the chain runs faster than the extractor feeding it). Base rates: before the planet's richness and the tier's output cap. <b>HUB</b> rows are the central hub's passive extraction: it comes with the stake and yields, from day one, each raw its planet type lists that this planet has a deposit of.</p></div>`;
+            const rowTip = r => r.noYield ? r.name + ': 0 - this planet holds no ' + r.name + ' on chain, so its extractor yields nothing' : r.zeroRich ? r.name + ': 0 - richness 0 on this planet, so its extractor yields nothing' : r.name + ': made +' + num(r.prod) + ', used -' + num(r.cons) + ' ' + unitS + (O.mode === 'export' ? '' : ' (net ' + num(r.net * 3600, 0) + ' per hour)') + (O.isCapped && r.capped < r.nominal ? '; extraction ' + num(r.nominal) + ' scaled to ' + num(r.capped) + ' by the ceiling' : '');
+            const nrow = led.map(r => { const w = Math.abs(r.net) / nmax * 50; return `<div class="ch-row${r.passive ? ' passive' : ''}${r.noYield || r.zeroRich ? ' noyield' : ''}"><span class="ch-lbl">${hubTag(r)}${esc(r.name)}</span><div class="ch-div"><i class="axis"></i>${r.noYield ? `<span class="ch-why">not on this planet on chain: yields nothing</span>` : r.zeroRich ? `<span class="ch-why">richness 0 on this planet: yields nothing</span>` : r.net < 0 ? `<b class="neg" style="right:50%;width:${w}%">${tip(rowTip(r))}</b>` : `<b class="pos" style="left:50%;width:${w}%">${tip(rowTip(r))}</b>`}</div><span class="ch-val ${r.net < 0 ? 'neg' : 'pos'}">${(r.net > 0 ? '+' : '') + num(r.net)}</span></div>`; }).join('');
+            const foot = O.mode === 'chain'
+                ? 'After this planet\'s richness and its ceiling, as the chain computes them; processors run after the ceiling and keep running when an input is short.'
+                : O.mode === 'base' ? '<b class="sb-base">' + this.baseNote(O) + '</b>' : 'The export\'s rates (the on-chain building table is not loaded).';
+            const prod = `<div class="sb-card ch net"><h4>Net production ${unitS} <span>${nPassive ? 'incl. ' + nPassive + ' from the central hub' : ''}</span></h4>${this.ceilingLine(O)}<div class="ch-key"><span><i class="k-neg"></i>deficit (haul in)</span><span><i class="k-pos"></i>surplus</span></div>${nrow || '<p class="sb-muted">Nothing is produced yet.</p>'}<p class="sb-foot">A negative net must be hauled in (or the chain runs faster than the extractor feeding it). ${foot} <b>HUB</b> rows are the central hub's passive extraction: it comes with the stake and yields, from day one, each raw its planet type lists that this planet has a deposit of.</p></div>`;
 
             // 5. construction materials: the bill itself - every material as one-hue bars, plus the plan totals
             const cmax = Math.max(1, ...v.cost.map(([, q]) => q));
@@ -1304,7 +1430,7 @@
             const mats = `<div class="sb-card ch"><h4>Bill of materials <span>${v.cost.length} material${v.cost.length === 1 ? '' : 's'}</span></h4>${crow || '<p class="sb-muted">The hub comes with the stake. Add buildings to see what they cost.</p>'}
                 <div class="sb-kv"><span>Build time (sequential)</span><b>${this.fmtTime(v.time)}</b></div>
                 <div class="sb-kv"><span>Storage on the stake</span><b>${v.storage.toLocaleString()}</b></div>${this.lineKV(v)}
-                <div class="sb-kv" title="${esc(this.fuelNote(v))}"><span>Fuel burn${v.fuelRule ? ' <small>' + (v.fuelRule.estimate ? 'estimate, ' : '') + 'fuel rule measured on live stakes, before richness and the tier cap</small>' : ' <small>export</small>'}</span><b class="${v.fuel ? 'neg' : ''}">${v.fuel ? '-' + num(v.fuel) + ' / tick' : 'none'}</b></div>
+                <div class="sb-kv" title="${esc(this.fuelNote(v))}"><span>Fuel burn <small>${O.mode === 'export' ? 'export' : '1 Fuel per ' + FUEL_DIVISOR + ' raw extracted, rounded up per ' + FUEL_WINDOW_S.toLocaleString() + ' s' + (O.mode === 'base' ? ', on base rates' : '')}</small></span><b class="${O.fuel ? 'neg' : ''}">${O.fuel ? '-' + num(O.fuel) + ' ' + unitS : 'none'}</b></div>
                 <p class="sb-foot">${StakeData.chain ? 'Costs, storage and build times (seconds) from the on-chain building table' + (StakeData.chain.readAt ? ' read ' + esc(String(StakeData.chain.readAt).slice(0, 10)) : '') + ' (a Storage Module\'s cost is the chain row with its planet type\'s materials).' : 'Costs from the export (buildings.json): the on-chain building table is not loaded. Times are the export\'s values read as seconds.'}</p></div>`;
 
             el.innerHTML = mats + prod + timeline + power + slots;
@@ -1316,7 +1442,7 @@
             const v = this.compute(), p = this.plan;
             const W = 1400, PADX = 40;
             const order = this.buildOrder();
-            const rowsL = Math.max(v.cost.length, v.ledger.length, order.length);
+            const rowsL = Math.max(v.cost.length, v.out.ledger.length, order.length);
             const H = 150 + STAGE_H + 60 + 24 * Math.min(rowsL, 22) + 100;
             const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2;
             const g = c.getContext('2d'); g.scale(2, 2);
@@ -1346,10 +1472,13 @@
                 if (lines.length > 22) { g.fillStyle = '#64748b'; g.fillText(`+ ${lines.length - 22} more`, x, y0 + 24 + 22 * 22); }
             };
             col(0, 'Bill of materials', v.cost.map(([k, q]) => [StakeData.resName(k), q.toLocaleString()]));
-            col(1, 'Production per tick', v.ledger.map(r => [r.name, (r.net > 0 ? '+' : '') + num(r.net), r.net < 0 ? '#ff8a7a' : '#7ee8a4']));
+            col(1, v.out.mode === 'export' ? 'Production per tick' : v.out.mode === 'base' ? 'Production per second, base rates' : 'Production per second', v.out.ledger.map(r => [r.name, (r.net > 0 ? '+' : '') + num(r.net), r.net < 0 ? '#ff8a7a' : '#7ee8a4']));
             let cum = 0;
             col(2, 'Build order', order.map((i, n) => { cum += i.b.constructionTime || 0; return [`${n + 1}. ${i.b.name}`, this.fmtTime(cum)]; }));
-            g.fillStyle = '#64748b'; g.font = '500 12px Rajdhani, sans-serif'; g.fillText('Generated by the ClaimStake Explorer · ' + (StakeData.chain ? 'figures from the on-chain building table' + (StakeData.chain.readAt ? ' read ' + String(StakeData.chain.readAt).slice(0, 10) : '') : 'figures from the export (buildings.json), times read as seconds'), PADX, H - 24);
+            // the image says which production figures it shows (review 2026-12-07): after richness and the ceiling, or base rates
+            const prodSrc = v.out.mode === 'chain' ? 'production after this planet\'s richness and its tier ' + p.tier + ' ceiling, as the chain computes it'
+                : v.out.mode === 'base' ? 'production at ' + this.baseNote(v.out).replace(/^Base rates/, 'base rates').replace(/\.$/, '') : 'production from the export';
+            g.fillStyle = '#64748b'; g.font = '500 12px Rajdhani, sans-serif'; g.fillText('Generated by the ClaimStake Explorer · ' + (StakeData.chain ? 'figures from the on-chain building table' + (StakeData.chain.readAt ? ' read ' + String(StakeData.chain.readAt).slice(0, 10) : '') + ' · ' + prodSrc : 'figures from the export (buildings.json), times read as seconds'), PADX, H - 24);
             const a = document.createElement('a');
             const now = new Date(), ymd = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
             a.download = `stake_${slug(p.planet.name || 'planet')}_T${p.tier}_${ymd}.png`;

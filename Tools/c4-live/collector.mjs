@@ -182,28 +182,38 @@ export function nodeIds(list) {
   for (const v of list) { const n = typeof v === 'bigint' ? Number(v) : v; if (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) out.add(n); }
   return [...out].sort((a, b) => a - b);
 }
-// catalogue -> { research: { seq, at, nodes }, unknown: [categories not in RESEARCH_TREES] }; null when the catalogue holds no node.
+// A research-point count (a track's spent, a node's cost) -> non-negative safe integer, or null when it is not one.
+// The kit gives bigint; a JSON copy gives a decimal string; anything else (fraction, negative, huge, text) is null.
+export function pointsOf(v) {
+  const n = typeof v === 'bigint' ? Number(v) : typeof v === 'string' ? (/^\d{1,15}$/.test(v) ? Number(v) : NaN) : v;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+// catalogue -> { research: { seq, at, nodes }, unknown: [categories not in RESEARCH_TREES], badCost: n }; null when the catalogue holds no node.
+// Each node's c[i] is its point cost in tree t[i]; a cost that is not a points count is kept as 0 and counted in badCost.
 export function buildResearch(cat, nowSec) {
   const rows = Array.isArray(cat?.nodes) ? cat.nodes : [];
   const unknown = new Set(), nodes = [], seen = new Set();
+  let badCost = 0;
   for (const r of rows) {
     const id = typeof r?.id === 'bigint' ? Number(r.id) : r?.id;
     if (!Number.isSafeInteger(id) || id < 0 || seen.has(id)) continue;
     seen.add(id);
-    const t = [], lv = [];
+    const t = [], lv = [], c = [];
     for (const x of Array.isArray(r.xpCosts) ? r.xpCosts : []) {
       const key = Object.prototype.hasOwnProperty.call(RESEARCH_TREES, x?.category) ? RESEARCH_TREES[x.category] : null;
       if (!key) { unknown.add(String(x?.category).slice(0, 40)); continue; }
       const m = Number(x.minimumLevel);
-      t.push(key); lv.push(Number.isSafeInteger(m) && m >= 0 ? m : 0);
+      const cost = pointsOf(x.costRaw);
+      if (cost === null) badCost++;
+      t.push(key); lv.push(Number.isSafeInteger(m) && m >= 0 ? m : 0); c.push(cost ?? 0);
     }
     const name = typeof r.name === 'string' ? Array.from(r.name.replace(NAME_STRIP, '').replace(/\s+/g, ' ').trim()).slice(0, RESEARCH_NAME_MAX).join('') : '';
-    nodes.push({ id, n: name, t, lv });
+    nodes.push({ id, n: name, t, lv, c });
   }
   if (!nodes.length) return null;
   nodes.sort((a, b) => a.id - b.id);
   const seq = typeof cat?.sequenceId === 'bigint' ? Number(cat.sequenceId) : cat?.sequenceId;
-  return { research: { seq: Number.isFinite(seq) ? seq : null, at: nowSec, nodes }, unknown: [...unknown] };
+  return { research: { seq: Number.isFinite(seq) ? seq : null, at: nowSec, nodes }, unknown: [...unknown], badCost };
 }
 const utf8 = new TextDecoder('utf-8', { fatal: false });
 export function decodePlayerName(buf) {
@@ -1116,8 +1126,11 @@ export async function collect(pass, deps = {}) {
         destroyed: mine.filter((f) => f.s.kind === 'destroyed').length,
         atlas: c ? round(num(c.atlas), 4) : null,
         rank: c ? num(c.xp?.councilRank?.level) : null,
+        // points spent per track: a points count, or absent when the character was not read or the value is not one
+        rankSp: c ? pointsOf(c.xp?.councilRank?.spent) ?? undefined : undefined,
+        rankEarned: c ? pointsOf(c.xp?.councilRank?.earned) ?? undefined : undefined, // council points earned (the kit: available = earned - spent)
         xp: c ? Object.fromEntries(['pilot', 'dataRunner', 'mining', 'building', 'crafting', 'combat']
-          .map((k) => [k, { xp: num(c.xp?.[k]?.earned), lvl: num(c.xp?.[k]?.level) }])) : null,
+          .map((k) => { const sp = pointsOf(c.xp?.[k]?.spent); return [k, sp === null ? { xp: num(c.xp?.[k]?.earned), lvl: num(c.xp?.[k]?.level) } : { xp: num(c.xp?.[k]?.earned), lvl: num(c.xp?.[k]?.level), sp }]; })) : null,
         stakes: c ? num(c.counts?.claimStakes) : 0,
         habs: c ? num(c.counts?.craftingHabs) : 0,
         lastCombat: Math.max(0, ...mine.map((f) => f.lc)),
@@ -1277,6 +1290,7 @@ export async function collect(pass, deps = {}) {
         if (!built) throw new Error('catalogue holds no node');
         research = built.research;
         if (built.unknown.length) (quality.notes ??= []).push(`research catalogue: unknown skill tree ${built.unknown.join(', ')} - those trees are left out of the node`);
+        if (built.badCost) (quality.notes ??= []).push(`research catalogue: ${built.badCost} point cost(s) are not a points count - shown as 0`);
       } catch (e) {
         resNote = `research catalogue read failed: ${String(e?.message ?? e).split(RPC_URL).join(RPC_LABEL).slice(0, 120)}`;
       }

@@ -1,9 +1,10 @@
 // deck-store.js - Command Deck shared state and formatting (2026-10-04).
-// One settings object for the Empire and Ships-vs-Stakes tabs, kept in localStorage:
-//   tick      seconds per claim-stake tick. NOT IN THE DATA - an input. tickSource says where the value came from
-//             ('assumed' until the player sets or measures it), and both tabs show that label next to the number.
-//   richness  multiply a stake's extraction by the deposit's richness. Also not in the data (the export has no
-//             formula for it); on by default so stakes and ships are treated alike.
+// One settings object for the Empire and Ships-vs-Stakes tabs, kept in localStorage. A claim-stake tick is one
+// second (CommandDeck.TICK_S in deck-model.js) and is not a setting: an older saved state's tick / tickSource is
+// ignored on load and dropped at the next save.
+// Richness is not a setting either (2026-12-07): a stake's figures are the chain's (deck-model.js production() via
+// Utils/StakeOutput.js) with the planet's chain richness always applied. An older saved state's `richness` is
+// ignored on load and dropped at the next save.
 //   faction   the player's faction ('mud' | 'oni' | 'ustur'): decides which low-risk zone is "yours" and which
 //             faction-locked extractor kits a stake of yours can run. A choice, default USTUR.
 //   gather    how a recipe's raws are had on the Research tab: 'stake' (claim stakes, a fleet where no stake can),
@@ -16,7 +17,7 @@
     const KEY = 'commandDeck.settings.v1';
     const PRICE_DATE = '2026-10-04';
     const DEFAULTS = {
-        tick: 60, tickSource: 'assumed', richness: true, faction: 'ustur', gather: 'stake',
+        faction: 'ustur', gather: 'stake',
         prices: { ships: { 'Armstrong IMP Tap': 160, 'Armstrong IMP': 2500 }, stakes: { 3: 176, 4: 415, 5: 1925 } },
         calc: { raw: 'copper-ore', ref: 'Armstrong IMP Tap', tier: 5, cfg: 'Default', ext: {} }
     };
@@ -29,9 +30,6 @@
             try {
                 const v = JSON.parse(localStorage.getItem(KEY) || 'null');
                 if (v && typeof v === 'object') {
-                    if (v.tick > 0) d.tick = +v.tick;
-                    if (['assumed', 'set', 'measured'].includes(v.tickSource)) d.tickSource = v.tickSource;   // saved bytes are untrusted: known labels only
-                    if (typeof v.richness === 'boolean') d.richness = v.richness;
                     if (['mud', 'oni', 'ustur'].includes(v.faction)) d.faction = v.faction;
                     if (['stake', 'fleet', 'hand'].includes(v.gather)) d.gather = v.gather;
                     const obj = x => x && typeof x === 'object' && !Array.isArray(x);
@@ -48,8 +46,6 @@
         })(),
         save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch (e) { /* storage unavailable */ } this.listeners.forEach(f => f(this.s)); },
         on(f) { this.listeners.push(f); },
-        setTick(v, source) { v = +v; if (!(v > 0)) return; this.s.tick = Math.max(0.001, Math.min(86400, v)); this.s.tickSource = source || 'set'; this.save(); },
-        setRichness(on) { this.s.richness = !!on; this.save(); },
         setFaction(f) { if (['mud', 'oni', 'ustur'].includes(f)) { this.s.faction = f; this.save(); } },
         setGather(g) { if (['stake', 'fleet', 'hand'].includes(g)) { this.s.gather = g; this.save(); } },
         setPrice(kind, key, v) { const n = parseFloat(v); if (n > 0) this.s.prices[kind][key] = n; else delete this.s.prices[kind][key]; this.save(); },
@@ -83,38 +79,25 @@
     // and the name with its tier once ("Ammo L T5", not "Ammo L T5 T5"; "Pearce T1 T5")
     const recipeName = r => { const suf = ' T' + r.outputTier; return r.outputName.endsWith(suf) ? r.outputName.slice(0, -suf.length) : r.outputName; };
     const recipeLabel = r => `${recipeName(r)} T${r.outputTier}`;
-    const TICK_SOURCE = { assumed: 'assumed - not measured', set: 'set by you', measured: 'measured by you' };
     const FACTIONS = [['mud', 'MUD'], ['oni', 'ONI'], ['ustur', 'USTUR']];
     const factionChips = () => `<span class="cd-me"><span>My faction</span>${FACTIONS.map(([k, l]) => `<button type="button" class="chip${Store.s.faction === k ? ' on' : ''}" data-faction="${k}"><i style="background:var(--${k === 'ustur' ? 'ust' : k})"></i>${l}</button>`).join('')}</span>`;
     const ZONE_TEXT = { own: 'your low-risk zone', medium: 'medium-risk zone', enemy: "another faction's low-risk zone", high: 'high-risk zone' };
 
-    // the settings strip both tabs show: tick length (number + quick picks) and the richness switch
+    // the settings strip the Empire tab shows: the faction chips and the units note (the richness switch went on
+    // 2026-12-07 - richness is the planet's chain value, always)
     function settingsStrip(opts) {
-        const s = Store.s, o = opts || {};
-        // measureHere: the strip sits on the Ships vs Stakes tab, whose bottom panel measures the tick
-        const measureHere = !!o.measureHere;
-        const picks = [1, 6, 60, 600, 3600];
+        const o = opts || {};
         return `<section class="cd-strip" data-strip>
-            <label class="cd-tick"><span>Stake tick length</span><input type="number" class="sb-input" min="0.001" step="any" value="${s.tick}" data-tick aria-label="Stake tick length in seconds"><em>s</em></label>
-            <div class="chips">${picks.map(p => `<button type="button" class="chip${s.tick === p ? ' on' : ''}" data-tick-pick="${p}">${p >= 3600 ? '1 h' : p >= 60 ? (p / 60) + ' min' : p + ' s'}</button>`).join('')}</div>
-            <span class="cd-flag ${s.tickSource === 'assumed' ? 'warn' : 'ok'}">${TICK_SOURCE[s.tickSource] || esc(s.tickSource)}</span>
-            ${o.richness === false ? '' : `<label class="cd-check"><input type="checkbox" data-richness ${s.richness ? 'checked' : ''}><span>Multiply stake output by deposit richness (assumed, not in the data)</span></label>`}
             ${o.faction ? factionChips() : ''}
-            <p class="cd-strip-note">A stake's rate is <b>per tick</b>, a ship's is <b>per second</b>, and the tick length is in no export field. Every number on this tab that compares the two uses the value above. ${measureHere ? 'Measure it just below.' : 'Measure the tick on the Ships vs Stakes tab.'}</p>
+            <p class="cd-strip-note">Stake and ship rates are <b>per second</b>; totals on this tab are per hour.</p>
         </section>`;
     }
     function bindStrip(root) {
-        root.addEventListener('change', e => {
-            // an invalid entry (0, -5, abc) is not taken: the box goes back to the tick in use (a valid one may be clamped)
-            const t = e.target.closest('[data-tick]'); if (t) { Store.setTick(t.value, 'set'); if (+t.value !== Store.s.tick) t.value = Store.s.tick; return; }
-            const r = e.target.closest('[data-richness]'); if (r) { Store.setRichness(r.checked); }
-        });
         root.addEventListener('click', e => {
-            const p = e.target.closest('[data-tick-pick]'); if (p) { snd('select'); Store.setTick(+p.dataset.tickPick, 'set'); return; }
             const f = e.target.closest('[data-faction]'); if (f) { snd('select'); Store.setFaction(f.dataset.faction); }
         });
     }
 
     window.DeckStore = Store;
-    window.DeckUI = { esc, num, dur, usd, snd, recipeName, recipeLabel, settingsStrip, bindStrip, factionChips, PRICE_DATE, TICK_SOURCE, FACTIONS, ZONE_TEXT };
+    window.DeckUI = { esc, num, dur, usd, snd, recipeName, recipeLabel, settingsStrip, bindStrip, factionChips, PRICE_DATE, FACTIONS, ZONE_TEXT };
 })();

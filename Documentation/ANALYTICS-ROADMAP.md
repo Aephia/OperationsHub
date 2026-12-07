@@ -33,7 +33,7 @@ These are standing rules for the hub, not preferences of one page.
   a toggle is a hiding place.
 - **Release status is never shown.** The release is v2, so every recipe and node counts.
 - **Say what the data does not hold.** Each page names its inputs that are assumptions.
-- **Game rules that override the data:** a claim stake is bought per tier and holds tier-N buildings only; a belt
+- **Game rules that override the data:** a claim stake is bought per tier, is never upgraded, and holds buildings of its tier and lower; a belt
   holds no stake, ships mine belts; the central hub yields only raws the planet has a deposit of; a processor's
   construction bill is a one-off purchase, never a reason to leave it out.
 - **Verified before it ships.** Numbers are checked against a second derivation
@@ -45,7 +45,7 @@ Any item that needs one of these takes it as a player input and labels it.
 
 | Missing | Used by | How it is handled today |
 |---|---|---|
-| Length of a claim-stake tick | 2, 3 | One input for the whole Command Deck, shown as "assumed" until set or measured. The Ships vs Stakes tab has the measuring recipe |
+| Length of a claim-stake tick | 2, 3 | No longer missing: a tick is one second. Since 2026-12-07 the Command Deck holds it as one constant (`CommandDeck.TICK_S`) with no setting; the old input, its "assumed" label and the measuring panel are gone |
 | How deposit richness scales a stake's output | 2 | A switch, on by default (a multiplier, as the SAGE manual gives for ships) |
 | Prices of hulls, stake deeds, crew, food, fuel, materials | 2, 3, 6 | Price boxes the player fills; they start with asks quoted on 2026-10-04 |
 | Hardness of a deposit | 2, 3, 5 | Not applied; the pages say so |
@@ -97,14 +97,15 @@ Any item that needs one of these takes it as a player input and labels it.
 
 ## 3. Ships vs stakes calculator (built)
 
-- **Question:** at this tick length and these prices, which is the better buy?
+- **Question:** at these prices, which is the better buy for this raw - a hull or a stake?
 - **Data joined:** ship mining rate, hold, crew and food; extractor rates, stake slots, crew, power and storage.
-- **Drawn as:** output per hour against tick length on log-log axes, per hull/deed and per dollar; break-even
-  ticks; the price a stake would need to match a hull; what each asks of the player; "measure your tick".
-- **Reference figures (Copper Ore):** a full stake makes 0.12 / 0.6 / 2.56 / 9.75 / 34.02 per tick at tiers 1-5; an
-  IMP Tap mines 19.192 per second; a T5 stake equals one Tap only if a tick lasts 1.77 s or less. Source report:
+- **Drawn as:** a verdict in words (how many of one equal the other, the same per dollar, unload vs storage full),
+  the hull and the stake head to head, and a fold-away of every tier: output per hour, the price a stake would need
+  to match a hull, hold / storage / fuel / food / crew. Both rates are per second (a stake tick is one second); the
+  tick chart, break-even ticks and "measure your tick" were removed on 2026-12-07.
+- **Reference figures (Copper Ore):** a full stake makes 0.12 / 0.6 / 2.56 / 9.75 / 34.02 a second at tiers 1-5; an
+  IMP Tap mines 19.192 a second, so one full T5 stake mines what 1.77 Taps do. Source report:
   `MINING-VS-STAKES-2026-10-04`.
-- **Still open:** the tick length itself. One measurement in game settles it.
 
 ## 4. Chokepoint chart (dropped 2026-10-05)
 

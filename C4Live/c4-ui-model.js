@@ -137,6 +137,76 @@
         return m;
     }
 
+    // ------------------------------------------------------------------ research points (2026-12-07)
+    // One owner's points per track (council rank + the six careers) and the research nodes picked in each.
+    // rec = the collector's raw owner record (latest.owners[]: rank, rankSp, xp[c] = { xp, lvl, sp }, nodes = picked ids);
+    // research = latest.research (nodes[] = { id, n, t: [tree], lv: [min level], c: [point cost per tree] }).
+    // rankSp, sp and c are newer fields: absent means "not in this read", never 0, so spent / free / cost are null then.
+    // Rules (measured on the live chain 2026-12-07, 1,631 of 1,631 owner-tracks; the game kit computes them the same way):
+    // a CAREER's free = level - spent; COUNCIL free = points EARNED (rec.rankEarned) - spent, never rank - spent - when
+    // rankEarned is absent council free is null with the reason. A negative free is never shown as a number (null + why).
+    const POINT_TRACKS = ['councilRank'].concat(CAREERS);
+    const POINT_LABEL = Object.assign({ councilRank: 'Council rank' }, CAREER_LABEL);
+    const ptNum = v => (v == null || v === '' || typeof v === 'boolean' || !isFinite(+v)) ? null : +v;
+    function ownerResearchPoints(rec, research) {
+        if (!rec || typeof rec !== 'object' || (rec.xp == null && rec.nodes == null)) return { read: false, tracks: [] };
+        const cat = research && Array.isArray(research.nodes) ? research.nodes.filter(n => n && typeof n === 'object' && Array.isArray(n.t)) : [];
+        const held = Array.isArray(rec.nodes) ? new Set(rec.nodes) : null;
+        const known = new Set(cat.map(n => n.id));
+        let hasSp = false, hasCost = false;
+        const tracks = POINT_TRACKS.map(key => {
+            const x = key === 'councilRank' ? null : (rec.xp && rec.xp[key]) || null;
+            const lvl = ptNum(key === 'councilRank' ? rec.rank : x && x.lvl);
+            const spent = ptNum(key === 'councilRank' ? rec.rankSp : x && x.sp);
+            if (spent != null) hasSp = true;
+            const council = key === 'councilRank';
+            const earned = council ? ptNum(rec.rankEarned) : null;
+            const have = council ? earned : lvl;   // the points this track holds
+            let free = null, why = '';
+            if (have == null) why = council ? 'council points earned not in this read' : 'level not in this read';
+            else if (spent == null) why = 'points spent not in this read';
+            else if (have - spent < 0) why = `spent (${spent}) is above the ${council ? 'points earned' : 'level'} (${have})`;
+            else free = have - spent;
+            const picks = held ? cat.filter(n => held.has(n.id) && n.t.includes(key)).map(n => {
+                const i = n.t.indexOf(key);
+                const cost = Array.isArray(n.c) ? ptNum(n.c[i]) : null;
+                if (cost != null) hasCost = true;
+                return { id: n.id, n: n.n, cost, other: n.t.filter(t => t !== key) };
+            }) : null;
+            return { key, label: POINT_LABEL[key] || key, lvl, earned, spent, free, why, picks };
+        });
+        const unknown = held ? [...held].filter(id => !known.has(id)).length : 0;
+        return { read: true, hasSp, hasCost, picksRead: !!held, unknown, tracks };
+    }
+    // true when some owner of the read has council points earned different from the council rank (then the council row
+    // shows its earned figure; otherwise level / spent / free say it all)
+    function councilEarnedDiffers(owners) {
+        return (owners || []).some(o => o && ptNum(o.rankEarned) != null && ptNum(o.rankEarned) !== ptNum(o.rank));
+    }
+    function researchPointsHtml(rp, opt) {
+        if (!rp || !rp.read) return `<p class="sub c4-rp-none">Character not read: no research points for this owner.</p>`;
+        const n0 = v => v == null ? '-' : fmt(v, 0);
+        const showEarned = !!(opt && opt.earned);
+        const lab = t => esc(t.label) + (showEarned && t.key === 'councilRank' && t.earned != null ? ` <em class="c4-rp-earned">${n0(t.earned)} earned</em>` : '');
+        const row = (t, tag) => `<${tag} class="c4-rp-r${t.free > 0 ? ' c4-rp-has' : ''}"${t.free > 0 ? ` title="${esc(t.label)}: ${n0(t.free)} point${t.free === 1 ? '' : 's'} to spend"` : ''}>` +
+            `<span class="l">${lab(t)}</span><span>${n0(t.lvl)}</span><span>${n0(t.spent)}</span>` +
+            `<span class="c4-rp-free"${t.free == null ? ` title="${esc(t.why)}"` : ''}>${n0(t.free)}</span><span>${t.picks ? n0(t.picks.length) : '-'}</span></${tag}>`;
+        const pick = p => `<li><span class="l">${esc(p.n)}${p.other.length ? ` <em>also ${p.other.map(o => esc(POINT_LABEL[o] || o)).join(', ')}</em>` : ''}</span><span class="n">${p.cost == null ? '' : `${n0(p.cost)} pt${p.cost === 1 ? '' : 's'}`}</span></li>`;
+        const body = rp.tracks.map(t => t.picks && t.picks.length
+            ? `<details class="c4-rp-t"${t.picks.length <= 6 ? ' open' : ''}>${row(t, 'summary')}<ol class="c4-rp-picks">${t.picks.map(pick).join('')}</ol></details>`
+            : `<div class="c4-rp-t">${row(t, 'div')}</div>`).join('');
+        const notes = [];
+        const c0 = rp.tracks[0];
+        if (!rp.hasSp) notes.push('This read does not carry points spent, so spent and free show -.');
+        else if (c0 && c0.key === 'councilRank' && c0.earned == null && c0.spent != null) notes.push('This read does not carry council points earned, so council free shows -.');
+        if (rp.hasSp && rp.tracks.some(t => t.free == null && t.spent != null && /is above/.test(t.why))) notes.push('Free shows - where spent is above the points held (hover it).');
+        if (rp.picksRead && !rp.hasCost && rp.tracks.some(t => t.picks && t.picks.length)) notes.push('This read does not carry node point costs.');
+        if (!rp.picksRead) notes.push('Picks not in this read.');
+        if (rp.unknown) notes.push(`${n0(rp.unknown)} picked node${rp.unknown === 1 ? '' : 's'} not in the research catalogue.`);
+        return `<div class="c4-rp"><div class="c4-rp-r c4-rp-h"><span class="l">Track</span><span>Lv</span><span>Spent</span><span>Free</span><span>Picks</span></div>${body}</div>` +
+            `<p class="sub">Free = points held - spent: a career holds its level in points, the council its points earned. A track with points to spend is marked.${notes.length ? ' ' + notes.join(' ') : ''}</p>`;
+    }
+
     // ------------------------------------------------------------------ geometry
     function nearestSystem(systems, x, y) {
         let best = null, bd = Infinity;
@@ -1330,7 +1400,7 @@
         STAKE_KINDS, STAKE_KIND_LABEL, STAKE_PRIORITY, STAKE_CAP, STAKE_CLEAR, STAKE_RCAP, STAKE_SHARE, stakeLayout, buildStake, hexSpiral,
         DAC_FACTIONS, parseDacs, resolveDacs, dacInfluence, dacSummary, exampleDacs, EXAMPLE_SHARE, dacConquest, CONQUEST_METRICS, CONQUEST_LABEL, deepSpaceName,
         coverInsets, sameInsets, STAT_TABS, RES_HEX, fmtRich, RES_WHERE_TEXT, resourceWhere, resourceSystems, resourceIndex, defaultResource, placedCount, resourceView, combatHotSpots, hotOrder, isHotKind,
-        GROUPS, GROUP_LABEL, STATES, STATE_LABEL, SIZES, CAREERS, CAREER_LABEL,
+        GROUPS, GROUP_LABEL, STATES, STATE_LABEL, SIZES, CAREERS, CAREER_LABEL, POINT_TRACKS, POINT_LABEL, ownerResearchPoints, researchPointsHtml, councilEarnedDiffers,
         esc, shortAddr, fmt, pct, ago, groupOf, eventGroup, fleetUps, dataAge, projectMined, liveMined, qualityNotes, concentration, concLabel,
         aggregateOwners, careerMax, nearestSystem, destroyedFleets, probableKills, engagements, vsPairs, sideLabel, buildCombat, buildMining, minedSeries, buildFleets,
         miningVerdict, combatVerdict, fleetsVerdict, ownersVerdict, ownerVerdict, asteroidVerdict, build, ownerSeries,

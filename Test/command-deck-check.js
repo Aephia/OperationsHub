@@ -6,7 +6,7 @@
 // settled the same way: the game's figure is in the table.
 // command-deck-check.js - Node check of the Command Deck model (CommandDeck/deck-model.js) against figures that
 // were derived independently, by other code, in the SAGE research reports:
-//   MINING-VS-STAKES-2026-10-04 (231-check second pass)  - full-stake layouts, ship rates, break-even ticks, fair prices
+//   MINING-VS-STAKES-2026-10-04 (231-check second pass)  - full-stake layouts, ship rates, fair prices
 //   TOP10-STAKES-START-2026-09-28 rev 3a (830 checks)     - research path of Power Regulation Module
 // plus internal identities (the bill expansion equals the Recipe Explorer planner's; every gate tag has a node).
 // The expected values below belong to the 2026-09-11 export: after a data refresh, re-derive them, do not edit
@@ -30,10 +30,18 @@ const D = {
     resources: load('Data/resources-data.js'), planets: load('Data/planet-data.js'), research: load('Data/research-data.js')
 };
 load('ResourcesExplorer/resource-model.js'); load('RecipeExplorer/recipe-model.js'); load('HubExplorer/hub-model.js'); load('CommandDeck/deck-model.js'); load('CommandDeck/deck-loadout.js');
+// THE ENGINE ON THE CHAIN (2026-12-07): the page loads these three, so the suite does too; StakeEngine reads them off
+// window. Stake figures below are the chain's (building rows, rates, the planet's ceiling, the fuel burn), derived in
+// the checks from these bundles - the export's stake figures are the fallback, checked in Test/command-deck-chain-check.js (iv)
+const CHAIN_IN = { stakeChain: load('Data/stake-chain-data.js'), stakeBodies: load('Data/stake-bodies-data.js'), StakeOutput: load('Utils/StakeOutput.js') };
 const SABOTAGE = process.argv.includes('--sabotage');
 if (SABOTAGE) {
     // 1: one T5 extractor rate; 2: one level threshold. Exactly the checks that read them must fail.
-    D.buildings.buildings.find(b => b.id === 'copper-ore-extractor-t5').resourceExtractionRate['copper-ore'] = 48.6;
+    // (2026-12-07: the engine reads the CHAIN row, so sabotage 1 corrupts the engine's copy of the chain bundle - the T5
+    //  copper extractor x 1.1 - while the checks derive their expectations from the pristine CHAIN_IN; the export rate the
+    //  old sabotage nudged is read by no stake check any more)
+    window.stakeChain = JSON.parse(JSON.stringify(CHAIN_IN.stakeChain));
+    window.stakeChain.buildings[Object.keys(window.stakeChain.buildings).find(k => window.stakeChain.buildings[k].name === 'Ore Breaker - Copper Ore Tier 5')].extract[0].ps *= 1.1;
     // (2026-11-19: level 40, the section-4 subject's Crafting level; level 15 is read by no check on this export)
     D.research.thresholds.crafting[39] += 1;
     // 3: USTUR's five low-risk regions become medium risk (the zone checks must notice). One region alone is not
@@ -83,18 +91,50 @@ function pending(label, got) {
 // the sabotage run crashed here on a Fleet Size rung object)
 function js(v) { try { return JSON.stringify(v); } catch (e) { return '[unserialisable: ' + e.message.split('\n')[0] + ']'; } }
 
-// ---- 1. full stake per tier, Copper Ore (MINING-VS-STAKES numbers.json "tiers")
-const TIERS = {
-    1: { k: 6, perTick: 0.12, storage: 3500 }, 2: { k: 4, perTick: 0.6, storage: 9500 }, 3: { k: 4, perTick: 2.56, storage: 25500 },
-    4: { k: 5, perTick: 9.75, storage: 71500 }, 5: { k: 7, perTick: 34.02, storage: 207500, ncq: 11, npp: 1, used: 14000 }
-};
+// ---- CHAIN EXPECTATIONS (2026-12-07). The engine reads the chain, so the stake pins of sections 1, 3, 6, 7, M5, M6 and
+// L1 are derived HERE from the chain rows (Data/stake-chain-data.js) and the bodies bundle with BigInt - not through
+// Utils/StakeOutput.js and not through the engine's production(). Before this date they were the export's figures
+// (MINING-VS-STAKES numbers.json: T1..T5 per second 0.12 / 0.6 / 2.56 / 9.75 / 34.02, storage 3,500 .. 207,500, T5 11
+// crew quarters + 1 power plant in 14,000 slots, fuel 114.44 / s); the chain gives other buildings and rates.
+const CKEY = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const crow = (name, tier) => { const c = CHAIN_IN.stakeChain.buildings[CKEY(name + ' Tier ' + tier)] || CHAIN_IN.stakeChain.buildings[CKEY(name)]; if (!c) throw new Error('no chain row ' + name + ' T' + tier); return c; };
+const Q48 = 2n ** 48n, ps1024 = ps => BigInt(Math.round(Number(ps) * 1024));
+const richBig = v => { if (typeof v === 'string') return BigInt(v); const [a, b = ''] = String(v).split('.'), d = 10n ** BigInt(b.length); return (2n * BigInt(a + b) * Q48 + d) / (2n * d); };
+const cargoIx = new Map(CHAIN_IN.stakeBodies.meta.cargo.map((n, i) => [n, String(i)]));
+// rows: [[chain row, q]] on planet -> { capped: Map cargo -> BigInt per 1,024 s, N, C, T (capped total), fuel }
+function chainExp(planet, tier, family, rows) {
+    const body = CHAIN_IN.stakeBodies.bodies[planet.system + '|' + planet.name], nom = new Map();
+    rows.forEach(([c, q]) => (c.extract || []).forEach(x => { const i = cargoIx.get(x.r); if (!body || i == null || body.r[i] == null) return; nom.set(x.r, (nom.get(x.r) || 0n) + BigInt(q) * ps1024(x.ps) * richBig(body.r[i]) / Q48); }));
+    let N = 0n; nom.forEach(v => { N += v; });
+    const v = body && (family === 'cultivation' ? body.cult : body.std)[tier - 1], C = v == null ? null : BigInt(v) * 1024n / 86400n;
+    const capped = new Map(); let T = 0n; nom.forEach((x, k) => { const c = C !== null && N > C ? C * x / N : x; capped.set(k, c); T += c; });
+    return { capped, N, C, T, fuel: (T + 499n) / 500n };
+}
+// a stake's buildings from the chain rows, balanced by the rule written out here (crew quarters until crew is housed,
+// then power plants until power is not negative): central + storage hub + extraction hub + k extractors, all at `tier`
+function compose(planet, tier, k, extName) {
+    const pt = se.infra(planet, 'central-hub', tier).name.replace(/ Central Hub$/, '');
+    const fixed = ['Central Hub', 'Storage Hub', 'Extraction Hub'].map(n => crow(pt + ' ' + n, tier)), ex = crow(extName, tier);
+    const cq = crow(pt + ' Crew Quarters', tier), pp = crow(pt + ' Power Plant', tier);
+    const S = f => fixed.reduce((a, c) => a + c[f], 0) + k * ex[f];
+    let ncq = 0, npp = 0;
+    for (let g = 0; g < 20000; g++) {
+        const cap = S('crewSlots') + ncq * cq.crewSlots + npp * pp.crewSlots, need = S('neededCrew') + ncq * cq.neededCrew + npp * pp.neededCrew, pw = S('power') + ncq * cq.power + npp * pp.power;
+        if (cap < need) ncq++; else if (pw < 0) npp++; else break;
+    }
+    return { ncq, npp, used: S('slots') + ncq * cq.slots + npp * pp.slots, storage: S('storage') + ncq * cq.storage + npp * pp.storage, rows: fixed.concat([ex]), ex };
+}
+// ---- 1. full stake per tier, Copper Ore: extractors that fit (unchanged since MINING-VS-STAKES), the rest from the chain
+const TIERS = { 1: { k: 6 }, 2: { k: 4 }, 3: { k: 4 }, 4: { k: 5 }, 5: { k: 7 } };
 const full = {};
 Object.entries(TIERS).forEach(([t, w]) => {
     const f = full[t] = se.fullStake(+t, 'copper-ore');
+    const fake = se.stakeBase(+t, 'copper-ore').fake, cmp = compose(fake, +t, w.k, 'Ore Breaker - Copper Ore');
+    w.perTick = w.k * Number(cmp.ex.extract[0].ps);   // nominal: fullStake's reference planet has richness 1 and no ceiling
     check(`T${t} full stake: extractors`, () => f.k, w.k);
-    check(`T${t} full stake: per tick`, () => f.perTick, w.perTick, 1e-9);
-    check(`T${t} full stake: storage`, () => f.storage, w.storage);
-    if (w.ncq != null) { check(`T${t} full stake: crew quarters`, () => f.ncq, w.ncq); check(`T${t} full stake: power plants`, () => f.npp, w.npp); check(`T${t} full stake: slots used`, () => f.used, w.used); }
+    check(`T${t} full stake: per second = k x the chain's extractor rate (${cmp.ex.extract[0].ps})`, () => f.perTick, w.perTick, 1e-9);
+    check(`T${t} full stake: storage (chain rows)`, () => f.storage, cmp.storage);
+    check(`T${t} full stake: crew quarters / power plants / slots used (chain rows, balanced here)`, () => [f.ncq, f.npp, f.used], [cmp.ncq, cmp.npp, cmp.used]);
 });
 check('stake slots per tier', () => [1, 2, 3, 4, 5].map(t => se.slots[t]), [65, 487, 2049, 6251, 15553]);
 // the layout does not depend on the planet type
@@ -105,25 +145,20 @@ const anyPlanet = cat => se.planets.find(p => p.cat === cat && p.deposits.has('c
     check(`T5 extractors that fit on a ${p.catName} planet`, () => k, 7);
 });
 
-// ---- 2. ships (numbers.json "ships") and break-even ticks
+// ---- 2. ships (numbers.json "ships"); the stake tick is a fixed 1 s (owner 2026-12-07), so the break-even-tick
+//         helpers are gone
 const SHIPS = { 'Armstrong IMP': 183.477, 'Armstrong IMP Tap': 19.192, 'Armstrong IMP Tip': 6.207 };
 Object.entries(SHIPS).forEach(([n, r]) => check(`${n} mining rate per second`, () => empire.shipByName.get(n).rate, r));
 check('hulls with a mining rate', () => empire.miners.length, 61);
-check('break-even tick, T5 stake vs one Tap (s)', () => Calc.breakEvenTick(full[5].perTick, SHIPS['Armstrong IMP Tap']), 34.02 / 19.192, 1e-9);
-check('break-even tick, T1 stake vs one IMP (s)', () => Calc.breakEvenTick(full[1].perTick, SHIPS['Armstrong IMP']), 0.0006540329305580536, 1e-9);
-check('break-even tick, T1 stake vs one Tap (s)', () => Calc.breakEvenTick(full[1].perTick, SHIPS['Armstrong IMP Tap']), 0.006252605252188411, 1e-9);
+check('the stake tick is one constant of 1 s; no break-even or measured-tick helper is left', () => [window.CommandDeck.TICK_S, ['breakEvenTick', 'breakEvenTickPerDollar', 'measuredTick'].filter(k => k in Calc)], [1, []]);
 
 // ---- 3. prices (numbers.json "usd"): asks quoted 2026-10-04 - an input, used here only to check the arithmetic
 const ASK = { ship: { 'Armstrong IMP Tap': 160, 'Armstrong IMP': 2500 }, stake: { 5: 1925, 4: 415, 3: 176 } };
-const USD = {
-    be: { 3: { 'Armstrong IMP': 0.1981917971388041, 'Armstrong IMP Tap': 0.1212626473151692 }, 4: { 'Armstrong IMP': 0.3201215398062762, 'Armstrong IMP Tap': 0.195864742839637 }, 5: { 'Armstrong IMP': 0.24080303352364701, 'Armstrong IMP Tap': 0.1473341164879306 } },
-    fair1s: { 3: { 'Armstrong IMP': 34.88175629642952, 'Armstrong IMP Tap': 21.34222592746978 }, 4: { 'Armstrong IMP': 132.85043901960464, 'Armstrong IMP Tap': 81.28386827844935 }, 5: { 'Armstrong IMP': 463.5458395330205, 'Armstrong IMP Tap': 283.6181742392664 } }
-};
+// (2026-12-07: the fair price = the stake's per-second rate x ship price / ship rate, with the chain-derived per-second
+// rate of section 1; the export-era figures were 34.88 .. 463.55)
 [3, 4, 5].forEach(t => Object.keys(ASK.ship).forEach(s => {
-    check(`break-even tick per dollar, T${t} vs ${s} (s)`, () => Calc.breakEvenTickPerDollar(full[t].perTick, ASK.stake[t], SHIPS[s], ASK.ship[s]), USD.be[t][s], 1e-9);
-    check(`fair price at a 1 s tick, T${t} vs ${s} ($)`, () => Calc.fairPrice(full[t].perTick, 1, SHIPS[s], ASK.ship[s]), USD.fair1s[t][s], 1e-9);
+    check(`fair price (1 s tick), T${t} vs ${s} ($)`, () => Calc.fairPrice(full[t].perTick, SHIPS[s], ASK.ship[s]), TIERS[t].perTick * ASK.ship[s] / SHIPS[s], 1e-9);
 }));
-check('fair price at the long inferred tick, T5 vs Tap ($)', () => Calc.fairPrice(full[5].perTick, 297.4741590361446, SHIPS['Armstrong IMP Tap'], 160), 0.9534212153359021, 1e-9);
 
 // ---- 4. research. Re-pinned 2026-11-19 (export of that day): every value marked [derive KEY] was re-derived from the raw
 //         JSON/*.json by an independent script with no hub code - Tools/command-deck-derive/derive.js (see the README
@@ -175,13 +210,21 @@ check('craftable with every node [derive CRAFTABLE_START_EVERY]', () => research
 const cu = se.planets.find(p => p.stakeable && p.deposits.has('copper-ore') && p.deposits.get('copper-ore').richness === 1 && se.extractorFor(p, 'copper-ore', 5));
 const plain = se.production(cu, 5, { 'copper-ore': 7 }, [], { richness: false });
 const hubCu = (plain.passive.get('copper-ore') || 0);
-check('T5 x7 Copper Ore: extracted per tick', () => plain.extracted.get('copper-ore'), 34.02, 1e-9);
-check('T5 x7 Copper Ore: net = extractors + hub passive', () => plain.net.get('copper-ore'), 34.02 + hubCu, 1e-9);
+// (2026-12-07, chain) the T5 stake's copper is the planet's richness and ceiling applied to 7 extractors + the hub's row:
+// CU7 / CU6 per 1,024 s from chainExp; the export-era pins were 34.02 / s (7 x 4.86) and a 16 / s processor
+const CU7 = chainExp(cu, 5, 'standard', [[crow('Ore Breaker - Copper Ore', 5), 7], [crow(plain.layout.central.name, 5), 1]]);
+const CU6 = chainExp(cu, 5, 'standard', [[crow('Ore Breaker - Copper Ore', 5), 6], [crow(plain.layout.central.name, 5), 1]]);
+const cuPs = e => Number(e.capped.get('Copper Ore')) / 1024, CUPROC = crow('Copper Processor', 5);
+const cuIn = -Number(CUPROC.net.find(x => x.r === 'Copper Ore').ps), cuOut = Number(CUPROC.net.find(x => x.r === 'Copper').ps);
+console.log(`      (section 6: ${cu.system}|${cu.name} T5 copper per 1,024 s: 7 extractors + hub N ${CU7.N}, ceiling ${CU7.C}, capped ${CU7.capped.get('Copper Ore')}; processor ${cuIn} -> ${cuOut} / s)`);
+check('T5 x7 Copper Ore: extracted + hub passive per second = the chain\'s capped copper', () => plain.extracted.get('copper-ore') + hubCu, cuPs(CU7), 1e-12);
+check('T5 x7 Copper Ore: net = extractors + hub passive', () => plain.net.get('copper-ore'), cuPs(CU7), 1e-12);
+check('T5 x7 Copper Ore: fuel per second = ceil(capped raw / 500) / 1,024, the export fuel rates play no part', () => plain.fuel, Number(CU7.fuel) / 1024, 1e-12);
 const withProc = se.production(cu, 5, { 'copper-ore': 6 }, ['copper-processor-t5'], { richness: false });
 check('T5 x6 + Copper processor: layout fits', () => withProc.layout.ok, true);
-check('T5 x6 + Copper processor: processor fed at its full 16 per tick', () => withProc.procs[0].fed, 1);
-check('T5 x6 + Copper processor: Copper per tick', () => withProc.net.get('copper'), 16, 1e-9);
-check('T5 x6 + Copper processor: ore left per tick', () => withProc.net.get('copper-ore'), 6 * 4.86 + hubCu - 16, 1e-9);
+check('T5 x6 + Copper processor: processor fed at its full chain rate from the stake', () => withProc.procs[0].fed, 1);
+check('T5 x6 + Copper processor: Copper per second = the chain row\'s', () => withProc.net.get('copper'), cuOut, 1e-12);
+check('T5 x6 + Copper processor: ore left per second = capped copper - the processor\'s input', () => withProc.net.get('copper-ore'), cuPs(CU6) - cuIn, 1e-12);
 check('a belt holds no stake', () => se.layout(se.planets.find(p => p.cat === 3), 1, {}, []).ok, false);
 // hub passive extraction: only raws the planet has a deposit of (owner rule 2026-10-03)
 const hub = plain.layout.central;
@@ -190,11 +233,10 @@ check('hub lists more raws than this planet holds', () => Object.keys(hub.resour
 
 // ---- 7. coverage: 1 stake + 1 Tap against a plan, by hand
 const prmItems = [{ id: prm.outputId, qty: 100 }];
-const cov = empire.coverage(prmItems, [{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }], [{ id: 'f1', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', richness: 1 }], { tick: 60, richness: false });
+const cov = empire.coverage(prmItems, [{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }], [{ id: 'f1', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', richness: 1 }], { richness: false });
 const cuRow = cov.rows.find(r => r.name === 'Copper Ore');
-check('coverage: Copper Ore supply per hour = stake/tick x 60 + 2 Taps x 3600', () => cuRow.perHour, (34.02 + hubCu) * 60 + 2 * 19.192 * 3600, 1e-9);
+check('coverage: Copper Ore supply per hour = stake per second x 3600 + 2 Taps x 3600', () => cuRow.perHour, cuPs(CU7) * 3600 + 2 * 19.192 * 3600, 1e-9);
 check('coverage: Copper Ore hours = need / supply', () => cuRow.hours, cuRow.need / cuRow.perHour, 1e-12);
-check('measured tick: 4.86/tick at richness 1, 291.6 units in an hour -> 60 s', () => Calc.measuredTick(4.86, 1, 291.6), 60, 1e-9);
 
 // ---- 8. gathering a recipe's raws: zones, extractor gates, faction locks - re-derived here from the raw bundles
 // (regions, planets, the gate map, the nodes) with no call into the model's zone or route code
@@ -580,19 +622,20 @@ const OPS = empire.ops([{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore':
     [{ id: 'm1', task: 'mine', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', body: cuBody.key, richness: cuRich, dest: cuDrop.sys.key },
      { id: 'h1', task: 'haul', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.css('ustur').key },
      { id: 'q1', task: 'supply', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.nearestStarbase(cu.sysKey).sys.key }],
-    { tick: 60, richness: false, galaxy: GX, stats: statsFn });
+    { richness: false, galaxy: GX, stats: statsFn });
 const m1 = OPS.fleets.find(f => f.id === 'm1'), C1 = cyc(TAPROW, dDrop, cuRich);
 console.log(`      (M3: ${cuBody.name} x${cuRich} -> ${cuDrop.sys.name}, ${dDrop.toFixed(3)} AU, ${C1.jumps} jumps, cycle ${C1.cycle.toFixed(1)} s)`);
 check('M3 2 Taps mining with a drop-off: delivered / h = 2 x hold x 3600 / cycle (closed form from the flat stat row)', () => m1.perHour, 2 * TAPROW.cargo_capacity * 3600 / C1.cycle, 1e-9);
 check('  fuel / h = 2 x (2 x warp fuel x d + planet exit) x 3600 / cycle; food / h = 2 x food rate x fill x 3600 / cycle', () => [m1.fuel, m1.food], [2 * C1.fuel * 3600 / C1.cycle, 2 * TAPROW.asteroid_mining_food_rate * C1.fill * 3600 / C1.cycle], 1e-9);
 check('  the distance is the straight line between the two systems', () => m1.d, dDrop, 1e-12);
-const covM = empire.coverage(prmItems, [], [{ id: 'm1', task: 'mine', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', body: cuBody.key, richness: cuRich, dest: cuDrop.sys.key }, { id: 'h1', task: 'haul', ship: 'Armstrong IMP Tap', raw: 'Copper Ore', count: 9 }], { tick: 60, richness: false, fleetPerSec: f => { const r = OPS.fleets.find(x => x.id === f.id); return r && r.dest ? r.perHour / 3600 : null; } });
+const covM = empire.coverage(prmItems, [], [{ id: 'm1', task: 'mine', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', body: cuBody.key, richness: cuRich, dest: cuDrop.sys.key }, { id: 'h1', task: 'haul', ship: 'Armstrong IMP Tap', raw: 'Copper Ore', count: 9 }], { richness: false, fleetPerSec: f => { const r = OPS.fleets.find(x => x.id === f.id); return r && r.dest ? r.perHour / 3600 : null; } });
 check('M4 coverage takes the delivered rate for a fleet with a drop-off, and a hauler supplies nothing', () => covM.rows.find(r => r.name === 'Copper Ore').perHour, m1.perHour, 1e-12);
-check('  without the hook a mining fleet keeps its rate at the body (2 x 19.192 x richness x 3600)', () => empire.coverage(prmItems, [], [{ id: 'x', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', richness: cuRich }], { tick: 60 }).rows.find(r => r.name === 'Copper Ore').perHour, 2 * 19.192 * cuRich * 3600, 1e-9);
-// the T5 copper stake (7 extractors, 34.02 / tick + the hub's copper, storage 207,500, fuel 114.44 / tick in the audit)
+check('  without the hook a mining fleet keeps its rate at the body (2 x 19.192 x richness x 3600)', () => empire.coverage(prmItems, [], [{ id: 'x', ship: 'Armstrong IMP Tap', count: 2, raw: 'Copper Ore', richness: cuRich }], {}).rows.find(r => r.name === 'Copper Ore').perHour, 2 * 19.192 * cuRich * 3600, 1e-9);
+// the T5 copper stake (7 extractors + the hub's copper; on the chain since 2026-12-07: capped copper CU7, storage and fuel
+// from the chain rows - the export-era audit said 34.02 / s, storage 207,500, fuel 114.44 / s)
 const S1 = OPS.stakes[0], h1 = OPS.fleets.find(f => f.id === 'h1'), q1 = OPS.fleets.find(f => f.id === 'q1');
 const CH = cyc(TAPROW, hyp(MAP.find(s => s.key === cu.sysKey), MAP.find(s => s.key === GX.css('ustur').key)), 0);
-check('M5 the stake makes at least 34.02 x 60 / h of copper, stores 207,500 and burns 114.44 fuel / tick', () => [S1.out >= 34.02 * 60 - 1e-9, S1.storage, Math.abs(S1.fuel / 60 - 114.44) < 0.005], [true, 207500, true]);
+check('M5 the stake makes at least its capped copper x 3600 / h, stores the chain rows\' storage and burns ceil(capped raw / 500) / 1,024 fuel / s', () => [S1.out >= cuPs(CU7) * 3600 - 1e-9, S1.storage, S1.fuel], [true, compose(cu, 5, 7, 'Ore Breaker - Copper Ore').storage, Number(CU7.fuel) / 1024 * 3600]);
 check('  a Tap hauling it to Eternity can move hold x 3600 / round trip', () => h1.cap, TAPROW.cargo_capacity * 3600 / CH.trip, 1e-9);
 check('  it flies only for what is there: moves min(capacity, made)', () => h1.perHour, Math.min(h1.cap, S1.out), 1e-12);
 check('  and burns (2 x warp fuel x d + exit) / hold for every unit it moves', () => h1.fuel, Math.min(h1.cap, S1.out) * CH.fuel / TAPROW.cargo_capacity, 1e-9);
@@ -600,28 +643,29 @@ check('  backlog = made - capacity (0 here), never full', () => [S1.backlog, S1.
 // R4 supply (2026-10-26): the stake's base needs its own fuel + its haulers' fuel (+ miners dropping off in its system)
 const baseMiners = OPS.fleets.filter(f => f.task === 'mine' && f.dest && f.dest.key === cu.sysKey);
 check('  R4 supply: the base needs stake fuel + hauler fuel (+ miners that drop off in its system), no Repair Kit', () => [S1.r4.need.Fuel, S1.r4.need.Food, S1.r4.need.Ammunition, S1.r4.need['Repair Kit']].map(v => Math.round(v * 1e6) / 1e6), [S1.fuel + h1.fuel + baseMiners.reduce((a, f) => a + f.fuel, 0), baseMiners.reduce((a, f) => a + f.food, 0), baseMiners.reduce((a, f) => a + f.ammo, 0), 0].map(v => Math.round(v * 1e6) / 1e6));
-check('  and the run brings all of it when its capacity is larger; the gaps are 0', () => [q1.cap >= S1.r4.total, Math.abs(q1.perHour - S1.r4.total) < 1e-9, S1.r4.gap, S1.fuelGap], [true, true, 0, 0]);
+check('  and the run brings all of it when its capacity is larger; the gaps are 0', () => [q1.cap >= S1.r4.total, Math.abs(q1.perHour - S1.r4.total) < 1e-9, S1.r4.gap, S1.fuelGap < 1e-9], [true, true, 0, true]);   // fuelGap: 3.6e-12 of float residue at the chain's small burn (2026-12-07)
 // a mining pair dropping off IN the stake's system makes the stake its base: food (and fuel) join the need, and a run
 // too small for it brings every basic in the same share
 check('  a miner based at the stake adds its fuel and food; a short run brings each basic in the same share', () => {
     const o = empire.ops([{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }],
         [{ id: 'm', task: 'mine', ship: 'Armstrong IMP', count: 3, raw: 'Copper Ore', body: cu.key, richness: 1, dest: cu.sysKey },
-         { id: 'q', task: 'supply', ship: 'Armstrong IMP Tip', count: 1, from: 's1', dest: GX.css('ustur').key }], { tick: 60, richness: false, galaxy: GX, stats: statsFn });
+         { id: 'q', task: 'supply', ship: 'Armstrong IMP Tip', count: 1, from: 's1', dest: GX.css('ustur').key }], { richness: false, galaxy: GX, stats: statsFn });
     const s = o.stakes[0], m = o.fleets[0], q = o.fleets[1], need = s.r4.need, b = s.r4.brought;
     const ratios = ['Fuel', 'Food'].map(k => b[k] / need[k]);
     return [Math.abs(need.Fuel - (s.fuel + m.fuel)) < 1e-6, Math.abs(need.Food - m.food) < 1e-6, m.base === s, q.cap < s.r4.total, Math.abs(ratios[0] - ratios[1]) < 1e-12, Math.abs(ratios[0] - q.cap / s.r4.total) < 1e-12, Math.abs(s.r4.gap - (s.r4.total - q.cap)) < 1e-6];
 }, [true, true, true, true, true, true, true]);
-check('  two haulers on one stake share its output by capacity (Tap + Tip: each busy the same share)', () => { const o = empire.ops([{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }], [{ id: 'a', task: 'haul', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.css('ustur').key }, { id: 'b', task: 'haul', ship: 'Armstrong IMP Tip', count: 1, from: 's1', dest: GX.css('ustur').key }], { tick: 60, richness: false, galaxy: GX, stats: statsFn }); const [a, b] = o.fleets; return [Math.abs(a.busy - b.busy) < 1e-12, Math.abs(a.perHour + b.perHour - o.stakes[0].out) < 1e-6, Math.abs(a.perHour / b.perHour - a.cap / b.cap) < 1e-9]; }, [true, true, true]);
+// (a T1 stake with one extractor: at the 1 s tick the T5 stake out-makes both haulers, and nothing would be shared)
+check('  two haulers on one stake share its output by capacity (Tap + Tip: each busy the same share)', () => { const o = empire.ops([{ id: 's1', key: cu.key, tier: 1, alloc: { 'copper-ore': 1 }, procs: [] }], [{ id: 'a', task: 'haul', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.css('ustur').key }, { id: 'b', task: 'haul', ship: 'Armstrong IMP Tip', count: 1, from: 's1', dest: GX.css('ustur').key }], { richness: false, galaxy: GX, stats: statsFn }); const [a, b] = o.fleets; return [Math.abs(a.busy - b.busy) < 1e-12, Math.abs(a.perHour + b.perHour - o.stakes[0].out) < 1e-6, Math.abs(a.perHour / b.perHour - a.cap / b.cap) < 1e-9, o.stakes[0].out > 0 && o.stakes[0].out < a.cap + b.cap]; }, [true, true, true, true]);
 const FUEL = OPS.ledger.get('Fuel');
 check('M6 the ledger burns the stake\'s fuel plus every fleet\'s road fuel', () => FUEL.burned, S1.fuel + m1.fuel + h1.fuel + q1.fuel, 1e-12);
-check('  and makes the copper the stake (extractors + hub, 34.02 + hub per tick x 60) and the miners make', () => OPS.ledger.get('Copper Ore').made, (34.02 + hubCu) * 60 + m1.perHour, 1e-9);
-check('  a haul or supply run with no stake, or a drop-off off the map, moves nothing and burns nothing', () => (o => [o.fleets[0].perHour, o.fleets[0].fuel, o.fleets[1].perHour, o.fleets[1].dest])(empire.ops([], [{ id: 'a', task: 'haul', ship: 'Armstrong IMP Tap', from: 'nope', dest: GX.css('ustur').key }, { id: 'b', task: 'mine', ship: 'Armstrong IMP Tap', raw: 'Copper Ore', body: cuBody.key, richness: 1, dest: 'not-a-system' }], { tick: 60, galaxy: GX, stats: statsFn })), [0, 0, 19.192 * 3600, null]);
+check('  and makes the copper the stake (extractors + hub, capped, per second x 3600) and the miners make', () => OPS.ledger.get('Copper Ore').made, cuPs(CU7) * 3600 + m1.perHour, 1e-9);
+check('  a haul or supply run with no stake, or a drop-off off the map, moves nothing and burns nothing', () => (o => [o.fleets[0].perHour, o.fleets[0].fuel, o.fleets[1].perHour, o.fleets[1].dest])(empire.ops([], [{ id: 'a', task: 'haul', ship: 'Armstrong IMP Tap', from: 'nope', dest: GX.css('ustur').key }, { id: 'b', task: 'mine', ship: 'Armstrong IMP Tap', raw: 'Copper Ore', body: cuBody.key, richness: 1, dest: 'not-a-system' }], { galaxy: GX, stats: statsFn })), [0, 0, 19.192 * 3600, null]);
 load('CommandDeck/deck-map.js');
-// at a 60 s tick one Tap keeps up with the stake; at a 1 s tick (60x the output) it cannot
-check('M7 at a 60 s tick one Tap keeps up (no backlog, never full); at 1 s the backlog is 60 x the stake minus the Tap', () => { const o1 = empire.ops([{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }], [{ id: 'h1', task: 'haul', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.css('ustur').key }], { tick: 1, richness: false, galaxy: GX, stats: statsFn }); return [S1.backlog, S1.fullIn === Infinity, Math.abs(o1.stakes[0].backlog - (60 * S1.out - h1.cap)) < 1e-6, o1.fleets[0].busy]; }, [0, true, true, 1]);
-check('  the ledger page at 1 s: copper is no shortfall, fuel is, and the stake says how many more Taps keep up', () => {
-    const o1 = empire.ops([{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }], [{ id: 'h1', task: 'haul', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.css('ustur').key }], { tick: 1, richness: false, galaxy: GX, stats: statsFn });
-    const h = window.DeckEmpireMap.prototype.ledgerHTML.call({}, o1, empire.coverage([], [], [], { tick: 1 })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+// at the 1 s tick one Tap cannot keep up with the T5 stake: the backlog is the stake minus the Tap, and storage fills
+check('M7 one Tap does not keep up (backlog = made - capacity > 0, storage fills, the Tap is busy all the time)', () => [S1.backlog > 0, Math.abs(S1.backlog - (S1.out - h1.cap)) < 1e-6, isFinite(S1.fullIn), h1.busy], [true, true, true, 1]);
+check('  the ledger page: copper is no shortfall, fuel is, and the stake says how many more Taps keep up', () => {
+    const o1 = empire.ops([{ id: 's1', key: cu.key, tier: 5, alloc: { 'copper-ore': 7 }, procs: [] }], [{ id: 'h1', task: 'haul', ship: 'Armstrong IMP Tap', count: 1, from: 's1', dest: GX.css('ustur').key }], { richness: false, galaxy: GX, stats: statsFn });
+    const h = window.DeckEmpireMap.prototype.ledgerHTML.call({}, o1, empire.coverage([], [], [], {})).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     const more = Math.ceil(o1.stakes[0].backlog / o1.fleets[0].cap - 1e-9);
     console.log(`      (M7: backlog ${Math.round(o1.stakes[0].backlog)} / h, ${more} more Taps)`);
     return [/Copper Ore\s*:/.test(h), /Fuel\s*: [\d,.]+ \/ h burned, none made/.test(h), new RegExp(`${more} more IMP Tap on that run would keep up`).test(h)];
@@ -850,7 +894,7 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     // (the stake makes it) and bills what the stake hauls in for it, expanded like any other good
     const user = rc.recipes.find(r => (r.ingredients || []).some(i => i.name === 'Connection Assembly'));
     const items = [{ id: user.outputId, qty: 10 }], stakeCA = [{ id: 'sCA', key: noCu ? noCu.key : 'none', tier: 1, alloc: {}, procs: [ca.id] }];
-    const covCA = tryV(() => empire.coverage(items, stakeCA, [], { tick: 60, richness: false })), cov0 = tryV(() => empire.coverage(items, [], [], { tick: 60, richness: false }));
+    const covCA = tryV(() => empire.coverage(items, stakeCA, [], { richness: false })), cov0 = tryV(() => empire.coverage(items, [], [], { richness: false }));
     const caRec = rm.recipeByName.get('Connection Assembly'), recRatio = caRec.ingredients.map(i => [slugOf(i.name), i.quantity / (caRec.outputQuantity || 1)]).sort();
     const leavesBut = x => Array.from(x.expansion.leaves.entries()).filter(([n]) => n !== 'Connection Assembly').sort();
     check('P8 the bill stops at Connection Assembly and bills its hauled inputs per unit made (Utility Conduit, Gas Stabilizer, Copper at the processor\'s own ratio)',
@@ -858,8 +902,8 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     check('  ... and as the processor takes what the recipe takes per unit here, every other bill line equals the bill with no stake; the old walk (no haul) drops lines - this check sees it',
         () => [js(ratio(ca).sort()) === js(recRatio), js(leavesBut(covCA)) === js(leavesBut(cov0)), leavesBut({ expansion: empire.expand(items, covCA.stop) }).length < leavesBut(cov0).length], [true, true, true]);
     // P9: the Empire map's ledger books the hauled inputs as burned by that stake
-    const opsCA = tryV(() => empire.ops(stakeCA, [], { tick: 60, richness: false })), perHour = 60;
-    check('P9 the ledger books each hauled input of the stake as burned an hour (rate x 3600 / tick)',
+    const opsCA = tryV(() => empire.ops(stakeCA, [], { richness: false })), perHour = 3600;
+    check('P9 the ledger books each hauled input of the stake as burned an hour (rate per second x 3600)',
         () => se.inputs(ca).map(([k, v]) => { const r = opsCA.rows.find(x => x.name === se.resName(k)); return r ? near(r.burned, -v * perHour) && r.by.some(b => /hauled in for its processors/.test(b.who)) : false; }), [true, true, true]);
     // P10: the stake card offers the processor and says what it hauls in (the real stakeCard on a prototype)
     check('P10 the Empire stake card offers Connection Assembly on that planet and, placed, says "hauled in, modelled at full supply"',
@@ -891,9 +935,9 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     // Clearwater: it places Aluminum Ore extractors (the condition) and Aluminum must not drop (old rule: 1 -> 0.1 / tick)
     const al = se.by.get('aluminum-processor-t1'), clw = STK.find(p => p.name === 'Clearwater');
     const r12 = tryV(() => {
-        const s = { id: 's', key: clw.key, tier: 1, alloc: {}, procs: [al.id] }, cov = empire.coverage([{ id: 'hafnium-alloy', qty: 100 }], [s], [], { tick: 60, richness: false });
+        const s = { id: 's', key: clw.key, tier: 1, alloc: {}, procs: [al.id] }, cov = empire.coverage([{ id: 'hafnium-alloy', qty: 100 }], [s], [], { richness: false });
         const before = se.production(clw, 1, s.alloc, s.procs, { richness: false }).made.get('aluminum');
-        window.DeckEmpireTab.prototype.refill.call({ se, cov }, s);
+        window.DeckEmpireTab.prototype.refill.call(Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, cov }), s);
         return { before, after: se.production(clw, 1, s.alloc, s.procs, { richness: false }).made.get('aluminum'), alloc: s.alloc };
     });
     check('P12 refill() on the hafnium-alloy plan with the Aluminum processor T1 on Clearwater places Aluminum Ore extractors and Aluminum per tick does not go down',
@@ -904,7 +948,7 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     const silv = se.by.get('silver-processor-t1'), asg = se.by.get('advanced-sensor-grid-processor-t1');
     const chP = STK.slice().sort((a, b) => a.key.localeCompare(b.key)).find(p => se.usable(silv, p, 1) && se.usable(asg, p, 1) && se.production(p, 1, {}, [asg.id, silv.id], { richness: false }).layout.processors === 2);
     const chS = [{ id: 'sCh', key: chP ? chP.key : 'none', tier: 1, alloc: {}, procs: [asg.id, silv.id] }];
-    const covCh = tryV(() => empire.coverage([{ id: 'diagnostic-suite', qty: 10 }], chS, [], { tick: 60, richness: false })), opsCh = tryV(() => empire.ops(chS, [], { tick: 60, richness: false }));
+    const covCh = tryV(() => empire.coverage([{ id: 'diagnostic-suite', qty: 10 }], chS, [], { richness: false })), opsCh = tryV(() => empire.ops(chS, [], { richness: false }));
     check('P13 Silver T1 feeding Advanced Sensor Grid T1 on one stake, plan Diagnostic Suite x10: Silver Ore is a bill line (as many as the Advanced Sensor Grid units billed), and bill and ledger agree on every hauled good',
         () => {
             const leaves = covCh.expansion.leaves, perHourOut = new Map(), billRate = new Map();
@@ -921,19 +965,19 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     // (a planet holding none of its inputs: the hub's passive trickle would otherwise supply part of the Nitrogen)
     const ccP = STK.slice().sort((a, b) => a.key.localeCompare(b.key)).find(p => se.usable(ccB, p, 1) && se.inputs(ccB).every(([k]) => !p.deposits.has(k)) && se.production(p, 1, {}, [ccB.id], { richness: false }).layout.ok);
     const ccS = [{ id: 'sCC', key: ccP.key, tier: 1, alloc: {}, procs: [ccB.id] }];
-    const covCC = tryV(() => empire.coverage([{ id: ccRec.outputId, qty: 1 }], ccS, [], { tick: 60, richness: false }));
+    const covCC = tryV(() => empire.coverage([{ id: ccRec.outputId, qty: 1 }], ccS, [], { richness: false }));
     const ccWant = (() => { const m = new Map([['Cargo Container', 1]]); se.inputs(ccB).forEach(([k, v]) => { const n = se.resName(k), r = rc.recipes.find(x => x.outputName === n); const l = r ? empire.expand([{ id: r.outputId, qty: -v }], new Set()).leaves : new Map([[n, -v]]); l.forEach((q, x) => m.set(x, (m.get(x) || 0) + q)); }); return js(Array.from(m.entries()).sort()); })();
-    check('P14 goal Cargo Container x1 with its processor placed: the bill is Cargo Container 1 + the bill of 1 Tin, 1 Insulation Material, 1 Nitrogen; Cargo Container is not crafted and its row is supplied (60 / h at a 60 s tick)',
-        () => [js(Array.from(covCC.expansion.leaves.entries()).sort()) === ccWant, covCC.expansion.crafts.has('Cargo Container'), covCC.rows.find(r => r.name === 'Cargo Container').perHour], [true, false, 60]);
+    check('P14 goal Cargo Container x1 with its processor placed: the bill is Cargo Container 1 + the bill of 1 Tin, 1 Insulation Material, 1 Nitrogen; Cargo Container is not crafted and its row is supplied (1 a second = 3,600 / h)',
+        () => [js(Array.from(covCC.expansion.leaves.entries()).sort()) === ccWant, covCC.expansion.crafts.has('Cargo Container'), covCC.rows.find(r => r.name === 'Cargo Container').perHour], [true, false, 3600]);
     const ccUser = rc.recipes.find(r => (r.ingredients || []).some(i => i.name === 'Cargo Container'));
-    const covCCi = tryV(() => empire.coverage([{ id: ccUser.outputId, qty: 1 }], ccS, [], { tick: 60, richness: false }));
+    const covCCi = tryV(() => empire.coverage([{ id: ccUser.outputId, qty: 1 }], ccS, [], { richness: false }));
     check('  ... and as an ingredient (the first recipe that takes Cargo Container): it is a supplied bill line, not crafted, and the stake\'s inputs are billed (Nitrogen on the bill)',
         () => [covCCi.expansion.leaves.get('Cargo Container') > 0, covCCi.expansion.crafts.has('Cargo Container'), covCCi.rows.find(r => r.name === 'Cargo Container').perHour > 0, covCCi.expansion.leaves.has('Nitrogen')], [true, false, true, true]);
     // P15 (A4): the chain stake of P13 turns ALL its Silver into Advanced Sensor Grid. A plan that also takes Silver
     // directly: Silver must not read "made by a stake processor" with 0 supply. Decision: a good the stake puts none of
     // out is not a stop - the plan crafts it from its recipe like any good (coverage().used names it)
     const agUser = rc.recipes.find(r => (r.ingredients || []).some(i => i.name === 'Silver') && r.outputName !== 'Advanced Sensor Grid');
-    const covA4 = tryV(() => empire.coverage([{ id: 'diagnostic-suite', qty: 10 }, { id: agUser.outputId, qty: 1 }], chS, [], { tick: 60, richness: false }));
+    const covA4 = tryV(() => empire.coverage([{ id: 'diagnostic-suite', qty: 10 }, { id: agUser.outputId, qty: 1 }], chS, [], { richness: false }));
     check('P15 a stake that turns all its Silver into Advanced Sensor Grid, plan also takes Silver: Silver is not a stop and is crafted, no bill line is a stop with 0 supply; Advanced Sensor Grid still stops and is supplied',
         () => [covA4.stop.has('Silver'), covA4.used.has('Silver'), covA4.expansion.crafts.has('Silver'), covA4.rows.filter(r => covA4.stop.has(r.name) && !(r.perHour > 0)).map(r => r.name), covA4.stop.has('Advanced Sensor Grid') && covA4.rows.find(r => r.name === 'Advanced Sensor Grid').perHour > 0],
         [false, true, true, [], true]);
@@ -959,13 +1003,13 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     const B2site = b => STK.find(p => se.usable(b, p, 1) && se.layout(p, 1, {}, [b.id]).ok);
     const b2goals = ['Conductive Alloy', 'Lunar Resonator'].map(n => ({ id: rm.recipeByName.get(n).outputId, qty: 10 }));
     const b2stakes = tryV(() => [fam.ca, fam.lr, fam.rs].map((b, i) => ({ id: 'b2s' + i, key: B2site(b).key, tier: 1, alloc: {}, procs: [b.id] })));
-    const covB2 = tryV(() => empire.coverage(b2goals, b2stakes, [], { tick: 60, richness: false })), covB20 = tryV(() => empire.coverage(b2goals, [], [], { tick: 60, richness: false }));
-    const opsB2 = tryV(() => empire.ops(b2stakes, [], { tick: 60, richness: false }));
+    const covB2 = tryV(() => empire.coverage(b2goals, b2stakes, [], { richness: false })), covB20 = tryV(() => empire.coverage(b2goals, [], [], { richness: false }));
+    const opsB2 = tryV(() => empire.ops(b2stakes, [], { richness: false }));
     check('  plan goals Conductive Alloy + Lunar Resonator with stakes running all three families: neither hub item is a stop, a supplied line or made in the ledger; both are crafted; the bill equals the bill with no stake; the ledger makes Gold and Resonium',
         () => [['Conductive Alloy', 'Lunar Resonator'].map(n => covB2.stop.has(n) || covB2.rows.some(r => r.name === n && r.perHour > 0) || opsB2.rows.some(r => r.name === n && r.made > 0)), ['Conductive Alloy', 'Lunar Resonator'].map(n => covB2.expansion.crafts.has(n)), js(Array.from(covB2.expansion.leaves.entries()).sort()) === js(Array.from(covB20.expansion.leaves.entries()).sort()), ['Gold', 'Resonium'].map(n => opsB2.rows.some(r => r.name === n && r.made > 0))],
         [[false, false], [true, true], true, [true, true]]);
     check('  the stake card: a plan wanting Conductive Alloy is NOT offered the Conductive Alloy Processor; placed, its chip reads Gold and its title names the building and the hub item it is not',
-        () => { const st = b2stakes[0], t = Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, empire, rc, cov: covB2, intermediates: new Set(['Conductive Alloy']), zoneBadge: () => '' }); const off = t.stakeCard(Object.assign({}, st, { procs: [] }), null), on = t.stakeCard(st, null); return [off.includes(`data-proc="${st.id}|${fam.ca.id}"`), /data-proc="[^"]*component-gold-processor-t1"[^>]*>Gold<small>/.test(on), /title="Conductive Alloy Processor: 1 Copper Ore → 1 Gold per tick \(the chain's Gold, a cargo apart from the hub item Conductive Alloy/.test(on)]; },
+        () => { const st = b2stakes[0], t = Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, empire, rc, cov: covB2, intermediates: new Set(['Conductive Alloy']), zoneBadge: () => '' }); const off = t.stakeCard(Object.assign({}, st, { procs: [] }), null), on = t.stakeCard(st, null); return [off.includes(`data-proc="${st.id}|${fam.ca.id}"`), /data-proc="[^"]*component-gold-processor-t1"[^>]*>Gold<small>/.test(on), /title="Conductive Alloy Processor: 1 Copper Ore → 1 Gold per second \(the chain's Gold, a cargo apart from the hub item Conductive Alloy/.test(on)]; },
         [false, true, true]);
     // B3: "modelled at full supply" on the ledger's hauled rows, the map note and the no-source alert (Connection Assembly
     // stake of P8-P9: Copper, Gas Stabilizer and Utility Conduit are burned only because it hauls them in)
@@ -1006,7 +1050,7 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     const f2Makers = Array.from(new Set(PROCS.filter(b => (b.resourceRate.resonium || 0) > 0).map(b => b.name))).sort();
     const f2 = tryV(() => {
         const p = STK.slice().sort((x, y) => x.key.localeCompare(y.key)).find(q => se.usable(fam.rum, q, 1) && se.layout(q, 1, {}, [fam.rum.id]).ok);
-        const st = [{ id: 'f2', key: p.key, tier: 1, alloc: {}, procs: [fam.rum.id] }], cov = empire.coverage([{ id: 'resonium-utility-matrix', qty: 5 }], st, [], { tick: 60, richness: false }), ops = empire.ops(st, [], { tick: 60, richness: false });
+        const st = [{ id: 'f2', key: p.key, tier: 1, alloc: {}, procs: [fam.rum.id] }], cov = empire.coverage([{ id: 'resonium-utility-matrix', qty: 5 }], st, [], { richness: false }), ops = empire.ops(st, [], { richness: false });
         const h = window.DeckEmpireMap.prototype.ledgerHTML.call({ se }, ops, cov).replace(/&#39;/g, "'");
         const m = h.match(/<th>Resonium<\/th>.*?<span class="nosrc" title="([^"]*)">([^<]*)<\/span>/);
         return { res: cov.rows.some(r => r.name === 'Resonium' && !r.res && !(r.perHour > 0)), title: m ? m[1] : '', shown: m ? m[2] : '' };
@@ -1014,6 +1058,307 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
     check('F2 Resonium Utility Matrix alone, plan its output x5: the Resonium line (no export resource, no source) has a tooltip naming the chain\'s Resonium and every building that makes it (from the export rates), not "not a resource in the export"',
         () => [f2Makers, f2.res, f2.shown, f2Makers.every(n => f2.title.includes(n)), (f2.title.match(/Processor/g) || []).length, /^the chain's Resonium \(a cargo apart from the hub item Lunar Resonator\), made by .* on a claim stake/.test(f2.title), /not a resource in the export/.test(f2.title)],
         [['Lunar Resonator Processor', 'Resonium Processor'], true, 'no source', true, 2, true, false]);
+}
+
+// ---- L: a stake holds buildings of its tier and LOWER (2026-12-07, task 3; owner: "we should be able to allow low tier
+// buildings"; the chain's rule, already live in the Stake Builder). Subjects are picked from the data by rule (first by
+// planet key), expected numbers come from the building rows. L1 FAILS on the deck-model.js before this change (one tier
+// per stake); L5 re-runs L1's subject on a copy of today's deck-model.js with `b.tier !== tier` restored and expects it
+// to come out different (the negative control lives in the suite, so it runs every time).
+{
+    const tryV = f => { try { return f(); } catch (e) { return null; } };
+    const CU = 'copper-ore', byKey = (a, b) => a.key.localeCompare(b.key);
+    const EXT = t => D.buildings.buildings.filter(b => (b.addedTags || []).includes('extractor') && b.tier === t && b.resourceExtractionRate && b.resourceExtractionRate[CU] != null);
+    // the positive control (a live stake): a Tier 3 stake on a terrestrial planet, 6 Tier 1 + 2 Tier 2 Copper Ore extractors
+    const l1Planet = tryV(() => se.planets.filter(p => p.stakeable && p.slug === 'terrestrial' && p.deposits.has(CU) && se.extractorFor(p, CU, 3, 1) && se.extractorFor(p, CU, 3, 2)).sort(byKey)[0]);
+    const L1_ALLOC = { [CU]: { 1: 6, 2: 2 } };
+    const l1Figures = (eng, p) => {
+        const L = eng.layout(p, 3, L1_ALLOC, []), pr = eng.production(p, 3, L1_ALLOC, [], { richness: false });
+        const ex = L.items.filter(i => i.role === 'extractor').map(i => [i.b.tier, i.n]), hub = L.items.find(i => i.role === 'hub' && /-extraction-hub-t\d$/.test(i.b.id));
+        return [L.ok, L.central && L.central.id, hub ? hub.b.id : null, ex, (pr.extracted.get(CU) || 0) + (pr.passive.get(CU) || 0)];
+    };
+    // (2026-12-07, chain) the copper is the chain rows of the T1 / T2 extractors standing here (6 + 2) plus the Tier 3
+    // hub's row, with this planet's richness and Tier 3 ceiling (chainExp, BigInt); before: 6 x T1 rate + 2 x T2 rate of the export
+    const l1Want = tryV(() => {
+        const r = t => { const b = EXT(t).find(x => se.usable(x, l1Planet, 3)); return crow(b.name, b.tier); };   // the chain row of the extractor of tier t standing on this planet
+        const e = chainExp(l1Planet, 3, 'standard', [[r(1), 6], [r(2), 2], [crow(se.infra(l1Planet, 'central-hub', 3).name, 3), 1]]);
+        return [true, `${l1Planet.slug}-central-hub-t3`, `${l1Planet.slug}-extraction-hub-t2`, [[1, 6], [2, 2]], Number(e.capped.get('Copper Ore')) / 1024];
+    });
+    check('L1 a Tier 3 stake on a terrestrial planet (first by key with Copper Ore) holds 6 Tier 1 + 2 Tier 2 Copper Ore extractors: ok, Tier 3 central hub, ONE Tier 2 extraction hub, copper = the chain rows of 6 T1 + 2 T2 + the hub at this planet\'s richness and ceiling',
+        () => l1Figures(se, l1Planet), l1Want);
+    check('  ... the extraction hub is the highest tier placed: T1 only -> a Tier 1 hub; T1 + T3 -> a Tier 3 hub; the storage hub stays at the stake\'s tier',
+        () => { const hubOf = (a, k) => { const L = se.layout(l1Planet, 3, a, []); return L.hubTier[k]; }; return [hubOf({ [CU]: { 1: 4 } }, 'extraction-hub'), hubOf({ [CU]: { 1: 2, 3: 1 } }, 'extraction-hub'), hubOf({ [CU]: { 1: 4 } }, 'storage-hub')]; },
+        [1, 3, 3]);
+    // L2 (negative): a Tier 1 stake refuses a Tier 2 extractor and a Tier 2 processor; positive control: a Tier 2 stake on
+    // the same planet takes each
+    const l2 = tryV(() => {
+        const p = se.planets.filter(q => q.stakeable && se.extractorFor(q, CU, 1) && se.extractorFor(q, CU, 2)).sort(byKey)[0];
+        const P2 = Array.from(se.processors.get(2) || []).find(b => se.inputs(b).length && se.planets.some(q => q.stakeable && se.usable(b, q, 2)));
+        const q = se.planets.filter(x => x.stakeable && se.usable(P2, x, 2)).sort(byKey)[0];
+        return [
+            [se.usable(se.extractorFor(p, CU, 2), p, 1), se.layout(p, 1, { [CU]: { 2: 1 } }, []).extractors, se.layout(p, 2, { [CU]: { 2: 1 } }, []).extractors],
+            [se.usable(P2, q, 1), se.layout(q, 1, {}, [P2.id]).processors, se.layout(q, 2, {}, [P2.id]).processors, se.processable(q, 1).includes(P2), se.processable(q, 2).includes(P2)]
+        ];
+    });
+    check('L2 a Tier 1 stake refuses a Tier 2 Copper Ore extractor and a Tier 2 processor (first usable on a Tier 2 stake); a Tier 2 stake on the same planet takes each',
+        () => l2, [[false, 0, 1], [false, 0, 1, false, true]]);
+    check('  ... processable() of a Tier 3 stake offers Tier 1, 2 and 3 processors; of a Tier 1 stake Tier 1 only. extractable(): one row per raw at the stake\'s tier by default (suggestions, auto-fill), every tier up to it with { lower: true }',
+        () => { const p = l1Planet, tiers = list => Array.from(new Set(list.map(b => b.tier))).sort(); const cu = o => se.extractable(p, 3, o).find(x => x.raw === CU); return [tiers(se.processable(p, 3)), tiers(se.processable(p, 1)), cu().tiers.map(y => y.t), cu().b.tier, cu({ lower: true }).tiers.map(y => y.t), cu({ lower: true }).b.tier]; },
+        [[1, 2, 3], [1], [3], 3, [1, 2, 3], 3]);
+    // L3: a plan saved before this change ({raw: n} = n at the stake's tier) gives byte-identical production to the same
+    // plan in the new shape, and reads back to the old shape (an unchanged save is byte-identical)
+    const ser = v => JSON.stringify(v, (k, x) => (x instanceof Map ? Array.from(x) : (k === 'b' || k === 'central') && x && x.id ? x.id : x));
+    const l3 = tryV(() => {
+        const p = l1Planet, raws = Array.from(p.deposits.keys()).filter(r => se.extractorFor(p, r, 3)).slice(0, 3);
+        const P = se.processable(p, 3).filter(b => b.tier === 3).slice(0, 1).map(b => b.id);
+        const old = Object.fromEntries(raws.map((r, i) => [r, i + 2])), nu = Object.fromEntries(raws.map((r, i) => [r, { 3: i + 2 }]));
+        const a = ser(se.production(p, 3, old, P, { richness: true })), b = ser(se.production(p, 3, nu, P, { richness: true }));
+        return [raws.length > 1 && P.length === 1, a.length > 200, a === b, se.packAlloc(se.stacks(old, 3), 3), se.cleanStake(p, 3, nu, P).alloc, old];
+    });
+    check('L3 an old-shape plan {raw: n} on a Tier 3 stake gives byte-identical production (richness on, a Tier 3 processor) to the same plan as {raw: {3: n}}; both read back to the old shape',
+        () => [l3[0], l3[1], l3[2], ser(l3[3]) === ser(l3[5]), ser(l3[4]) === ser(l3[5])], [true, true, true, true, true]);
+    // L4: the faction gate (owner decision 2026-12-04) still refuses a faction-locked LOWER-tier building on a planet of
+    // another faction - the same planet with only its faction changed, so nothing else can explain the refusal
+    const l4 = tryV(() => {
+        const b = se.bl.filter(x => x.tier === 1 && se.factionTag(x) && ((x.addedTags || []).includes('extractor') || (x.addedTags || []).includes('processor'))).find(x => se.planets.some(p => p.stakeable && se.usable(x, p, 3)));
+        const p = se.planets.filter(q => q.stakeable && se.usable(b, q, 3)).sort(byKey)[0];
+        const other = ['oni', 'mud', 'ustur'].find(f => !(b.requiredTags || []).includes(f)), q = Object.assign({}, p, { faction: other });
+        return [b.tier, se.usable(b, p, 3), se.usable(b, q, 3), se.usable(b, q, 1)];
+    });
+    check('L4 a faction-locked Tier 1 building (first usable on a Tier 3 stake) stands on a Tier 3 stake of its faction and is refused on the same planet under another faction',
+        () => l4, [1, true, false, false]);
+    // L5 (the negative control of L1): today's deck-model.js with the one-tier rule restored in a copy, run in a sandbox
+    const l5 = tryV(() => {
+        const src = require('fs').readFileSync(path.join(ROOT, 'CommandDeck/deck-model.js'), 'utf8'), re = /if \(!\(b\.tier >= 1 && b\.tier <= tier\)\) return false;/g;
+        const hits = (src.match(re) || []).length, box = {}; box.window = box;
+        require('vm').runInNewContext(src.replace(re, 'if (b.tier !== tier) return false;'), box);
+        const old = new box.CommandDeck.StakeEngine(D.buildings, rm, D.planets, CHAIN_IN);
+        return { hits, got: l1Figures(old, old.planetByKey.get(l1Planet.key)), same: l1Figures(new box.CommandDeck.StakeEngine(D.buildings, rm, D.planets, CHAIN_IN), old.planetByKey.get(l1Planet.key)) };
+    });
+    check('L5 negative control: L1 on a copy of deck-model.js with `b.tier !== tier` restored (exactly one line replaced) does NOT give L1\'s figures (no lower-tier extractor stands)',
+        () => [l5.hits, ser(l5.got) === ser(l1Want), l5.got[3]], [1, false, []]);
+    // L6: the stake card (the real stakeCard on a prototype) and its +: tier chips with counts, the lower hub named with
+    // its tier, + / - on the picked tier, and an old-shape stake bumped at the stake's tier stays in the old shape
+    const l6 = tryV(() => {
+        const t = Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, empire, rc, cov: { rows: [] }, intermediates: new Set(), zoneBadge: () => '', pickTier: new Map(), procTier: new Map(), save() { }, render() { } });
+        const s = { id: 'l6', key: l1Planet.key, tier: 3, alloc: { [CU]: { 1: 6, 2: 2 } }, procs: [] };
+        const h = t.stakeCard(s, null);
+        t.stakes = [s]; t.bump('l6', CU, 1, 1); const a1 = JSON.stringify(s.alloc);
+        t.bump('l6', CU, -1, 2); t.bump('l6', CU, -1, 2); const a2 = JSON.stringify(s.alloc);
+        const o = { id: 'l6o', key: l1Planet.key, tier: 3, alloc: { [CU]: 2 }, procs: [] }; t.stakes = [o]; t.bump('l6o', CU, 1, NaN); const a3 = JSON.stringify(o.alloc);
+        return [/data-ext-tier="l6\|copper-ore\|1"[^>]*>T1<small>×6<\/small>/.test(h), /data-ext-tier="l6\|copper-ore\|2"[^>]*>T2<small>×2<\/small>/.test(h), /data-ext-tier="l6\|copper-ore\|3"[^>]*>T3<\/button>/.test(h), /Extraction Hub T2/.test(h), a1, a2, a3];
+    });
+    // L7: the Empire tab's load of saved bytes (untrusted): a tier map keeps keys 1-5 with a count above 0, an old-shape
+    // stake loads as it was saved; and the + button's click carries its tier (data-t) to bump
+    const l7 = tryV(() => {
+        const St = window.DeckStore, was = { read: St.read, write: St.write };
+        const saved = { stakes: [{ id: 'l7', key: l1Planet.key, tier: 3, alloc: { [CU]: { 1: 6, 2: 2, 9: 1, x: 3, 3: 0 } }, procs: [] }, { id: 'l7o', key: l1Planet.key, tier: 3, alloc: { [CU]: 4 }, procs: [] }], fleets: [] };
+        St.read = (k, d) => (k === 'commandDeck.empire.v1' ? JSON.parse(JSON.stringify(saved)) : d); St.write = () => { };
+        try {
+            let click = null; const root = { innerHTML: '', addEventListener: (ty, fn) => { if (ty === 'click') click = fn; }, querySelector: () => null };
+            const t = new window.DeckEmpireTab(root, { se, empire, rc, rm });
+            const loaded = t.stakes.map(s => JSON.stringify(s.alloc));
+            if (!click) { t.root = root; t.bind(); }
+            t.render = () => { };
+            const btn = ds => ({ target: { closest: sel => (sel === Object.keys(ds).map(k => `[data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}]`)[0] ? { dataset: ds } : null) } });
+            click(btn({ alloc: `l7|${CU}|1`, t: '2' }));
+            click(btn({ extTier: `l7|${CU}|1` }));
+            return [loaded, JSON.stringify(t.stakes[0].alloc), t.pickTier.get('l7|' + CU)];
+        } finally { St.read = was.read; St.write = was.write; }
+    });
+    check('L7 Empire load: a saved tier map keeps tiers 1-5 with a count (9, x and a 0 dropped); an old-shape stake loads unchanged; a + click with data-t="2" adds a Tier 2 extractor; a T1 chip click picks Tier 1',
+        () => l7, [['{"copper-ore":{"1":6,"2":2}}', '{"copper-ore":4}'], '{"copper-ore":{"1":6,"2":3}}', 1]);
+    check('L6 the stake card: Copper Ore shows chips T1 x6, T2 x2, T3 and "Extraction Hub T2"; + at T1 and - - at T2 move only those stacks; an old-shape stake bumped with no tier stays {raw: n}',
+        () => l6, [true, true, true, true, '{"copper-ore":{"1":7,"2":2}}', '{"copper-ore":{"1":7}}', '{"copper-ore":3}']);
+
+    // ---- L8-L12: the review fix round (2026-12-07, tasks 11 and 14). Each was added because a mutant survived the
+    // suite at 275/0; the mutant each one catches is named in its comment.
+    const cardTab = () => Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, empire, rc, cov: { rows: [] }, intermediates: new Set(), zoneBadge: () => '', pickTier: new Map(), procTier: new Map(), save() { }, render() { } });
+    // L8 (item 1; mutant: cleanStake checks every stack at the stake's tier, `extractorFor(planet, x.raw, tier)`): a
+    // stack above the stake's tier is dropped at cleanStake's own entrance (fed directly: the load filter keeps 1-5, so
+    // a Tier 4 stack on a Tier 3 stake reaches it), listed in `above` by raw AND tier, and the raw's lower stacks stay.
+    // Through the Empire load, the card note names "1 Tier 4 Copper Ore extractor" with the tier reason and does not
+    // call Copper Ore removed; a raw with no deposit here (positive control) still gets the data note
+    const l8 = tryV(() => {
+        const p = l1Planet, lost = se.planets.flatMap(q => Array.from(q.deposits.keys())).find(r => !p.deposits.has(r));
+        const c = se.cleanStake(p, 3, { [CU]: { 2: 3, 4: 1 } }, []);
+        const St = window.DeckStore, was = { read: St.read, write: St.write };
+        const saved = { stakes: [{ id: 'l8', key: p.key, tier: 3, alloc: { [CU]: { 2: 3, 4: 1 } }, procs: [] }, { id: 'l8g', key: p.key, tier: 3, alloc: { [CU]: 2, [lost]: 3 }, procs: [] }], fleets: [] };
+        St.read = (k, d) => (k === 'commandDeck.empire.v1' ? JSON.parse(JSON.stringify(saved)) : d); St.write = () => { };
+        try {
+            const root = { innerHTML: '', addEventListener: () => { }, querySelector: () => null };
+            const t = new window.DeckEmpireTab(root, { se, empire, rc, rm }), a = t.stakes[0], g = t.stakes[1], cu = se.resName(CU);
+            return [JSON.stringify(c.alloc), JSON.stringify(c.above), c.gone, JSON.stringify(a.alloc),
+                (a.note || '').includes(`1 Tier 4 ${cu} extractor`), (a.note || '').includes('above this Tier 3 stake'), (a.note || '').includes(`${cu} (no deposit`), /game data changed/.test(a.note || ''),
+                JSON.stringify(g.alloc), (g.note || '').includes(`${se.resName(lost)} (no deposit or no extractor kit here in the current data)`), (g.note || '').includes(cu)];
+        } finally { St.read = was.read; St.write = was.write; }
+    });
+    check('L8 a saved Tier 3 stake {Copper Ore: {2: 3, 4: 1}}: cleanStake keeps {2: 3} and lists Copper Ore Tier 4 x1 in `above` (not `gone`); loaded, the note names "1 Tier 4 Copper Ore extractor" above this Tier 3 stake and never says Copper Ore went; a raw with no deposit here still gets the data note',
+        () => l8, ['{"copper-ore":{"2":3}}', '[{"raw":"copper-ore","t":4,"n":1}]', [], '{"copper-ore":{"2":3}}', true, true, false, false, '{"copper-ore":2}', true, false]);
+    // L9 (item 2a; mutant: hubs from processors at the stake's tier, `it.role === "extractor" ? it.b.tier : tier`): a
+    // lower-tier processor brings a processing hub of ITS tier; a stake-tier processor beside it lifts the hub to that tier
+    const l9 = tryV(() => {
+        const p = l1Planet, P = t => se.processable(p, 3).find(b => b.tier === t && se.layout(p, 3, {}, [b.id]).hubTier['processing-hub']);
+        const p1 = P(1), p3 = P(3), ht = procs => { const L = se.layout(p, 3, {}, procs); return [L.ok, L.processors, L.hubTier['processing-hub']]; };
+        return [ht([p1.id]), ht([p1.id, p3.id]), se.layout(p, 3, {}, [p1.id]).hubTier['storage-hub']];
+    });
+    check('L9 a Tier 3 stake with one Tier 1 processor (first that needs a processing hub) gets a Tier 1 processing hub; with a Tier 3 processor beside it, a Tier 3 hub; the storage hub stays Tier 3',
+        () => l9, [[true, 1, 1], [true, 2, 3], 3]);
+    // L10 (item 2c; mutant: bump keeps any tier >= 1, `t >= 1 ? t : s.tier`): bump with a tier above the stake's LANDS
+    // AT THE STAKE'S TIER (it is not refused); a tier below 1 does the same
+    const l10 = tryV(() => {
+        const t = cardTab(), s = { id: 'l10', key: l1Planet.key, tier: 3, alloc: { [CU]: { 1: 2 } }, procs: [] };
+        t.stakes = [s]; t.bump('l10', CU, 1, 4); const a1 = JSON.stringify(s.alloc); t.bump('l10', CU, 1, 0); return [a1, JSON.stringify(s.alloc)];
+    });
+    check('L10 bump with tier 4 on a Tier 3 stake {Copper Ore: {1: 2}} adds a Tier 3 extractor (the stake\'s tier), never a Tier 4 stack; tier 0 likewise',
+        () => l10, ['{"copper-ore":{"1":2,"3":1}}', '{"copper-ore":{"1":2,"3":2}}']);
+    // L11 (item 3; the pre-fix packAlloc keyed a plain object by raw): packAlloc on "__proto__" run on today's
+    // deck-model.js in a sandbox (so a failure cannot poison this process): the sandbox's ({})[3] stays undefined, the
+    // raw comes back as an own key, and the next ordinary call counts 2, not 2 + 5
+    const l11 = tryV(() => {
+        const vm = require('vm'), box = {}; box.window = box; vm.createContext(box);
+        vm.runInContext(require('fs').readFileSync(path.join(ROOT, 'CommandDeck/deck-model.js'), 'utf8'), box);
+        const pa = (st, tier) => box.CommandDeck.StakeEngine.prototype.packAlloc.call({}, st, tier);
+        const r1 = pa([{ raw: '__proto__', t: 3, n: 5 }], 3), leaked = vm.runInContext('({})[3]', box), r2 = pa([{ raw: CU, t: 3, n: 2 }], 3);
+        return [leaked === undefined, JSON.stringify(r1), JSON.stringify(r2), JSON.stringify(pa([{ raw: CU, t: 1, n: 2 }, { raw: CU, t: 3, n: 1 }], 3))];
+    });
+    check('L11 packAlloc([{raw: "__proto__", t: 3, n: 5}]) on deck-model.js (sandboxed) leaves ({})[3] undefined and returns {"__proto__": 5} as an own key; the next call {copper-ore T3 x2} returns 2; a tier map stays a map',
+        () => l11, [true, '{"__proto__":5}', '{"copper-ore":2}', '{"copper-ore":{"1":2,"3":1}}']);
+    // L12 (task 14 items 5 and 7): with no pick, a row whose stake tier holds no stack shows the highest tier that does
+    // (T1 x6 + T2 x2 on a Tier 3 stake: the stepper reads 2 on T2, the T2 chip selected); controls: a row with only
+    // stake-tier extractors and an empty row act on the stake's tier, and a pick still wins. The gauge counts 1
+    // extractor in the singular
+    const l12 = tryV(() => {
+        const t = cardTab(), card = (id, alloc) => t.stakeCard({ id, key: l1Planet.key, tier: 3, alloc, procs: [] }, null);
+        const step = (h, id) => { const m = h.match(new RegExp(`data-alloc="${id}\\|copper-ore\\|-1" data-t="(\\d)"[^>]*>−</button><b>(\\d+)</b>`)); return m ? [+m[1], +m[2]] : null; };
+        const on = (h, id) => { const m = h.match(new RegExp(`class="cd-xt-c on" data-ext-tier="${id}\\|copper-ore\\|(\\d)"`)); return m ? +m[1] : null; };
+        const mixed = card('m', { [CU]: { 1: 6, 2: 2 } }), top = card('s', { [CU]: { 3: 4 } }), none = card('e', {}), one = card('o', { [CU]: { 3: 1 } });
+        t.pickTier.set('k|' + CU, 1); const picked = card('k', { [CU]: { 1: 6, 2: 2 } });
+        return [step(mixed, 'm'), on(mixed, 'm'), step(top, 's'), step(none, 'e'), step(picked, 'k'), on(picked, 'k'), /<small>1 extractor · /.test(one), /<small>8 extractors · /.test(mixed), /\b1 extractors\b/.test(one)];
+    });
+    check('L12 the stake card with no pick: T1 x6 + T2 x2 on a Tier 3 stake -> stepper [T2, 2] and the T2 chip on; T3 x4 -> [T3, 4]; empty -> [T3, 0]; a T1 pick -> [T1, 6] and T1 on; gauge "1 extractor" / "8 extractors"',
+        () => l12, [[2, 2], 2, [3, 4], [3, 0], [1, 6], 1, true, true, false]);
+}
+
+// ---- N. the Empire tab on the chain engine (2026-12-07, task 18): the stake card's ceiling line, the + title and the
+// auto-fill note at the ceiling, no richness switch (a saved `richness` changes nothing), and the fallback line when the
+// chain's files did not load. The tab's three scripts (deck-store, deck-map, deck-empire) run in a vm box with a
+// localStorage stub, so a saved state is really loaded; --deck-src=<dir> loads them from <dir> instead (the NEGATIVE run
+// on the pre-change copies: (b) and (c) must FAIL there). Expectations: chainExp / compose above (chain rows + bodies
+// bundle, BigInt), never the engine's production()
+{
+    console.log('\n-- N. Empire tab on the chain: ceiling line, + title, auto-fill note, no richness switch, fallback line');
+    const vm = require('vm'), fs = require('fs');
+    const tryV = f => { try { return f(); } catch (e) { return null; } };
+    const arg = process.argv.find(a => a.startsWith('--deck-src=')), SRCDIR = arg ? path.resolve(arg.slice(11)) : path.join(ROOT, 'CommandDeck');
+    const CU = 'copper-ore', EXT = 'Ore Breaker - Copper Ore', W = 1024n, byKey = (a, b) => a.key.localeCompare(b.key);
+    const perH = v => Number(v) * 3600 / 1024;
+    function tabBox(saved) {
+        const bytes = saved === undefined ? {} : { 'commandDeck.settings.v1': JSON.stringify(saved) }, writes = [];
+        const box = { console, CommandDeck: window.CommandDeck, localStorage: { getItem: k => (Object.prototype.hasOwnProperty.call(bytes, k) ? bytes[k] : null), setItem: (k, v) => { writes.push([k, v]); } } };
+        box.window = box; vm.createContext(box);
+        ['deck-store.js', 'deck-map.js', 'deck-empire.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(SRCDIR, f), 'utf8'), box, { filename: f }));
+        box.writes = writes;
+        return box;
+    }
+    // the planets: Tier 5 copper stakes, first by key in the bodies bundle where 1 extractor is under the ceiling (U) and
+    // where the fewest extractors over it (kO, chainExp) still leave a slot for one more (O, so its + is enabled)
+    // (copper richness other than 1 on the chain, so a rate without the richness cannot pass N3)
+    const cuRichOf = p => { const b = CHAIN_IN.stakeBodies.bodies[p.system + '|' + p.name], i = cargoIx.get(crow(EXT, 5).extract[0].r); return b && b.r[i] != null ? Number(b.r[i]) : null; };
+    const cands = se.planets.filter(p => p.stakeable && p.deposits.has(CU) && se.extractorFor(p, CU, 5) && cuRichOf(p) !== null && cuRichOf(p) !== 1).sort(byKey);
+    const exp = (p, k) => { const c = compose(p, 5, k, EXT); return chainExp(p, 5, 'standard', [[c.rows[0], 1], [c.ex, k]]); };
+    const over = (p, k) => { const e = exp(p, k); return e.C !== null && e.N > e.C; };
+    const U = tryV(() => cands.find(p => { const e = exp(p, 1); return e.C !== null && e.N < e.C; }));
+    let kO = 0;
+    const O = tryV(() => cands.find(p => { for (let k = 1; k <= 7; k++) if (over(p, k)) { kO = k; return se.layout(p, 5, { [CU]: k + 1 }, []).ok; } return false; }));
+    const eU = tryV(() => exp(U, 1)), eO = tryV(() => exp(O, kO)), eO8 = tryV(() => exp(O, kO + 1));
+    const ST = () => [{ id: 'nU', key: U.key, tier: 5, alloc: { [CU]: 1 }, procs: [] }, { id: 'nO', key: O.key, tier: 5, alloc: { [CU]: kO }, procs: [] }];
+    const seFB = new StakeEngine(D.buildings, rm, D.planets, null), ENG = { chain: { se, empire }, fb: { se: seFB, empire: new Empire(seFB, rc, D.ships.ships) } };
+    // one visitor: saved state -> the strip, both stake cards, the ledger, the bill coverage and what a save writes back
+    function page(saved, eng) {
+        const box = tabBox(saved), STOP = {}, seen = {}, stakes = ST();
+        const base = { rc, stakes, fleets: [], ctx: { galaxy: GX }, items: () => prmItems, statsOf: () => null, intermediates: new Set(), zoneBadge: () => '', pickTier: new Map(), procTier: new Map() };
+        const tab = Object.assign(Object.create(box.DeckEmpireTab.prototype), base, { se: eng.se, empire: { ops: (s, f, o) => { seen.ops = o; return eng.empire.ops(s, f, o); }, coverage: (i, s, f, o) => { seen.cov = o; throw STOP; } } });
+        try { tab.render(); } catch (e) { if (e !== STOP) throw e; }
+        const ops = eng.empire.ops(stakes, [], seen.ops), cov = eng.empire.coverage(prmItems, stakes, [], Object.assign({}, seen.cov, { fleetPerSec: undefined }));
+        const t2 = Object.assign(Object.create(box.DeckEmpireTab.prototype), base, { se: eng.se, empire: eng.empire, cov }), src = new Map(cov.sources.map(x => [x.id, x]));
+        const out = { strip: box.DeckUI.settingsStrip({ faction: true }), cards: stakes.map(s => t2.stakeCard(s, src.get(s.id))), ledger: box.DeckEmpireMap.prototype.ledgerHTML.call({}, ops, cov), cov: JSON.stringify(cov.rows.map(r => [r.name, r.perHour, r.hours])), keys: Object.keys(box.DeckStore.s).sort() };
+        box.DeckStore.save(); out.written = box.writes.length ? Object.keys(JSON.parse(box.writes[box.writes.length - 1][1])).sort() : null;
+        // the whole render (the fallback line sits right under the strip)
+        const root = { innerHTML: '', querySelector: () => null, addEventListener() { } };
+        out.render = (f => { try { return f(); } catch (e) { return 'RENDER THREW ' + e.message; } })(() => { Object.assign(Object.create(box.DeckEmpireTab.prototype), base, { se: eng.se, empire: eng.empire, rm, root, map: null, open: {}, add: { q: '' }, ctx: { galaxy: GX, research }, renderGoalResults() { }, renderPlanetResults() { } }).render(); return root.innerHTML; });
+        out.box = box; out.opts = [seen.ops, seen.cov].map(o => Object.keys(o || {}).sort().join(','));
+        return out;
+    }
+    const safe = (s, e) => { try { return page(s, e); } catch (x) { return { error: String(x && x.message || x) }; } };
+    const F = safe(undefined, ENG.chain), RF = safe({ richness: false, faction: 'ustur' }, ENG.chain), RT = safe({ richness: true }, ENG.chain);
+    const FB = safe(undefined, ENG.fb), FBR = safe({ richness: false }, ENG.fb);
+    [F, FB].forEach(x => { if (/^RENDER THREW/.test(x.render || '')) console.log('      ' + x.render); });
+    const num = F.box ? F.box.DeckUI.num : String, txt = h => String(h || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const ceil = h => { const m = /<p class="cd-ceil[^"]*" data-ceil="(\w+)" data-ceil-c="(\d+)" data-ceil-n="(\d+)" data-ceil-x="(\d+)">(.*?)<\/p>/.exec(h || ''); return m ? { k: m[1], c: m[2], n: m[3], x: m[4], t: txt(m[5]) } : null; };
+    console.log(`      (U ${U && U.name}: N ${eU && eU.N} < C ${eU && eU.C}; O ${O && O.name} with ${kO}: N ${eO && eO.N} > C ${eO && eO.C}, capped ${eO && eO.T})`);
+    // (a) the ceiling line, both sides
+    const cU = ceil(F.cards && F.cards[0]), cO = ceil(F.cards && F.cards[1]);
+    check('N1 (a) under the ceiling: data-ceil under with the module integers C / N / capped = chainExp\'s, and "Raw extraction X of Y per hour - room for Z more" from them',
+        () => [cU && cU.k, cU && [cU.c, cU.n, cU.x].join('/'), cU && cU.t],
+        ['under', eU && [eU.C, eU.N, eU.T].join('/'), eU && `Raw extraction ${num(perH(eU.T))} of ${num(perH(eU.C))} per hour - room for ${num(perH(eU.C - eU.T))} more.`]);
+    check('N2 (a) over the ceiling: "At this planet\'s Tier 5 ceiling: C per hour. The extractors would make N; every raw is scaled to its share (P %). Another extractor adds nothing but rounding."',
+        () => [cO && cO.k, cO && [cO.c, cO.n, cO.x].join('/'), cO && cO.t],
+        ['at', eO && [eO.C, eO.N, eO.T].join('/'), eO && `At this planet's Tier 5 ceiling: ${num(perH(eO.C))} per hour. The extractors would make ${num(perH(eO.N))}; every raw is scaled to its share (${num(100 * Number(eO.T) / Number(eO.N), 1)} %). Another extractor adds nothing but rounding.`]);
+    // the copper row: richness = the bundle's value, rate = one T5 extractor on THIS planet (floor(rate.raw x richInt / 2^48) / 1,024 s)
+    const rowOf = h => { const m = /<span class="rk">×([^<·]+?)(?: · cult\.)?<\/span><span class="rt"[^>]*>([^<]+) \/ s<\/span>/.exec(String(h || '').split('cd-alloc-row').find(x => />Copper Ore</.test(x)) || ''); return m ? [m[1].trim(), m[2].trim()] : null; };
+    const rowWant = p => { const b = CHAIN_IN.stakeBodies.bodies[p.system + '|' + p.name], v = b.r[cargoIx.get(crow(EXT, 5).extract[0].r)]; return [num(typeof v === 'string' ? Number(BigInt(v)) / 2 ** 48 : Number(v)), num(Number(ps1024(crow(EXT, 5).extract[0].ps) * richBig(v) / Q48) / 1024)]; };
+    check('N3 (a) the Copper Ore row of both cards: richness = the bodies bundle\'s value, rate = one Tier 5 extractor here (chain rate.raw x richness, BigInt) per second',
+        () => [rowOf(F.cards && F.cards[0]), rowOf(F.cards && F.cards[1])], [tryV(() => rowWant(U)), tryV(() => rowWant(O))]);
+    // the bundle and the export agree on every planet's richness today (0 of the stakeable planet-raw pairs differ), so a
+    // card showing the export's figure would pass N3: an engine on a bundle copy with U's copper at 3.1 must show 3.1
+    const n3b = tryV(() => {
+        const SBx = JSON.parse(JSON.stringify(CHAIN_IN.stakeBodies)), i = cargoIx.get(crow(EXT, 5).extract[0].r);
+        SBx.bodies[U.system + '|' + U.name].r[i] = 3.1;
+        const seX = new StakeEngine(D.buildings, rm, D.planets, { stakeChain: CHAIN_IN.stakeChain, stakeBodies: SBx, StakeOutput: CHAIN_IN.StakeOutput });
+        const t = Object.assign(Object.create(F.box.DeckEmpireTab.prototype), { se: seX, empire: new Empire(seX, rc, D.ships.ships), rc, cov: { rows: [] }, intermediates: new Set(), zoneBadge: () => '', pickTier: new Map(), procTier: new Map() });
+        return [rowOf(t.stakeCard({ id: 'x', key: U.key, tier: 5, alloc: { [CU]: 1 }, procs: [] }, null)), U.deposits.get(CU).richness];
+    });
+    check('  N3b on a bundle copy with this planet\'s copper at 3.1 (the export says otherwise): the row shows x3.1 and 3.1 x the chain rate',
+        () => n3b, [[num(3.1), num(Number(ps1024(crow(EXT, 5).extract[0].ps) * richBig(3.1) / Q48) / 1024)], tryV(() => U.deposits.get(CU).richness)]);
+    // (b) a saved richness changes nothing
+    const same = (a, b) => ['strip', 'cards', 'ledger', 'cov'].map(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+    check('N4 (b) saved richness false / true: strip, both cards, ledger and coverage equal a fresh state, on the chain engine and on the fallback engine',
+        () => [RF.error || same(RF, F), RT.error || same(RT, F), FBR.error || same(FBR, FB)], [[true, true, true, true], [true, true, true, true], [true, true, true, true]]);
+    check('  the settings object keeps no richness key and a save writes none back (faction is kept: positive control)',
+        () => [RF.keys && RF.keys.includes('richness'), RF.written && RF.written.includes('richness'), RF.written && RF.written.includes('faction')], [false, false, true]);
+    check('  the options render() hands ops() and coverage() carry no richness (galaxy / fleetPerSec are there: positive control)',
+        () => RF.opts, ['galaxy,stats', 'fleetPerSec']);
+    // (c) no switch on the strip
+    check('N5 (c) the rendered strip (fresh and saved richness false) has no data-richness, no checkbox and no word "richness"; positive control: it holds data-faction',
+        () => [F.strip, RF.strip].map(h => [/data-richness/.test(h || ''), /type="checkbox"/.test(h || ''), /richness/i.test(txt(h)), /data-faction=/.test(h || '')]), [[false, false, false, true], [false, false, false, true]]);
+    check('  no Empire-tab source says the richness is assumed or renders the switch (deck-store, deck-empire, deck-map)',
+        () => ['deck-store.js', 'deck-empire.js', 'deck-map.js'].map(f => { const s = fs.readFileSync(path.join(SRCDIR, f), 'utf8'); return /data-richness|setRichness|Multiply stake output|richness \(assumed/i.test(s); }), [false, false, false]);
+    // (d) the fallback: one visible line, no ceiling line; on chain neither
+    check('N6 (d) engine without the chain files: the render holds the fallback line once and the cards no ceiling line; on chain: no fallback line, a ceiling line on both cards; positive control: both whole renders hold the strip and the stake cards',
+        () => [FB.render && (FB.render.match(/data-fallback/g) || []).length, FB.render && /export's base figures/.test(txt(FB.render)), (FB.cards || []).map(h => /data-ceil/.test(h)), F.render && /data-fallback/.test(F.render), (F.cards || []).map(h => /data-ceil=/.test(h)), [F, FB].map(x => /data-strip/.test(x.render || '') && /class="cd-stake/.test(x.render || ''))],
+        [1, true, [false, false], false, [true, true], [true, true]]);
+    // the fallback's figures really are base: U's one T5 copper extractor makes the export's rate x 1 (U's richness is
+    // 2.3, so a richness-multiplied figure fails), shown in the row's total
+    const otOf = h => { const m = /<span class="ot">([^<]*)<\/span>/.exec(String(h || '').split('cd-alloc-row').find(x => />Copper Ore</.test(x)) || ''); return m ? m[1] : null; };
+    check('  N6b fallback card: the Copper Ore row total of the 1-extractor stake = the export\'s T5 rate per second, no richness (U\'s export richness is not 1: control)',
+        () => [otOf(FB.cards && FB.cards[0]), tryV(() => U.deposits.get(CU).richness !== 1)], [tryV(() => num(seFB.extractorFor(U, CU, 5).resourceExtractionRate[CU]) + ' / s'), true]);
+    // (e) the + at the ceiling: enabled, its title says what one more adds (chainExp with 8 vs 7)
+    const plus = h => { const m = /<button type="button" data-alloc="nO\|copper-ore\|1" data-t="5" ([^>]*)>/.exec(h || ''); return m ? [/\bdisabled\b/.test(m[1]), (/title="([^"]*)"/.exec(m[1]) || [])[1] || null] : null; };
+    const gainO = eO8 && eO ? eO8.T - eO.T : null;
+    check('N7 (e) + on the over-ceiling copper row is enabled and titled "...one more Tier 5 Copper Ore extractor adds <nothing | only X per hour (rounding)>..." (X from chainExp 8 vs 7); the under-ceiling + has no such title',
+        () => [plus(F.cards && F.cards[1]), /adds (nothing|only)/.test((plus(F.cards && F.cards[0]) || [])[1] || '')],
+        [[false, gainO == null ? null : `At this planet's ceiling: one more Tier 5 Copper Ore extractor adds ${gainO > 0n ? `only ${num(perH(gainO))} per hour (rounding)` : 'nothing'} to the stake's raw output.`], false]);
+    // auto-fill on the over-ceiling planet stops at the ceiling and says how many slots it left
+    const fill = tryV(() => {
+        const box = F.box, t = Object.assign(Object.create(box.DeckEmpireTab.prototype), { se, empire, rc, cov: { rows: [{ name: 'Copper Ore', perHour: 0 }] }, intermediates: new Set(), zoneBadge: () => '', pickTier: new Map(), procTier: new Map() });
+        const s = { id: 'nF', key: O.key, tier: 5, alloc: {}, procs: [] }; t.refill(s);
+        const k = s.alloc[CU] || 0, c = compose(O, 5, k, EXT), h = t.stakeCard(s, null);
+        s.alloc = { [CU]: Math.max(0, k - 1) }; const gone = /data-fill-note/.test(t.stakeCard(s, null));
+        return { k, capped: exp(O, k).N > exp(O, k).C, prevUnder: !(exp(O, k - 1).N > exp(O, k - 1).C), note: txt((/<p class="rx-note" data-fill-note>(.*?)<\/p>/.exec(h) || [])[1]), free: se.slots[5] - c.used, gone };
+    });
+    check('N8 auto-fill on the over-ceiling planet: stops at the first extractor count over the ceiling and says "Auto-fill stopped at the ceiling: N slots free." (N = the chain\'s stake slots - the composed layout); the note goes once the stake changes',
+        () => fill && [fill.capped, fill.prevUnder, fill.note, fill.gone], [true, true, fill && `Auto-fill stopped at the ceiling: ${fill.free} slot${fill.free === 1 ? '' : 's'} free.`, false]);
 }
 
 console.log(`\n${pass} PASS, ${fail} FAIL, ${pend} PENDING${SABOTAGE ? ' (sabotage run: failures are expected)' : ''}`);

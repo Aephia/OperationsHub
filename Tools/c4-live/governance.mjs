@@ -56,7 +56,9 @@ const GOV_CONCURRENCY = 4; // the z.ink endpoint is shared and rate-limited (the
 
 // Shape version of the emitted block. collector.mjs drops a persisted block of another shape instead of
 // re-serving it. Bump it whenever a field is added, removed or changes meaning.
-export const GOV_SHAPE = 1;
+// 2 (2026-12-07): contributors[].units / res / rows and mod.contributors count funding receipts only (consumed 1);
+// refunded / refundedRes added. A stored v1 block (refunds counted as contributions) is dropped, not re-served.
+export const GOV_SHAPE = 2;
 
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const DEFAULT_FEES = { craft: 10000, mkt: 0, local: 0, dist: 0 }; // the kit's constant default (democracy-history.js)
@@ -154,7 +156,7 @@ export function buildGov(rowsByType, takenAt, cargoNames) {
       lvl: N(g.governanceLevel),
       on,                                             // 1 = the system's Democracy history is enabled (votes set the fees)
       mod: pj ? { inst: N(pj.installed), at: N(pj.installedAt) || (st ? N(st.installedAt) : 0), funded: pj.funded.map(N), need: pj.configured.map(N),
-        contributors: new Set(cs.map((c) => String(c.profile))).size } : null,
+        contributors: new Set(cs.filter((c) => Number(c.consumed) === 1).map((c) => String(c.profile))).size } : null, // funding receipts only (see contributors below)
       fees: feesNow,                                  // bps, in force (see above)
       src,
       power: N(powerB),                               // voting power eligible in this system now
@@ -177,20 +179,36 @@ export function buildGov(rowsByType, takenAt, cargoNames) {
   }
   top.sort((a, b) => (b.pb > a.pb ? 1 : b.pb < a.pb ? -1 : 0));
   // contributors: one row per profile + system, summed over the module's resources; res = the same units split by
-  // resource (resourceIndex = the position in the module policy's resource list), in the order of the bill
+  // resource (resourceIndex = the position in the module policy's resource list), in the order of the bill.
+  // Only a receipt with consumed === 1 funds the project. Read 2026-12-07: the sum of quantity over consumed === 1
+  // receipts equalled project.funded[i] on 49 of 49 project-resources (7 projects, the not-installed one included -
+  // its receipts are consumed 1 too), and summing every receipt broke it once: Pergamos Alloy Frame 4720 vs 2360. The
+  // one consumed === 2 receipt (lpEarned 0) is a delivery the program refunded (refundGovernanceModuleContribution);
+  // the program keeps it as a replay guard. It is shown as refunded / refundedRes (units, bill order), never counted.
+  // Any other consumed value (never seen) is neither counted nor shown - one row degrades, the read does not fail.
+  const FUNDS = 1, REFUNDED = 2;
+  const used = (c) => { const v = Number(c.consumed); return v === FUNDS ? FUNDS : v === REFUNDED ? REFUNDED : 0; };
   const cmap = new Map();
   for (const [sys, pjs] of projects) for (const pj of pjs) for (const c of contribs.get(String(pj.address)) || []) {
     const k = String(c.profile) + '|' + sys;
-    const r = cmap.get(k) || cmap.set(k, { p: String(c.profile), sys, lp: 0n, units: 0n, rows: 0, res: new Map() }).get(k);
-    r.lp += B(c.lpEarned); r.units += B(c.quantity); r.rows++;
-    const ri = N(c.resourceIndex);
-    r.res.set(ri, (r.res.get(ri) || 0n) + B(c.quantity));
+    const r = cmap.get(k) || cmap.set(k, { p: String(c.profile), sys, lp: 0n, units: 0n, rows: 0, res: new Map(), refunded: 0n, refundedRes: new Map() }).get(k);
+    r.lp += B(c.lpEarned);
+    const u = used(c);
+    if (u === 0) continue;
+    const ri = N(c.resourceIndex), q = B(c.quantity);
+    if (u === FUNDS) { r.units += q; r.rows++; r.res.set(ri, (r.res.get(ri) || 0n) + q); }
+    else { r.refunded += q; r.refundedRes.set(ri, (r.refundedRes.get(ri) || 0n) + q); }
   }
   const resOf = (m) => [...m.entries()].sort((a, b) => a[0] - b[0]).map(([i, q]) => {
     const o = { id: modPol && modPol.resourceIds[i] !== undefined ? N(modPol.resourceIds[i]) : 0, q: N(q) };
     const n = o.id ? nameOf(cargoNames, o.id) : undefined; if (n !== undefined) o.n = n; return o;
   });
-  const contributors = [...cmap.values()].sort((a, b) => (b.lp > a.lp ? 1 : b.lp < a.lp ? -1 : 0)).map((r) => ({ ...r, lp: N(r.lp), units: N(r.units), res: resOf(r.res) }));
+  // a profile whose every receipt was refunded (or odd) funded nothing: not a contributor
+  const contributors = [...cmap.values()].filter((r) => r.rows > 0).sort((a, b) => (b.lp > a.lp ? 1 : b.lp < a.lp ? -1 : 0)).map((r) => {
+    const o = { p: r.p, sys: r.sys, lp: N(r.lp), units: N(r.units), rows: r.rows, res: resOf(r.res) };
+    if (r.refunded > 0n) { o.refunded = N(r.refunded); o.refundedRes = resOf(r.refundedRes); }
+    return o;
+  });
   return {
     at: takenAt, day: N(day), voteEpoch: N(voteEpoch), voteEpochSecs: govs.length ? N(govs[0].voteEpochDurationSecs) : null,
     v: GOV_SHAPE,

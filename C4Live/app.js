@@ -40,7 +40,9 @@
     const AUTO_FAIL_KEY = 'c4.autoread.failed.at';
     // The saved copy carries this version as its own entry. Another (or no) version = the copy is discarded on open and the
     // visitor starts clean (loading screen, full read). Set to the release date when the chain or its files change shape.
-    const DATA_VERSION = '20261120';
+    // 20261207: the read gained points spent / node costs, and the governance block stopped counting refunded receipts
+    // (a saved copy from before showed 4,720 Alloy Frame at Pergamos until the visitor pressed Refresh)
+    const DATA_VERSION = '20261207';
     const VERSION_KEY = 'data-version.json';
     let saved = null;                     // public site: Map of file name -> JSON text from the last good read
     const RELOAD_MS = 5 * 60 * 1000;
@@ -119,7 +121,7 @@
     function loadCollector() {
         return S.collectorP || (S.collectorP = new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'c4-collect.js?v=437db73709';
+            s.src = 'c4-collect.js?v=cbdecc3c75';
             s.onload = resolve;
             s.onerror = () => { S.collectorP = null; reject(new Error('c4-collect.js failed to load')); };
             document.head.append(s);
@@ -1403,7 +1405,7 @@
     function openOwner(p) {
         // the drawer always shows the whole owner, whatever the faction filter
         const o = S.all.owners.find(x => x.p === p);
-        if (!o) { const r0 = (S.ident && S.ident.get(p)) || null; openDrawer('owner', p, `<div class="kind">Owner</div><h2><span class="c4-dname">${ownerLabel(p)}</span></h2>${identRows(p, r0, false)}${meRow(p)}${dacRow(p)}<p class="c4-verdict">This profile owns no fleet in the latest snapshot.</p>${(S.latest.stakes || []).some(k => k.o === p) ? invBtn(p) : ''}${r0 ? wealthSection(r0) : ''}`); return; }
+        if (!o) { const r0 = (S.ident && S.ident.get(p)) || null; openDrawer('owner', p, `<div class="kind">Owner</div><h2><span class="c4-dname">${ownerLabel(p)}</span></h2>${identRows(p, r0, false)}${meRow(p)}${dacRow(p)}<p class="c4-verdict">This profile owns no fleet in the latest snapshot.</p>${(S.latest.stakes || []).some(k => k.o === p) ? invBtn(p) : ''}${r0 ? wealthSection(r0) : ''}${(S.latest.owners || []).some(x => x && x.p === p) ? researchSection(p) : ''}`); return; }
         const t0 = S.latest.generatedAt;
         const minerRank = S.all.mining.owners.findIndex(x => x.p === p) + 1;
         o.minerCount = S.all.mining.miningOwners;
@@ -1433,8 +1435,15 @@
             ${stakeList}
             <div class="c4-dsec"><span>Mining by resource</span></div><div class="c4-anim-in">${mining}</div>
             <div class="c4-dsec"><span>Careers (XP)</span></div><div class="c4-anim-in">${xp}</div>
+            ${o.npc ? '' : researchSection(p)}
             <div class="c4-dsec"><span>Combat history</span></div><div class="c4-anim-in">${combat}</div>
             <div class="c4-dsec"><span>${LOCAL ? 'Trend (hourly)' : 'Trend'}</span></div><div class="c4-anim-in">${sparks}</div>`);
+    }
+    // research points per track + the picks, from the collector's raw owner record (the aggregated owner has no nodes)
+    function researchSection(p) {
+        const lat = S.latest || {};
+        const raw = (lat.owners || []).find(x => x && x.p === p) || null;
+        return `<div class="c4-dsec"><span>Research points</span></div><div class="c4-anim-in">${M.researchPointsHtml(M.ownerResearchPoints(raw, lat.research), { earned: M.councilEarnedDiffers(lat.owners) })}</div>`;
     }
     function spark(v) {
         const W = 200, H = 26, mn = Math.min(...v), mx = Math.max(...v), r = mx - mn || 1;

@@ -125,6 +125,12 @@ server.listen(0, '127.0.0.1', async () => {
         check('browser read agrees with the Node collector (fleets within 20 %)', ratio > 0.8 && ratio < 1.2, [latest.fleets.length, node.latest && node.latest.fleets.length]);
         const named = (latest.owners || []).filter(o => o.name).length;
         check('Buffer stand-in decoded real owner names', named > (latest.owners || []).length * 0.5, [named, (latest.owners || []).length]);
+        // research points (2026-12-07): the bundle carries owner.xp[k].sp, rankSp, rankEarned and research.nodes[].c
+        const readOwners = (latest.owners || []).filter(o => o.xp);
+        const ptsOk = readOwners.filter(o => Number.isSafeInteger(o.rankSp) && Number.isSafeInteger(o.rankEarned) && Object.values(o.xp).every(x => Number.isSafeInteger(x.sp) && x.sp >= 0 && x.sp <= x.lvl)).length;
+        check('research points: every read owner has spent per track (<= level) and council earned', readOwners.length > 20 && ptsOk === readOwners.length, [ptsOk, readOwners.length]);
+        const rn = (latest.research && latest.research.nodes) || [];
+        check('research points: every catalogue node has a cost per tree, aligned with its trees', rn.length > 20 && rn.every(n => Array.isArray(n.c) && n.c.length === n.t.length && n.c.every(v => Number.isSafeInteger(v) && v >= 0)) && rn.some(n => n.c.some(v => v > 0)), [rn.length]);
         check('wealth still priced from the shipped price file', !!latest.ref, Object.keys(latest));
         const b1 = await button(first.page);
         check('fresh data: Refresh waits out the cooldown', b1 && b1.disabled && /Refresh in/.test(b1.text), b1);

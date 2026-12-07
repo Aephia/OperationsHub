@@ -71,6 +71,12 @@ const build = (f, lat, ev) => { lat = lat || L; ev = ev || E;
 // C4_ONLY=chain-update: only block [19] (public mode: data version, chain-update check on open, automatic refresh of an
 // old copy; headless Chromium with a stubbed store and a stubbed collector, ~1-2 min)
 // C4_ONLY=v7-fixes: only the v7 fix scenarios [17c] of [14] (wallet chip, hull names, stopped chip, deep-space Hot spots)
+// C4_ONLY=points: only block [20] (research points in the owner drawer, no browser, ~1 s)
+if (process.env.C4_ONLY === 'points') {
+    setImmediate(() => { try { researchPointsChecks(); } catch (e) { check('[20] research points checks ran without throwing', false, String(e && e.stack || e).split('\n')[0]); }
+        console.log(`\n${pass} passed, ${fail} failed  (C4_ONLY=points)`); process.exit(fail ? 1 : 0); });
+    return;
+}
 if (process.env.C4_ONLY === 'resource' || process.env.C4_ONLY === 'resource-page' || process.env.C4_ONLY === 'chain-update' || process.env.C4_ONLY === 'v7-fixes') {
     (async () => { if (process.env.C4_ONLY === 'resource') await resourceChecks(); else if (process.env.C4_ONLY === 'chain-update') await chainUpdateChecks(); else await browserLayout(); console.log(`\n${pass} passed, ${fail} failed  (C4_ONLY=${process.env.C4_ONLY})`); process.exit(fail ? 1 : 0); })()
         .catch(e => { console.log('FAIL [18] could not run: ' + (e && e.stack || e)); process.exit(1); });
@@ -449,6 +455,7 @@ else (() => {
     await crossImplHotSpots();
     try { dacChecks(); } catch (e) { check('[16] DAC checks ran without throwing', false, String(e).split('\n')[0]); }
     try { await resourceChecks(); } catch (e) { check('[18] Resource tab checks ran without throwing', false, String(e).split('\n')[0]); }
+    try { researchPointsChecks(); } catch (e) { check('[20] research points checks ran without throwing', false, String(e && e.stack || e).split('\n')[0]); }
 
     try { await chainUpdateChecks(); } catch (e) { check('[19] chain update checks ran without throwing', false, String(e && e.stack || e).split('\n')[0]); }
     await browserLayout();
@@ -1647,8 +1654,168 @@ function conquestChecks(parsedDacs) {
         (sys, x, y) => `Deep space ${Math.round(x)}, ${Math.round(y)}`);
 }
 
+// ---------------------------------------------------------------------------------------------------------------- [20]
+// Research points in the owner drawer (2026-12-07, owner: "my council and skill points I have picks in"). The model
+// (C4Model.ownerResearchPoints / researchPointsHtml) against figures computed HERE from the read's raw fields:
+// level = owner.rank / owner.xp[c].lvl, spent = owner.rankSp / owner.xp[c].sp, free = level - spent (null when either is
+// missing or the difference is negative), picks = research.nodes in catalogue order whose t lists the track and whose
+// id is in owner.nodes. When the read does not carry rankSp / sp / c yet, they are SYNTHESISED here from
+// Data/c4-live/config/research_catalog.json (c = xpCosts[].costRaw per tree; spent = the sum of the picked nodes' costs)
+// and the output says so. Negative controls are source mutants of c4-ui-model.js run in a vm (exactly one hit each).
+// C4_ONLY=points runs this block alone (~1 s).
+function pointsRead(lat) {   // (no top-level const here: C4_ONLY=points returns before this line runs)
+    const PT_CAT = { 'council-rank': 'councilRank', 'data-runner': 'dataRunner', pilot: 'pilot', mining: 'mining', building: 'building', crafting: 'crafting', combat: 'combat' };
+    const research = JSON.parse(JSON.stringify(lat.research || { nodes: [] }));
+    const owners = JSON.parse(JSON.stringify(lat.owners || []));
+    const carries = research.nodes.some(n => Array.isArray(n.c)) && owners.some(o => o.rankSp != null || (o.xp && Object.values(o.xp).some(x => x && x.sp != null)));
+    if (carries) return { research, owners, synth: false };
+    const cat = readJson('config/research_catalog.json', null);
+    if (!cat || !Array.isArray(cat.rows)) return null;
+    const byId = new Map(cat.rows.map(r => [r.id, r]));
+    for (const n of research.nodes) { const r = byId.get(n.id); n.c = n.t.map(t => { const x = r && (r.xpCosts || []).find(q => PT_CAT[q.category] === t); return x ? Number(x.costRaw) : null; }); }
+    const nb = new Map(research.nodes.map(n => [n.id, n]));
+    for (const o of owners) {
+        if (!Array.isArray(o.nodes)) continue;
+        const sum = key => o.nodes.reduce((s, id) => { const n = nb.get(id); const i = n ? n.t.indexOf(key) : -1; return s + (i >= 0 && n.c[i] != null ? n.c[i] : 0); }, 0);
+        o.rankSp = sum('councilRank');
+        if (o.xp) for (const c of M.CAREERS) if (o.xp[c]) o.xp[c].sp = sum(c);
+    }
+    return { research, owners, synth: true };
+}
+function pointsByHand(o, research) {
+    const keys = ['councilRank'].concat(M.CAREERS);
+    const num = v => (v == null || v === '' || !isFinite(+v)) ? null : +v;
+    return keys.map(key => {
+        const lvl = num(key === 'councilRank' ? o.rank : o.xp && o.xp[key] && o.xp[key].lvl);
+        const spent = num(key === 'councilRank' ? o.rankSp : o.xp && o.xp[key] && o.xp[key].sp);
+        // measured 2026-12-07 (task #27): a career holds its level in points, the council its points EARNED (rankEarned)
+        const have = key === 'councilRank' ? num(o.rankEarned) : lvl;
+        const free = have != null && spent != null && have - spent >= 0 ? have - spent : null;
+        const picks = Array.isArray(o.nodes) ? research.nodes.filter(n => o.nodes.includes(n.id) && n.t.includes(key)).map(n => n.n) : null;
+        return { key, lvl, spent, free, picks };
+    });
+}
+function modelVariant(find, repl) {   // c4-ui-model.js with one exact replacement, loaded in a fresh vm context
+    const src = fs.readFileSync(path.join(PAGE_DIR || path.join(ROOT, 'C4Live'), 'c4-ui-model.js'), 'utf8');
+    const hits = src.split(find).length - 1;
+    if (hits !== 1) return { hits };
+    const box = { module: { exports: {} }, console };
+    require('vm').runInNewContext(src.replace(find, repl), box);
+    return { hits, M: box.module.exports };
+}
+function researchPointsChecks() {
+    console.log('\n[20] Research points in the owner drawer (ownerResearchPoints / researchPointsHtml)');
+    // C4_POINTS_READ=<latest.json>: take the read for this block from another file (e.g. a fresh collector read that
+    // carries rankSp / sp / c / rankEarned before Data/c4-live/latest.json does)
+    const src = process.env.C4_POINTS_READ ? JSON.parse(fs.readFileSync(path.resolve(process.env.C4_POINTS_READ), 'utf8')) : L;
+    if (process.env.C4_POINTS_READ) console.log('  NOTE read from C4_POINTS_READ=' + process.env.C4_POINTS_READ);
+    const R = pointsRead(src);
+    if (!R) { check('[20] point data: the read carries sp / c or research_catalog.json can synthesise them', false, 'neither'); return; }
+    console.log(R.synth ? '  NOTE spent (rankSp / sp) and node costs (c) are SYNTHESISED from config/research_catalog.json - this read does not carry them' : '  NOTE the read carries rankSp / sp / c');
+    const withNodes = R.owners.filter(o => Array.isArray(o.nodes));
+    const o = withNodes.slice().sort((a, b) => b.nodes.length - a.nodes.length || (a.p < b.p ? -1 : 1))[0];
+    if (!o) { check('[20] an owner with picks exists', false); return; }
+    const exp = pointsByHand(o, R.research);
+    const testA = MM => {
+        const rp = MM.ownerResearchPoints(o, R.research);
+        const bad = [];
+        if (rp.tracks.length !== 7 || rp.tracks[0].key !== 'councilRank') bad.push('track order');
+        exp.forEach((e, i) => { const t = rp.tracks[i] || {};
+            for (const k of ['lvl', 'spent', 'free']) if (t[k] !== e[k]) bad.push(`${e.key}.${k} ${t[k]} vs ${e[k]}`);
+            const names = (t.picks || []).map(p => p.n);
+            if (JSON.stringify(names) !== JSON.stringify(e.picks)) bad.push(`${e.key}.picks ${names.length} vs ${e.picks.length}`);
+        });
+        return bad;
+    };
+    const badA = testA(M);
+    const freeTracks = exp.filter(e => e.free != null && e.spent > 0).length;
+    check(`(a) owner with the most picks (${o.nodes.length}): level / spent / free / picks per track = by hand; ${exp.map(e => `${e.key} ${e.lvl}/${e.spent}/${e.free == null ? '-' : e.free}/${e.picks.length}`).join(', ')}`, !badA.length && freeTracks > 0, badA.slice(0, 4).join('; ') || (freeTracks ? '' : 'no track with spent > 0 and a free value: the free rule is not exercised'));
+    // the rendered row numbers equal the same figures, and the "points to spend" mark sits exactly on free > 0
+    const html = M.researchPointsHtml(M.ownerResearchPoints(o, R.research));
+    const rowRe = /<(summary|div) class="c4-rp-r( c4-rp-has)?"[^>]*><span class="l">([^<]*)<\/span><span>([^<]*)<\/span><span>([^<]*)<\/span><span class="c4-rp-free"[^>]*>([^<]*)<\/span><span>([^<]*)<\/span>/g;
+    const rows = [...html.matchAll(rowRe)];
+    const n0 = v => v == null ? '-' : M.fmt(v, 0);
+    const badH = rows.length !== 7 ? [`${rows.length} rows`] : rows.map((m, i) => { const e = exp[i];
+        return m[4] === n0(e.lvl) && m[5] === n0(e.spent) && m[6] === n0(e.free) && m[7] === n0(e.picks.length) && !!m[2] === (e.free > 0) ? '' : `${e.key}: ${m.slice(2, 8).join('|')}`; }).filter(Boolean);
+    check('(a) markup: 7 track rows carry level / spent / free / picks and the points-to-spend mark only where free > 0', !badH.length && exp.some(e => e.free > 0), badH.slice(0, 3).join('; '));
+    // a long list (> 6) is collapsed; a short one (here: the same owner holding only 2 of its council picks) is open
+    const longT = exp.find(e => e.picks.length > 6);
+    const shortIds = R.research.nodes.filter(n => o.nodes.includes(n.id) && n.t.length === 1 && n.t[0] === 'councilRank').slice(0, 2).map(n => n.id);
+    const htmlShort = M.researchPointsHtml(M.ownerResearchPoints({ ...o, nodes: shortIds }, R.research));
+    const openRe = lab => new RegExp(`<details class="c4-rp-t" open><summary[^>]*><span class="l">${lab}<`);
+    const closedRe = lab => new RegExp(`<details class="c4-rp-t"><summary[^>]*><span class="l">${lab}<`);
+    check('(3) a long pick list is collapsed with its count on the row, a short one open', !!longT && closedRe(M.POINT_LABEL[longT.key]).test(html) && !openRe(M.POINT_LABEL[longT.key]).test(html)
+        && shortIds.length === 2 && openRe('Council rank').test(htmlShort), `long ${longT && longT.key} (${longT && longT.picks.length}), short council with ${shortIds.length}`);
+    // negative control (spec): free = level instead of level - spent must FAIL (a)
+    const mf = modelVariant('else free = have - spent;', 'else free = have;');
+    check('(a) negative control: free = level (spent ignored) FAILS the check', mf.hits === 1 && testA(mf.M).length > 0, mf.hits !== 1 ? `${mf.hits} hits` : testA(mf.M).slice(0, 2).join('; '));
+    const mo = modelVariant('held.has(n.id) && n.t.includes(key)', 'held.has(n.id)');
+    check('(a) negative control: picks not filtered by track FAILS the check', mo.hits === 1 && testA(mo.M).length > 0, mo.hits !== 1 ? `${mo.hits} hits` : '');
+    // council (task #27): free = rankEarned - rankSp; without rankEarned "-" and never rank - rankSp
+    const cE = { ...o, rank: 10, rankEarned: 13, rankSp: 9 }, cN = { ...o, rank: 10, rankSp: 9 }; delete cN.rankEarned;
+    const councilOk = MM => { const a = MM.ownerResearchPoints(cE, R.research).tracks[0], b = MM.ownerResearchPoints(cN, R.research).tracks[0];
+        const hb = MM.researchPointsHtml(MM.ownerResearchPoints(cN, R.research));
+        const cRow = [...hb.matchAll(rowRe)][0];
+        return a.free === 4 && b.free === null && /earned not in this read/.test(b.why) && !!cRow && cRow[6] === '-' && hb.includes('does not carry council points earned'); };
+    check('(#27) council free = rankEarned - rankSp (13 - 9 = 4, rank 10); rankEarned stripped: "-", the reason, no rank - rankSp', councilOk(M));
+    const mc = modelVariant('const have = council ? earned : lvl;', 'const have = council ? (earned != null ? earned : lvl) : lvl;');
+    check('(#27) negative control: falling back to rank - rankSp when rankEarned is absent FAILS the check', mc.hits === 1 && !councilOk(mc.M), `${mc.hits} hits`);
+    const ml = modelVariant('const have = council ? earned : lvl;', 'const have = lvl;');
+    check('(#27) negative control: council free = rank - rankSp FAILS the check', ml.hits === 1 && !councilOk(ml.M), `${ml.hits} hits`);
+    // earned figure: shown on the council row only when asked (some owner's earned differs from rank), escaped number
+    const hE = M.researchPointsHtml(M.ownerResearchPoints(cE, R.research), { earned: true }), hE0 = M.researchPointsHtml(M.ownerResearchPoints(cE, R.research));
+    check('(#27) council earned figure shown only with { earned: true }; councilEarnedDiffers picks by the data', hE.includes('<em class="c4-rp-earned">13 earned</em>') && !hE0.includes('c4-rp-earned')
+        && M.councilEarnedDiffers([{ rank: 3, rankEarned: 3 }, cE]) === true && M.councilEarnedDiffers([{ rank: 3, rankEarned: 3 }, cN]) === false && M.councilEarnedDiffers(undefined) === false,
+        `this read: ${R.owners.filter(x => x.rankEarned != null).length} owners carry rankEarned, ${R.owners.filter(x => x.rankEarned != null && x.rankEarned !== x.rank).length} differ from rank -> earned ${M.councilEarnedDiffers(R.owners) ? 'shown' : 'not shown'}`);
+    // (b) a node in two trees is listed under both, each marked with the other tree
+    const two = R.research.nodes.find(n => n.t.length > 1 && o.nodes.includes(n.id));
+    const rp = M.ownerResearchPoints(o, R.research);
+    const under = two ? rp.tracks.filter(t => (t.picks || []).some(p => p.id === two.id && JSON.stringify(p.other) === JSON.stringify(two.t.filter(x => x !== t.key)))).map(t => t.key) : [];
+    check(`(b) two-tree node "${two && two.n}" (${two && two.t.join(' + ')}) is listed under both, marked with the other tree`, !!two && JSON.stringify(under) === JSON.stringify(two.t.slice().sort((a, b) => M.POINT_TRACKS.indexOf(a) - M.POINT_TRACKS.indexOf(b)))
+        && two.t.every(t => html.includes(`${M.esc(two.n)} <em>also ${two.t.filter(x => x !== t).map(x => M.POINT_LABEL[x]).join(', ')}</em>`)), `under ${under.join(', ')}`);
+    // (c) a read without rankSp / sp / c: spent and free read "-", one note line, picks still listed, no cost text
+    const strip = JSON.parse(JSON.stringify({ o, research: R.research }));
+    delete strip.o.rankSp; for (const c of M.CAREERS) if (strip.o.xp[c]) delete strip.o.xp[c].sp; for (const n of strip.research.nodes) delete n.c;
+    const rpS = M.ownerResearchPoints(strip.o, strip.research), hS = M.researchPointsHtml(rpS);
+    const rowsS = [...hS.matchAll(rowRe)];
+    check('(c) a read without the new fields: levels and pick counts shown, spent and free "-", the one-line note, every pick name listed, no costs',
+        !rpS.hasSp && rowsS.length === 7 && rowsS.every((m, i) => m[4] === n0(exp[i].lvl) && m[5] === '-' && m[6] === '-' && m[7] === n0(exp[i].picks.length))
+        && (hS.match(/This read does not carry points spent/g) || []).length === 1 && exp.every(e => e.picks.every(nm => hS.includes(M.esc(nm)))) && !/ pts?</.test(hS), rowsS.slice(0, 2).map(m => m.slice(4, 8).join('|')).join('; '));
+    // positive control for (c): the full read DOES show costs and no note
+    check('(c) positive control: the full read shows node costs and no "does not carry points spent / node costs" note', / pts?</.test(html) && !/does not carry (points spent|node point costs)/.test(html));
+    // (d) a node name with markup is escaped; a variant without esc() on the name FAILS
+    const evil = JSON.parse(JSON.stringify(R.research)), evilId = o.nodes.find(id => evil.nodes.some(n => n.id === id));
+    evil.nodes.find(n => n.id === evilId).n = '<img src=x onerror="alert(1)">';
+    const escOk = MM => { const h = MM.researchPointsHtml(MM.ownerResearchPoints(o, evil)); return !/<img/i.test(h) && h.includes('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;'); };
+    check('(d) a node name carrying markup is escaped', escOk(M));
+    const me = modelVariant('<span class="l">${esc(p.n)}', '<span class="l">${p.n}');
+    check('(d) negative control: the pick name without esc() FAILS the check', me.hits === 1 && !escOk(me.M), `${me.hits} hits`);
+    // (e) nodes null, no character read, the NPC owner (no record), no research block: no throw, one line
+    let eOk = true, eDet = '';
+    try {
+        const nn = M.ownerResearchPoints({ ...o, nodes: null }, R.research), hn = M.researchPointsHtml(nn);
+        if (!nn.read || nn.picksRead || nn.tracks.some(t => t.picks !== null) || !hn.includes('Picks not in this read.')) { eOk = false; eDet += 'nodes null; '; }
+        for (const [nm, rec] of [['not read', { p: o.p, xp: null, nodes: null }], ['NPC (no record)', undefined], ['null', null]]) {
+            const r = M.ownerResearchPoints(rec, R.research), h = M.researchPointsHtml(r);
+            if (r.read || !/^<p class="sub c4-rp-none">Character not read/.test(h)) { eOk = false; eDet += nm + '; '; }
+        }
+        const nr = M.researchPointsHtml(M.ownerResearchPoints(o, undefined));
+        if (!nr.includes('not in the research catalogue')) { eOk = false; eDet += 'no research block; '; }
+        // spent above the level: free is "-" with the reason, never a negative number
+        const over = M.ownerResearchPoints({ ...o, rankEarned: 1, rankSp: 5, xp: { ...o.xp, pilot: { ...o.xp.pilot, lvl: 2, sp: 6 } } }, R.research), hOver = M.researchPointsHtml(over);
+        if (over.tracks[0].free !== null || !/above the points earned/.test(over.tracks[0].why) || over.tracks[1].free !== null || !/above the level/.test(over.tracks[1].why) || />-4</.test(hOver) || !/spent is above the points held/.test(hOver)) { eOk = false; eDet += 'negative free; '; }
+    } catch (e) { eOk = false; eDet += 'threw ' + String(e).split('\n')[0]; }
+    check('(e) nodes null / character not read / NPC / no research block / spent above level: no throw, one line, no made-up number', eOk, eDet);
+    // wiring (structural only - the drawer markup is checked by the browser verifier)
+    const app = fs.readFileSync(path.join(PAGE_DIR || path.join(ROOT, 'C4Live'), 'app.js'), 'utf8');
+    const oo = app.slice(app.indexOf('function openOwner('), app.indexOf('function spark('));
+    const oMain = oo.slice(0, oo.indexOf('function researchSection('));
+    check('wiring: openOwner (fleet and no-fleet branches) calls researchSection, which renders the raw latest.owners record against latest.research (structural)',
+        (oMain.match(/researchSection\(p\)/g) || []).length === 2 && /M\.researchPointsHtml\(M\.ownerResearchPoints\(raw, lat\.research\), \{ earned: M\.councilEarnedDiffers\(lat\.owners\) \}\)/.test(oo) && /const lat = S\.latest/.test(oo));
+}
+
 // ---------------------------------------------------------------------------------------------------------------- [18]
-// Resource tab (2026-11-13, owner: "select the resource then it will show a bar depending on the richness on the map").
+// Resource tab (2026-11-13, owner:"select the resource then it will show a bar depending on the richness on the map").
 // The panel (C4Model.resourceSystems / resourceIndex / resourceView / defaultResource) and the scene (scene-src/model.js
 // statColumns('resource'), imported as is) against a recount written HERE from bodies.json: a body holds a resource when
 // its res[] lists the name with a finite richness > 0 (once per body, at its best); a system's value = the SUM over its
@@ -1837,7 +2004,7 @@ async function chainUpdateChecks() {
     try { chromium = require('module').createRequire(path.join(require('os').homedir(), '.claude/skills/teardown/node_modules/x.js'))('playwright').chromium; }
     catch (e) { console.log('  SKIP teardown skill playwright not installed'); return; }
     const http = require('http');
-    const VER = '20261120';
+    const VER = '20261207';
     const G1 = { genesis: 'GENESIS-A', sage: 100, since: 1700000000 };
     const STORE_STUB = `window.__puts = [];
         window.C4Store = { async getAll() { return new Map(Object.entries(window.__seed || {})); },
