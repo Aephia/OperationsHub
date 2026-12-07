@@ -11,7 +11,7 @@
 //   S  the sheet of Connection Assembly (kind "same"), Cargo Container (same inputs, other amounts), one "other inputs"
 //      family and one made-only-on-a-stake item: the words, the inputs on each side, units per hour and crew per tier
 //   A  a sweep: every family appears on its item's sheet with every tier's units per hour and crew
-//   X  no bundle: the sheet is byte-identical to the committed (HEAD) recipe-plan.js sheet, and so is a sheet of an item
+//   X  no bundle: the sheet is byte-identical to the pre-feature (b187db9) recipe-plan.js sheet, and so is a sheet of an item
 //      no family makes WITH the bundle; the Resources Explorer marks are empty
 //   R  Resources Explorer: card mark, sheet badge and panel, and the "claim-stake processors that need it" list of a raw
 // Every named subject is a fact from the chain tables as the lead read them on 2026-12-06 (see the cases); the sweep
@@ -39,7 +39,10 @@ const RecipeModel = window.RecipeModel, PlannerNow = window.RecipePlanner;
 // the committed (HEAD) planner: the sheet "as today"; null when git cannot give it (then group X says so and skips)
 let PlannerHead = null;
 try {
-    const src = cp.execFileSync('git', ['show', 'HEAD:RecipeExplorer/recipe-plan.js'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    // the baseline is the last commit BEFORE the claim-stake block (b187db9), not HEAD: once the block was committed
+    // (4760b8d) a HEAD baseline made the positive control X5 fail and X3 / X4 pass for the wrong reason (2026-12-07)
+    const BASELINE = 'b187db9';
+    const src = cp.execFileSync('git', ['show', BASELINE + ':RecipeExplorer/recipe-plan.js'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const keep = window.RecipePlanner; vm.runInThisContext('(function(){' + src + '\n})()'); PlannerHead = window.RecipePlanner; window.RecipePlanner = keep;
 } catch (e) { PlannerHead = null; }
 
@@ -123,10 +126,10 @@ function suite(mut, label) {
     const noBox = sheet(rmNone, caId);
     ck('X2 no bundle: the Connection Assembly sheet has no claim-stake block', !noBox.includes('data-stake-box') && !noBox.includes('On a claim stake'));
     if (PlannerHead) {
-        ck('X3 no bundle: the sheet is byte-identical to the committed (HEAD) recipe-plan.js sheet, for 40 items', (() => { const ids = m0.recipes.filter((r, i) => i % Math.floor(m0.recipes.length / 40) === 0).map(r => r.outputId).concat([caId]); return ids.every(id => sheet(rmNone, id) === sheet(rmNone, id, PlannerHead)); })());
+        ck('X3 no bundle: the sheet is byte-identical to the pre-feature (b187db9) recipe-plan.js sheet, for 40 items', (() => { const ids = m0.recipes.filter((r, i) => i % Math.floor(m0.recipes.length / 40) === 0).map(r => r.outputId).concat([caId]); return ids.every(id => sheet(rmNone, id) === sheet(rmNone, id, PlannerHead)); })());
         const plain = m0.recipes.find(r => !rm.processorsMaking(r.baseName).length && r.ingredients && r.ingredients.length);
-        ck('X4 with the bundle, an item no family makes has a sheet byte-identical to the HEAD sheet', !!plain && sheet(rm, plain.outputId) === sheet(rm, plain.outputId, PlannerHead), plain && plain.baseName);
-        ck('X5 positive control: with the bundle the Connection Assembly sheet DIFFERS from the HEAD sheet', sheet(rm, caId) !== sheet(rm, caId, PlannerHead));
+        ck('X4 with the bundle, an item no family makes has a sheet byte-identical to the pre-feature sheet', !!plain && sheet(rm, plain.outputId) === sheet(rm, plain.outputId, PlannerHead), plain && plain.baseName);
+        ck('X5 positive control: with the bundle the Connection Assembly sheet DIFFERS from the pre-feature sheet', sheet(rm, caId) !== sheet(rm, caId, PlannerHead));
     } else console.log('SKIP  X3-X5 the committed recipe-plan.js could not be read from git');
     ck('X6 no view script: the sheet renders with no block and does not throw', (() => { const keep = global.StakeProcessorsView; global.StakeProcessorsView = undefined; try { return !sheet(rm, caId).includes('data-stake-box'); } finally { global.StakeProcessorsView = keep; } })());
 

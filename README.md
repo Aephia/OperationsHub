@@ -1324,7 +1324,9 @@ planet and are fed by hauling the inputs in. Four places in the hub use this.
   Check: `node Test/stake-processors-data-check.js`.
 - **Recipe Explorer and Resources Explorer** - an item a processor makes shows an "On a claim stake" block: inputs per
   unit beside the fastest starbase recipe, units per hour and crew at each processor tier, and where it stands. A raw
-  lists the processors that need it. Without the data file both pages render as before.
+  lists the processors that need it. Without the data file both pages render as before. In the Recipe Explorer's
+  finder every row has two buttons (2026-12-07): `›` opens the recipe's details, `+` adds it to the plan, and a
+  green "claim stake" mark shows on an item a processor makes.
   Check: `node Test/recipe-stake-processors-check.js` (`--neg` runs its sabotage cases).
 - **Stake Builder** - "Fill processing line": pick an output the planet allows and it places the processing hub, the
   processors and the power plants and crew quarters they need, by the rule most units per hour per crew, then fewest

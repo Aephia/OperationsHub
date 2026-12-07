@@ -165,6 +165,7 @@
             const kchip = (fam, k) => `<button type="button" class="chip" data-v="${esc(k)}" title="${esc(KTIP[k] || (/^Zone \d/.test(k) ? `${k} recipes (tags "${k} manufacture" and "Z${k.slice(5)}")` : fam === 'facs' ? `Recipes only ${k} may craft, or whose tag names ${k}` : k))}">${esc(k)} <small>${num(kn.get(k))}</small></button>`;
             side.innerHTML = `
                 <div class="rx-side-head"><h3>Find a recipe</h3><span class="sb-count" id="rpCount"></span></div>
+                <p class="rp-legend"><b class="rp-key rp-key-det">&rsaquo;</b> details of a recipe <b class="rp-key rp-key-add">+</b> add it to the plan</p>
                 <input type="text" id="searchInput" class="sb-input" placeholder="Output name, e.g. Copper Wire, Mining Rig" autocomplete="off">
                 <div class="chips" data-group="mode"><button type="button" class="chip on" data-v="name">By output</button><button type="button" class="chip" data-v="ingredient">By ingredient</button></div>
                 <div id="rpCraftBox"></div>
@@ -212,23 +213,33 @@
             // (the item unpinned); a recipe row's + / ✓ is the entry that has THAT recipe picked (pinned)
             const inPlan = new Set(this.items.map(i => i.id)), plain = new Set(this.items.filter(i => !i.way && !i.rec).map(i => i.id)), picked = new Set(this.items.filter(i => i.way).map(i => i.way));
             const addBtn = (attr, id, on, what) => `<button type="button" class="rp-add" ${attr}="${esc(id)}" title="${on ? 'In the plan: click to remove' : what}">${on ? '✓' : '+'}</button>`;
+            // every row has two actions and both look like buttons (2026-12-07, owner: "make it clear the recipe is clickable"):
+            // Details opens the recipe's sheet (the name does too), + adds it to the plan
+            const detBtn = (attr, id, name) => `<button type="button" class="rp-det" ${attr}="${esc(id)}" aria-label="Details: how ${esc(name)} is made" title="Details: how it is made, its chain, research and claim-stake processors">&rsaquo;</button>`;
+            // the mark says a claim-stake processor makes THIS item: a family whose chain output is another cargo
+            // (Gold for Conductive Alloy, Resonium for Lunar Resonator) does not count
+            const rmS = this.m.rm, lcName = s => String(s == null ? '' : s).trim().toLowerCase();
+            const stakeMark = name => rmS && rmS.processorsMaking && rmS.processorsMaking(name).some(f => f.output && lcName(f.output.name) === lcName(name)) ? `<em class="rp-stake" title="A claim-stake processor makes this: open Details for its rate and inputs">claim stake</em>` : '';
             // "can craft xN": how many crafts your C4 cargo allows, on every row it allows at least one
             const inv = this.invStock(), can = r => { const k = inv ? this.m.craftsFrom(r, inv) : 0; return k ? `<em class="rp-can" title="Your C4 cargo holds every direct ingredient for ${num(k)} craft${k === 1 ? '' : 's'}">can craft ×${num(k)}</em>` : ''; };
             const meta = r => `${esc(r.typeLabel)} · ${r.ingredientCount ? r.ingredientCount + ' ingr.' : 'no inputs'} · ${fmtTime(r.constructionTime)}${can(r)}`;
             // one item with one recipe: a plain row (no heading weight); it is the item itself (+ adds it unpinned)
             const single = (g, r) => `
                 <div class="rp-row${inPlan.has(g.item.outputId) ? ' in' : ''}" data-id="${esc(r.outputId)}">
-                    <div class="rp-row-main" data-open="${esc(r.outputId)}" title="${esc(r.outputName)}"><b><i class="t t${r.outputTier}">T${r.outputTier}</i>${esc(r.outputName)}</b><span>${meta(r)}<em class="rp-kind">${esc(this.kindText(r))}</em></span></div>
+                    <div class="rp-row-main" data-open="${esc(r.outputId)}" title="${esc(r.outputName)}"><b><i class="t t${r.outputTier}">T${r.outputTier}</i>${esc(r.outputName)}</b><span>${meta(r)}<em class="rp-kind">${esc(this.kindText(r))}</em>${stakeMark(g.item.baseName)}</span></div>
+                    ${detBtn('data-open', r.outputId, r.outputName)}
                     ${addBtn('data-add', g.item.outputId, plain.has(g.item.outputId), 'Add to the plan')}
                 </div>`;
             const sub = (g, r) => `
                 <div class="rp-row rp-sub${picked.has(r.outputId) ? ' in' : ''}" data-id="${esc(r.outputId)}">
                     <div class="rp-row-main" data-open-way="${esc(r.outputId)}" title="${esc(r.outputName)}${r.isAlternative ? ` - an intermediate recipe for ${esc(g.item.baseName)}` : ''}: open this recipe"><b><i class="t t${r.outputTier}">T${r.outputTier}</i><span class="rp-full">${esc(r.outputName)}</span></b><span>${meta(r)}<em class="rp-kind">${esc(this.kindText(r))}</em></span></div>
+                    ${detBtn('data-open-way', r.outputId, r.outputName)}
                     ${addBtn('data-pick', r.outputId, picked.has(r.outputId), `Add to the plan made this way (your pick: faction routing keeps it)`)}
                 </div>`;
             const head = g => `
                 <div class="rp-row rp-head${inPlan.has(g.item.outputId) ? ' in' : ''}" data-id="${esc(g.item.outputId)}">
-                    <div class="rp-row-main" data-open="${esc(g.item.outputId)}" title="${esc(g.item.baseName)}: open its standard recipe"><b>${esc(g.item.baseName)}</b><span class="rp-head-n">${g.rows.length < g.total ? `${num(g.rows.length)} of ${num(g.total)}` : num(g.total)} recipes</span></div>
+                    <div class="rp-row-main" data-open="${esc(g.item.outputId)}" title="${esc(g.item.baseName)}: open its standard recipe"><b>${esc(g.item.baseName)}</b><span class="rp-head-n">${g.rows.length < g.total ? `${num(g.rows.length)} of ${num(g.total)}` : num(g.total)} recipes${stakeMark(g.item.baseName)}</span></div>
+                    ${detBtn('data-open', g.item.outputId, g.item.baseName)}
                     ${addBtn('data-add', g.item.outputId, plain.has(g.item.outputId), 'Add the item to the plan (no recipe picked: faction routing chooses)')}
                 </div>`;
             // paging counts recipe rows; an item is drawn whole
@@ -332,7 +343,7 @@
         renderPlan() {
             const main = document.getElementById('rpMain'); if (!main) return;
             if (!this.items.length) {
-                main.innerHTML = `<div class="rp-empty"><h3>Production plan</h3><p>Add recipes from the finder with <b>+</b> and set quantities. The sheet shows every raw to gather, every intermediate to craft in build order, how long it takes, where it can be crafted, and the whole chain in one graph.</p><p class="sb-muted">Try: search <b>Mining Rig</b>, add one, then add a <b>Power Regulation Module</b>.</p>${this.c4Panel(null, null)}</div>`;
+                main.innerHTML = `<div class="rp-empty"><h3>Production plan</h3><p>Click a recipe in the finder, or its <b>&rsaquo;</b> button, to see how it is made. Add recipes with <b>+</b> and set quantities. The plan shows every raw to gather, every intermediate to craft in build order, how long it takes, where it can be crafted, and the whole chain in one graph.</p><p class="sb-muted">Try: search <b>Mining Rig</b>, add one, then add a <b>Power Regulation Module</b>.</p>${this.c4Panel(null, null)}</div>`;
                 return;
             }
             // the numbers, the raw bill and the craft list always total EVERY recipe in the plan (owner, 2026-10-01);

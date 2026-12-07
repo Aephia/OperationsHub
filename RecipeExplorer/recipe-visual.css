@@ -7,7 +7,7 @@
 .rp-layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 1.2rem; align-items: start; }
 .rp-sidebar { max-height: calc(100vh - 104px); }
 .rp-list { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.4rem; min-height: 0; }
-.rp-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 0.4rem; align-items: center; border: 1px solid transparent; border-radius: 8px; padding: 0.2rem 0.2rem 0.2rem 0.5rem; }
+.rp-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px 34px; gap: 0.4rem; align-items: center; border: 1px solid transparent; border-radius: 8px; padding: 0.2rem 0.2rem 0.2rem 0.5rem; }
 .rp-row:hover { background: rgba(79, 216, 255, 0.05); border-color: var(--line); }
 .rp-row.in { border-color: rgba(126, 232, 164, 0.35); background: rgba(126, 232, 164, 0.05); }
 .rp-row-main { cursor: pointer; min-width: 0; }
@@ -117,11 +117,11 @@
 .rp-group { display: flex; flex-direction: column; gap: 0.1rem; margin: 0.15rem 0; padding-bottom: 0.15rem; border-bottom: 1px solid var(--line); }
 .rp-row.rp-head .rp-row-main b { font-size: 1rem; letter-spacing: 0.02em; }
 .rp-row.rp-head .rp-row-main span.rp-head-n { color: var(--cyan); font-family: 'Rajdhani', sans-serif; font-weight: 600; font-size: 0.72rem; letter-spacing: 0.04em; }
-.rp-row.rp-sub { margin-left: 0.9rem; padding-left: 0.5rem; border-left: 2px solid rgba(79, 216, 255, 0.18); border-radius: 0 8px 8px 0; grid-template-columns: minmax(0, 1fr) 30px; }
+.rp-row.rp-sub { margin-left: 0.9rem; padding-left: 0.5rem; border-left: 2px solid rgba(79, 216, 255, 0.18); border-radius: 0 8px 8px 0; grid-template-columns: minmax(0, 1fr) 30px 30px; }
 .rp-row.rp-sub .rp-row-main b { font-size: 0.86rem; font-weight: 600; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }   /* the FULL name, never cut */
 .rp-row-main b span.rp-full { display: inline; font-size: inherit; color: inherit; white-space: normal; overflow: visible; }
 .rp-list .rp-row-main b { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }   /* the row's `span { display: block }` must not reach the name */
-.rp-row.rp-sub .rp-add { width: 30px; height: 30px; }
+.rp-row.rp-sub .rp-add, .rp-row.rp-sub .rp-det { width: 30px; height: 30px; }
 .rp-row-main span em.rp-kind { float: right; margin-left: 0.5rem; font-style: normal; font-family: 'Rajdhani', sans-serif; font-weight: 700; letter-spacing: 0.03em; color: #ffd36b; }
 /* "can craft xN" beside a recipe row: the same weight as .rp-kind above, so the row's generic span rule cannot grey it */
 .rp-row-main span em.rp-can { float: right; margin-left: 0.5rem; font-style: normal; font-family: 'Rajdhani', sans-serif; font-weight: 700; letter-spacing: 0.03em; color: #3fd08a; }
@@ -189,3 +189,12 @@
 .rp-stake-fam { cursor: default; }
 .rp-stake-fam .rp-way-r .k { flex-basis: 8.4rem; }
 .rp-stake-kind[data-kind="stake-only"] { color: #ffd36b; }
+/* finder rows: two actions that both look like buttons (2026-12-07). Details is the outlined one, + the filled one;
+   the name itself stays clickable and shows it on hover. The claim-stake mark sits with the row facts. */
+.rp-det { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line-strong); background: none; color: var(--cyan); font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 1.25rem; line-height: 1; cursor: pointer; padding: 0 0 2px; }
+.rp-det:hover, .rp-det:focus-visible { background: rgba(79, 216, 255, 0.14); color: #fff; }
+.rp-row-main:hover b { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
+.rp-row-main span em.rp-stake { float: right; margin-left: 0.5rem; font-style: normal; font-family: 'Rajdhani', sans-serif; font-weight: 700; letter-spacing: 0.03em; color: #7ee8a4; }
+.rp-legend { margin: 0.1rem 0 0.5rem; font-size: 0.72rem; color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.rp-legend .rp-key { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--line-strong); font-family: 'Rajdhani', sans-serif; font-size: 0.85rem; line-height: 1; color: var(--cyan); }
+.rp-legend .rp-key-add { background: rgba(79, 216, 255, 0.16); color: #fff; margin-left: 0.5rem; }
