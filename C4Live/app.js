@@ -4,7 +4,9 @@
 // C4Model (c4-ui-model.js). Chain strings (fleet names, system names) are untrusted: everything goes through esc().
 // Links IN: ?tab=mining|resource|combat|fleets|owners  ?res=<resource name> (with tab=resource)  ?owner=<profile>
 // ?system=<address>  ?body=<address>
-// Resource tab (2026-11-13): pick a resource, the map draws one ring per system holding it (bigger and brighter = a
+// Resource tab: since 2026-12-07 (owner: bars, for consistency) the map draws one COLUMN per system holding the
+// resource, taller = richer, with a small ring at its foot for where the deposit sits. Before that:
+// (2026-11-13): pick a resource, the map draws one ring per system holding it (bigger and brighter = a
 // larger sum of its bodies' richness, M.resourceSystems = the scene's rule; rings, not columns, since the same
 // evening). It needs bodies.json, so opening it starts that load. The choice lives in S.res, sessionStorage 'c4.res' and the URL (?tab=resource&res=); scene contract (typeof-guarded):
 // setStatResource(name) before setStatLayer('resource').
@@ -917,7 +919,7 @@
     // everywhere ("best 6.5", no "x"); a system bar reads "total 52" because its number is a sum.
     function resourceBody(name) {
         const v = M.resourceView(S.latest, S.bodies, name, S.D.mining.resources);
-        if (!v.found) return `<p class="c4-verdict">${v.verdict}</p>${note('No planet or asteroid lists it, so the map shows no rings. Pick another resource above.')}`;
+        if (!v.found) return `<p class="c4-verdict">${v.verdict}</p>${note('No planet or asteroid lists it, so the map shows no bars. Pick another resource above.')}`;
         const bod = n => `${n} bod${n === 1 ? 'y' : 'ies'}`;
         // WHERE the deposit sits (owner 2026-11-15): the map draws a dotted ring for "asteroid belt only", a solid ring for
         // "planets only" and solid + dotted for both; the legend below names the three and counts the systems in each
@@ -926,14 +928,14 @@
             tip: `${s.name}\n${name} · total ${M.fmtRich(s.sum)} · best ${M.fmtRich(s.best)} · ${bod(s.n)}\n${M.RES_WHERE_TEXT[s.where]}\nclick to fly there` }));
         const nWhere = { planet: 0, belt: 0, both: 0 };
         for (const s of v.systems) nWhere[s.where] = (nWhere[s.where] || 0) + 1;
-        const legend = `<div class="c4-res-legend" aria-label="What the rings on the map mean">
+        const legend = `<div class="c4-res-legend" aria-label="What the ring at the foot of a bar on the map means"><span class="c4-res-lh">Bar height = richness. Ring at its foot:</span>
             <span>${ringMark('planet')}solid: planets only <b>${nWhere.planet}</b></span>
             <span>${ringMark('belt')}dotted: asteroid belt only <b>${nWhere.belt}</b></span>
             <span>${ringMark('both')}solid + dotted: both <b>${nWhere.both}</b></span></div>`;
         const bodyRows = v.bodies.slice(0, RES_LIST).map(b => ({ lab: `${esc(b.name)} <small class="c4-res-in">${esc(b.sysName)}</small>`, labText: `${b.name} (${b.kind}) in ${b.sysName}`, v: b.rich, c: M.RES_HEX,
             val: M.fmtRich(b.rich), click: `data-body="${esc(b.a)}"`, tip: `${b.name}\n${b.kind} in ${b.sysName}\n${name} richness ${M.fmtRich(b.rich)}\nclick for the full sheet` }));
         return `<p class="c4-verdict">${v.verdict}</p>${legend}${S.bodiesStale ? note(STALE_BODIES) : ''}<div class="c4-grid">
-            ${card('w6', 0, 'Richest systems', `Total richness of ${esc(name)}: each system's bodies added up (a bigger, brighter ring on the map). ${v.nSystems} systems; click one to fly there.`, bars(sysRows))}
+            ${card('w6', 0, 'Richest systems', `Total richness of ${esc(name)}: each system's bodies added up (a taller bar on the map). ${v.nSystems} systems; click one to fly there.`, bars(sysRows))}
             ${card('w6', 1, 'Richest bodies', `Richness of ${esc(name)} on single planets and asteroids. ${v.nBodies} bodies; click one for its sheet.`, bars(bodyRows))}
         </div>`;
     }
@@ -1096,13 +1098,18 @@
         const [key, dir] = S.ownerSort;
         const val = { fleets: o => o.fleets, ships: o => o.ships, ups: o => o.ups, atlas: o => o.atlas || 0, rank: o => o.rank != null ? o.rank : -1, xp: o => o.xpTotal, stakes: o => o.stakes, wealth: o => o.refBid != null ? o.refBid : -1 };
         list = list.slice().sort((a, b) => (val[key](a) - val[key](b)) * dir || b.ships - a.ships);
+        // owner ask 2026-12-07: the visitor's own row(s) sit first so they need no scrolling; the # column keeps each
+        // row's REAL position in the sort (first in the list is not rank 1), and a pinned row shows past the row limit
+        const pos = new Map(list.map((o, i) => [o.p, i + 1]));
+        const pinned = list.filter(o => S.mine.has(o.p));
+        const shown = pinned.concat(list.filter(o => !S.mine.has(o.p)).slice(0, Math.max(0, S.ownerLimit - pinned.length)));
         $('#c4OwnerCnt').textContent = `${list.length} of ${S.D.players.length} players`;
         // v3: sized for the dock column (the v2 table ran 690 px wide in a 383 px dock and was cut at its edge): the
         // faction sits under the address, headers are short with the full name as a tooltip, and the list position and
         // council rank columns show only when the dock is wide enough (container query on the dock body)
         const th = (k, l, tip, cls) => `<th data-sort="${k}" class="${cls || ''}${key === k ? ' sorted' : ''}" title="${tip}">${l}${key === k ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
         box.innerHTML = `<div class="c4-tw"><table class="c4-table c4-fit" data-table="owners"><thead><tr><th class="l opt">#</th><th class="l">Owner</th>${th('fleets', 'Fleets', 'fleets')}${th('ships', 'Ships', 'ships')}${th('ups', 'u/s', 'mining units per second')}${th('atlas', 'ATLAS', 'ATLAS balance', 'opt2')}${th('rank', 'Rank', 'council rank', 'opt')}${th('xp', 'XP', 'total XP, all careers', 'opt')}${th('wealth', 'Wealth', 'mainnet REFERENCE value of the hulls and cargo at best bids, in ATLAS (z.ink items priced like the same-named Solana mainnet item)')}${th('stakes', 'Stakes', 'claim stakes', 'opt')}</tr></thead><tbody>
-            ${list.slice(0, S.ownerLimit).map((o, i) => `<tr data-owner="${esc(o.p)}"><td class="l opt">${i + 1}</td><td class="l c2"><b class="addr">${ownerLabel(o.p)}</b><small>${fa(o.group)}${walletChip(o.wallet, true)}</small></td><td class="n">${o.fleets}</td><td class="n">${o.ships}</td><td class="n">${o.ups ? M.fmt(o.ups) : '-'}</td><td class="n opt2">${o.atlas != null ? M.fmt(o.atlas, 0) : '-'}</td><td class="n opt">${o.rank != null ? o.rank : '-'}</td><td class="n opt">${M.fmt(o.xpTotal, 0)}</td><td class="n wl"${o.refBid != null ? ` title="${esc(`Mainnet reference: ${M.rangeText({ lo: Math.min(o.refBid, o.refAsk != null ? o.refAsk : o.refBid), hi: Math.max(o.refBid, o.refAsk != null ? o.refAsk : o.refBid) })} (bids ${M.fmt(o.refBid, 0)}, asks ${o.refAsk != null ? M.fmt(o.refAsk, 0) : '-'})`)}"` : ''}>${o.refBid != null ? M.fmt(o.refBid, 0) : '-'}</td><td class="n opt">${o.stakes || '-'}</td></tr>`).join('')}
+            ${shown.map(o => `<tr${S.mine.has(o.p) ? ` class="c4-me c4-pin" title="Your row, kept first. Position ${pos.get(o.p)} of ${list.length} in this sort."` : ''} data-owner="${esc(o.p)}"><td class="l opt">${pos.get(o.p)}</td><td class="l c2"><b class="addr">${ownerLabel(o.p)}</b><small>${fa(o.group)}${walletChip(o.wallet, true)}</small></td><td class="n">${o.fleets}</td><td class="n">${o.ships}</td><td class="n">${o.ups ? M.fmt(o.ups) : '-'}</td><td class="n opt2">${o.atlas != null ? M.fmt(o.atlas, 0) : '-'}</td><td class="n opt">${o.rank != null ? o.rank : '-'}</td><td class="n opt">${M.fmt(o.xpTotal, 0)}</td><td class="n wl"${o.refBid != null ? ` title="${esc(`Mainnet reference: ${M.rangeText({ lo: Math.min(o.refBid, o.refAsk != null ? o.refAsk : o.refBid), hi: Math.max(o.refBid, o.refAsk != null ? o.refAsk : o.refBid) })} (bids ${M.fmt(o.refBid, 0)}, asks ${o.refAsk != null ? M.fmt(o.refAsk, 0) : '-'})`)}"` : ''}>${o.refBid != null ? M.fmt(o.refBid, 0) : '-'}</td><td class="n opt">${o.stakes || '-'}</td></tr>`).join('')}
             </tbody></table></div>${list.length > S.ownerLimit ? `<button class="c4-more" data-more="owners">Show ${Math.min(100, list.length - S.ownerLimit)} more</button>` : ''}`;
     }
 
@@ -1842,7 +1849,7 @@
     // ================================================================== scene
     function loadScene() {
         const s = document.createElement('script');
-        s.src = 'c4-scene.js?v=60c55c5fd6';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
+        s.src = 'c4-scene.js?v=e1b4e421ff';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
         s.onload = () => mountScene();
         s.onerror = () => noMap('The 3D map is not built yet (<b>C4Live/c4-scene.js</b> is missing). Everything below still works.');
         document.body.appendChild(s);

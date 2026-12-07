@@ -1325,11 +1325,11 @@ async function browserLayout() {
                     bodyBars: document.querySelectorAll('#sec-resource .c4-card:nth-child(2) .c4-bar').length, sysNames: [...document.querySelectorAll('#sec-resource .c4-card:nth-child(1) .c4-bar .lab')].map(e => e.textContent) })).then(r => ({ ...r, errors }));
             } finally { await ctx.close(); useStub = true; }
         };
-        const rawOk = r => !!r.st && r.st.name === 'resource' && r.st.res === RAW && r.st.rings === rawSys.size && r.st.columns === 0 && r.sysBars === Math.min(12, rawSys.size) && r.bodyBars === Math.min(12, rawBodies.length)
+        const rawOk = r => !!r.st && r.st.name === 'resource' && r.st.res === RAW && r.st.rings === rawSys.size && r.st.columns === rawSys.size &&   /* owner 2026-12-07: a column per system, the ring is its foot mark */ r.sysBars === Math.min(12, rawSys.size) && r.bodyBars === Math.min(12, rawBodies.length)
             && r.sysNames.every(nm => L.systems.some(s => rawSys.has(s.a) && s.n === nm)) && !r.errors.length;
         check(`positive control: "${RAW}" is in bodies.json on ${rawSys.size} systems / ${rawBodies.length} bodies (recounted here)`, rawSys.size > 0 && rawBodies.length > 0);
         const R1 = await rawRun();
-        check(`Resource deep link ?tab=resource&res=${RAW} (REAL scene): ${rawSys.size} rings and 0 columns, ${Math.min(12, rawSys.size)} system bars, ${Math.min(12, rawBodies.length)} body bars, all = the recount`, rawOk(R1), JSON.stringify({ rings: R1.st && R1.st.rings, cols: R1.st && R1.st.columns, res: R1.st && R1.st.res, sysBars: R1.sysBars, bodyBars: R1.bodyBars, err: R1.errors.slice(0, 1) }));
+        check(`Resource deep link ?tab=resource&res=${RAW} (REAL scene): ${rawSys.size} columns each with a foot ring, ${Math.min(12, rawSys.size)} system bars, ${Math.min(12, rawBodies.length)} body bars, all = the recount`, rawOk(R1), JSON.stringify({ rings: R1.st && R1.st.rings, cols: R1.st && R1.st.columns, res: R1.st && R1.st.res, sysBars: R1.sysBars, bodyBars: R1.bodyBars, err: R1.errors.slice(0, 1) }));
         mut = { '/C4Live/app.js': t => replaceOnce(t, 'const RES_LIST = 12;', 'const RES_LIST = 1;') };
         const R1m = await rawRun(); mut = {};
         check('Resource deep link - negative control: a page that lists only 1 bar per card FAILS it', !rawOk(R1m), JSON.stringify({ sysBars: R1m.sysBars, bodyBars: R1m.bodyBars }));

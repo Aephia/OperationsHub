@@ -922,6 +922,10 @@ the live chain; every other module reads the static uber-export. It has two halv
     along it (still under reduced motion); it fades out before it reaches either system. The first version was a
     soft cloud band, which veiled the map. The look is the `M.GATE` constants. A saved copy from before this change
     has no `id` / `to`, so it draws no lines until the next read.
+  - **Resource, since 2026-12-07 (owner: bars, for consistency with the other tabs):** every system holding the
+    chosen resource gets a green COLUMN, its height linear between the resource's poorest and richest system (floor
+    15 %); the ring is now a one-size mark at the column's foot that says only where the deposit sits (solid planets,
+    dotted belt, both). The paragraph below describes the 2026-11-13 ring-only design it replaced.
   - **Resource** (2026-11-13): pick a resource; every system holding it gets a flat green ring on the map (no
     column), bigger, brighter and thicker-stroked the larger the SUM of `rich` over its bodies that list it (world
     scale, sized like the Combat heat rings, linear between the resource's poorest and richest system; best body and

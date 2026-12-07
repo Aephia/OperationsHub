@@ -490,6 +490,7 @@ void main() {
 // clear inside its ring. Static (no pulse: that is combat's language). Galaxy markers: faded by camera distance (uFade).
 // Round 3 (lead: dense clusters burnt out to white blobs, additive green on green): MAX blend ('max' in shaderMat), so
 // overlaps never exceed the brightest ring there, and the stroke thickens with richness (vT) so a rich ring reads by weight.
+const RES_FOOT_R = 0.62, RES_FOOT_B = 0.8; // the foot mark round a resource column's base (2026-12-07): one size, map units
 const RES_SYS_DIM = 0.3; // a system WITHOUT the chosen resource: glyph strength while the rings stand
 const RES_STROKE = 0.06, RES_GLOW = 0.15, RES_GAIN = 1.5;
 // WHERE the deposit sits (owner 2026-11-15: "dotted if the deposit is asteroid only and solid and dotted line is both"):
@@ -1814,29 +1815,34 @@ function mount(container, opts = {}) {
     }
     statState.cols = cols;
     statState.vmax = cols.reduce((v, c) => Math.max(v, c.v), 0);
+    const vmin0 = cols.reduce((v, c) => Math.min(v, c.v), Infinity);
     const A = instanceAttrs(statGeo, [['iS', 4], ['iC', 3], ['iM', 4]], cols.length);
     cols.forEach((c, i) => {
-      const h = M.statHeight(c.v, statState.vmax), share = statState.vmax ? c.v / statState.vmax : 0;
+      // resource columns: LINEAR between the resource's poorest and richest system (the rule the rings used - richness
+      // sums bunch together and the log scale of the other layers drew them all the same height), floor 15 %
+      const h = name === 'resource' ? M.statHeight(statState.vmax, statState.vmax) * (0.15 + 0.85 * M.resourceRing(c.v, vmin0, statState.vmax).t) : M.statHeight(c.v, statState.vmax), share = statState.vmax ? c.v / statState.vmax : 0;
       A.iS.array.set([c.x, c.y, h, 0.75 + 0.5 * Math.sqrt(share)], i * 4);
       A.iC.array.set(statColour(c), i * 3);
       A.iM.array.set([1, M.seedOf(c.key), share, c.fa === 'hot' ? 1 : 0], i * 4);
       c.h = h;
     });
     for (const k in A) A[k].needsUpdate = true;
-    // the resource layer draws rings, not columns (2026-11-13): the column instances stay written (statColumnScreen,
-    // callout ranking) but their meshes are off; c.rr / c.rb = the ring's radius (map units) and brightness
+    // the resource layer draws COLUMNS like every other layer (owner 2026-12-07: "to be consistent should also show as
+    // bars, larger the bars the more the richness, maybe some indicator on the bar as asteroids" - this reverses the
+    // 2026-11-13 "no bars" rule). The rings stay as a small FOOT MARK of one fixed size round each column's base and
+    // say only WHERE the deposit sits (solid planets / dotted belt / both); height carries the richness.
+    // c.rr / c.rb = the foot ring's radius (map units) and brightness
     const asRings = name === 'resource';
-    const vmin = cols.reduce((v, c) => Math.min(v, c.v), Infinity);
     const R = instanceAttrs(resGeo, [['iS', 4], ['iK', 1]], asRings ? cols.length : 0);
     if (asRings) cols.forEach((c, i) => {
-      const g = M.resourceRing(c.v, vmin, statState.vmax); c.rr = g.r; c.rb = g.b; R.iS.array.set([c.x, c.y, g.r, g.b], i * 4);
+      c.rr = RES_FOOT_R; c.rb = RES_FOOT_B; R.iS.array.set([c.x, c.y, RES_FOOT_R, RES_FOOT_B], i * 4);
       R.iK.array[i] = M.RES_WHERE_CODE[c.where] || 0; // dotted = asteroid belt only, solid + dotted = planets and a belt (2026-11-15)
     });
     R.iS.needsUpdate = R.iK.needsUpdate = true;
     resRings.visible = asRings && cols.length > 0;
     statState.rings = resRings.visible ? cols.length : 0;
     sysResDim.value = statState.rings ? RES_SYS_DIM : 1; // systems without the resource step back (iM.z = colSys, writeMineVis)
-    statCols.visible = statDisc.visible = !asRings && cols.length > 0;
+    statCols.visible = statDisc.visible = cols.length > 0;
     // the stats lead: territory steps back while columns stand (further for DACs: their colours ARE the territory there)
     terrU.uTerrStat.value = cols.length ? (name === 'dacs' ? DAC_TERR_DIM : TERR_STAT_DIM) : 1;
     statState.colSys = new Set(cols.map((c) => c.sys).filter(Boolean));
@@ -1951,7 +1957,7 @@ function mount(container, opts = {}) {
     };
     for (const o of statState.callouts) {
       let px0, py0;
-      if (o.c.rr) [px0, py0] = ringTop(o.c); // resource ring: anchored at its upper edge on screen
+      if (o.c.rr && !statCols.visible) [px0, py0] = ringTop(o.c); // a ring with no column: anchored at its upper edge on screen
       else { v3.set(o.c.x, STAT_BASE_Y + statTopH(o.c), -o.c.y).project(camera); px0 = (v3.x + 1) / 2 * W; py0 = (1 - v3.y) / 2 * H; }
       // a column top just past the canvas edge (<= CALLOUT_OFF px, e.g. Evernat at 1280x720 home) is anchored at the edge
       const onCanvas = v3.z < 1 && px0 >= -CALLOUT_OFF && px0 <= W + CALLOUT_OFF && py0 >= -CALLOUT_OFF && py0 <= H + CALLOUT_OFF;

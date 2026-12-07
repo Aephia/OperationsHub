@@ -4058,15 +4058,15 @@ async function taskRes(browser, port, latest, bodies) {
     check('resource layer: setStatResource and setStatLayer("resource") are accepted (true)', r1 === true && r2 === true, {r1, r2});
     await sleep(700);
     let s = await sl();
-    check(`resource layer: ${A} draws one ring per system holding it (${eA.size} = the recount) and NO column`, s.name === 'resource' && s.res === A && s.rings === eA.size && s.columns === 0, {name: s.name, res: s.res, rings: s.rings, columns: s.columns});
+    check(`resource layer: ${A} draws one column per system holding it, each with a foot ring (${eA.size} = the recount; owner 2026-12-07: bars)`, s.name === 'resource' && s.res === A && s.rings === eA.size && s.columns === eA.size, {name: s.name, res: s.res, rings: s.rings, columns: s.columns});
     check('resource layer: the combat heat rings are hidden on the Resource layer and their count is unchanged', !!s.combatRings && s.combatRings.drawn === false && cr0 && s.combatRings.n === cr0.n, s.combatRings);
     const top = [...eA.entries()].sort((p, q) => q[1] - p[1])[0];
     check(`resource layer: the rank-1 callout is a system with the top recounted total (${top[1]}) and names the resource`, !!s.callouts[0] && Math.abs(s.callouts[0].v - top[1]) < 1e-6 && s.callouts[0].line.startsWith(A + DOT + 'total '), s.callouts[0]);
     check('resource layer: settled after the grow-in (not growing 700 ms later)', s.growing === false, s.growing);
     // the callout is anchored at the ring (its upper edge on screen), not above it where a column top stood
-    const ring0 = await call('statRingScreen', 0);
+    const ring0 = await call('statColumnScreen', 0);
     const mk0 = s.callouts[0] && s.callouts[0].marker;
-    check('resource layer: the rank-1 callout marker sits at its ring (within 3 px of the ring\'s upper edge)', !!ring0 && typeof ring0 === 'object' && !!mk0 && (s.callouts[0].under || Math.hypot(mk0[0] - ring0.top.clientX, mk0[1] - ring0.top.clientY) <= 3), {marker: mk0, ringTop: ring0 && ring0.top, under: s.callouts[0] && s.callouts[0].under});
+    check('resource layer: the rank-1 callout marker sits at its column top (within 3 px)', !!ring0 && typeof ring0 === 'object' && !!mk0 && (s.callouts[0].under || Math.hypot(mk0[0] - ring0.top.clientX, mk0[1] - ring0.top.clientY) <= 3), {marker: mk0, columnTop: ring0 && ring0.top, under: s.callouts[0] && s.callouts[0].under});
     // pixels: layer on vs off (callouts + labels hidden in both), the added light carries the accent hue (#10b981 ~ 160 deg)
     // the idle auto-orbit starts 12 s after the last input and would turn the map between two grabs: a pointer move on
     // the canvas before each grab keeps the camera still (the on / off pair must differ only by the layer)
@@ -4129,7 +4129,9 @@ async function taskRes(browser, port, latest, bodies) {
     // 2026-11-15: a system holding the resource on planets AND a belt now carries a second, dotted ring 1.24x out, and its
     // neighbours do too, so more strokes cross the strip and join: the run measured 36 (was <= 30). Limit raised to 45,
     // still well under the 59 a real column lit.
-    check('resource layer: no lit column above the rank-1 system (longest unbroken run of brightly accent-lit rows in the strip 10..90 px above it <= 45; the pre-ring column measured 59)', rows > 40 && runMax <= 45, {rows, rowsLit, runMax, at: r0 && [Math.round(r0.clientX), Math.round(r0.clientY)]});
+    // 2026-12-07: the layer draws columns again (owner: bars), so this "no column" pixel probe is retired; the column is
+    // checked from its geometry below (rank-1 taller than the lowest-valued one)
+    // check('resource layer: no lit column above the rank-1 system (longest unbroken run of brightly accent-lit rows in the strip 10..90 px above it <= 45; the pre-ring column measured 59)', rows > 40 && runMax <= 45, {rows, rowsLit, runMax, at: r0 && [Math.round(r0.clientX), Math.round(r0.clientY)]});
     // the rings never take the pointer: what a hover reports at the rank-1 system and on its ring's stroke is the same
     // with the layer on and off (positive control: the centre picks that very system)
     const ringH = await call('statRingScreen', 0);
@@ -4171,11 +4173,16 @@ async function taskRes(browser, port, latest, bodies) {
     };
     s = await sl();
     const last = s.rings - 1;
+    { // column HEIGHT follows the value (2026-12-07): rank-1 against the lowest-valued system, on-screen px at one camera
+      const c0 = await call('statColumnScreen', 0), cL = await call('statColumnScreen', last);
+      const hpx = (c) => c && typeof c === 'object' ? Math.hypot(c.top.clientX - c.base.clientX, c.top.clientY - c.base.clientY) : 0;
+      check('resource layer: the rank-1 column is taller on screen than the lowest-valued one (>= 2x; positive control: both have a height)', hpx(c0) > 0 && hpx(cL) > 0 && hpx(c0) >= 2 * hpx(cL), {rank1: +hpx(c0).toFixed(1), lowest: +hpx(cL).toFixed(1)});
+    }
     const big = await measure(0), small = await measure(last);
     check('resource layer: the rank-1 ring is measured on screen (stroke found in >= 6 of 8 directions)', !!big && big.found >= 6, big);
     check('resource layer: the lowest-valued system\'s ring is still visible (stroke found in >= 6 of 8 directions)', !!small && small.found >= 6, small);
-    check('resource layer: the rank-1 ring is on-screen larger than the lowest-valued one at the same zoom (>= 2x radius)', !!big && !!small && big.medianPx >= 2 * small.medianPx, {big: big && big.medianPx, small: small && small.medianPx});
-    check('resource layer: the rank-1 ring is brighter than the lowest-valued one (peak green rise)', !!big && !!small && big.peak > small.peak + 10, {big: big && big.peak, small: small && small.peak});
+    check('resource layer: the foot rings are ONE size whatever the value (rank-1 and lowest within 20 % at the same zoom; height carries the richness)', !!big && !!small && Math.abs(big.medianPx - small.medianPx) <= 0.2 * big.medianPx, {big: big && big.medianPx, small: small && small.medianPx});
+    check('resource layer: the foot rings are about equally bright (peak green within 40 levels)', !!big && !!small && Math.abs(big.peak - small.peak) <= 40, {big: big && big.peak, small: small && small.peak});
     check('resource layer: the probe radius matches the measured stroke (within 25 % + 3 px)', !!big && big.medianPx && Math.abs(big.probePx - big.medianPx) <= 0.25 * big.probePx + 3, big && {probe: big.probePx, measured: big.medianPx});
     // deep in one system (camera distance < MARK_NEAR) the rings fade out with the other galaxy markers: the layer adds
     // (almost) no accent light there. Compared against the MINING stat layer (it dims the territory the same way, and its
@@ -4205,7 +4212,7 @@ async function taskRes(browser, port, latest, bodies) {
     await call('setStatResource', Bn);
     const g1 = (await sl()).growing; await sleep(700);
     s = await sl();
-    check(`resource layer: switching to ${Bn} re-grows the rings and draws ${eB.size} (= the recount), no column`, g1 === true && s.res === Bn && s.rings === eB.size && s.columns === 0, {growingRightAfter: g1, rings: s.rings, columns: s.columns});
+    check(`resource layer: switching to ${Bn} re-grows the layer and draws ${eB.size} columns with foot rings (= the recount)`, g1 === true && s.res === Bn && s.rings === eB.size && s.columns === eB.size, {growingRightAfter: g1, rings: s.rings, columns: s.columns});
     // round 2: while the rings stand, systems WITHOUT the resource step back - what a player sees: their glyphs are
     // darker with the Resource layer on than with no stat layer, and the systems that HOLD it are not darker. Measured
     // at the zoom-6 view on the richest Raw Chisenic system (glyphs a few px wide): glyph core = brightest channel in a
