@@ -354,7 +354,7 @@ export function createWorld(ctx) {
       const b = bodyAt[e.bi], s = infos[b.si].s, k = infos[b.si].k;
       K.iP.array.set([s.x, s.y, b.r, b.a0], i * 4);
       K.iQ.array.set([b.w, e.k * 1.1 + 0.6, b.R * 1.35, 0.024 * k], i * 4);
-      K.iC.array.set(D.mine && D.mine.has(e.st.o) ? M.MINE_COLOR : M.FACTION_COLOR[M.factionKey(e.fa)], i * 3);
+      K.iC.array.set(D.mine && D.mine.has(e.st.o) ? M.MINE_COLOR : D.foes && D.foes.has(e.st.o) ? M.FOE_COLOR : M.FACTION_COLOR[M.factionKey(e.fa)], i * 3);
     });
     for (const k in K) K[k].needsUpdate = true;
     W = {infos, bodyAt, byAddr, bodyIdx, place, nb, stakeList};
@@ -428,10 +428,10 @@ export function createWorld(ctx) {
     artTex.dispose(); W = null;
   }
   // the visitor's own claim stakes change colour without a rebuild (main.js setMine)
-  function paintStakes(mine) {
+  function paintStakes(mine, foes) {
     const a = W && W.stakeList && stakeGeo.getAttribute('iC');
     if (!a) return;
-    W.stakeList.forEach((e, i) => a.array.set(mine && mine.has(e.st.o) ? M.MINE_COLOR : M.FACTION_COLOR[M.factionKey(e.fa)], i * 3));
+    W.stakeList.forEach((e, i) => a.array.set(mine && mine.has(e.st.o) ? M.MINE_COLOR : foes && foes.has(e.st.o) ? M.FOE_COLOR : M.FACTION_COLOR[M.factionKey(e.fa)], i * 3));
     a.needsUpdate = true;
   }
   return {build, paintStakes, lod, bodyPos, requestArt, flushArt, setLayers, setVisible, setHover, dispose,

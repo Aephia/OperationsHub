@@ -16,6 +16,10 @@
     'use strict';
     const KEY = 'hub.profile.v1';
     const MAX_C4 = 20;
+    // C4 players marked "my enemy" on the C4 Live page (2026-12-07). Their OWN key, not a field of the profile: a
+    // page still running a cached older copy of this file rebuilds the profile from wallet / profile / c4 on every
+    // save and would silently drop a field it does not know.
+    const KEY_FOES = 'hub.c4foes.v1', MAX_FOES = 50;
     const isAddress = s => typeof s === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
     const empty = () => ({ v: 1, wallet: '', profile: '', c4: [] });
 
@@ -75,10 +79,39 @@
         if (on) c4.push(addr);
         return set({ v: 1, wallet: cur.wallet, profile: cur.profile, c4 }, st);
     }
+    // ---- enemies: a list of C4 player profile addresses, anything else stored there is dropped
+    function foes(st) {
+        st = st || store();
+        let v; try { v = JSON.parse((st && st.getItem(KEY_FOES)) || 'null'); } catch (e) { v = null; }
+        const out = [];
+        if (Array.isArray(v)) for (const a of v) { const s = typeof a === 'string' ? a.trim() : ''; if (isAddress(s) && !out.includes(s) && out.length < MAX_FOES) out.push(s); }
+        return out;
+    }
+    // mark or unmark one C4 player profile as an enemy -> the list now, or false when the browser refused the write
+    function markFoe(addr, on, st) {
+        st = st || store();
+        const cur = foes(st);
+        if (!isAddress(addr)) return cur;
+        const next = cur.filter(a => a !== addr);
+        if (on) { if (next.length >= MAX_FOES) return cur; next.push(addr); }
+        try {
+            if (!st) return false;
+            if (next.length) st.setItem(KEY_FOES, JSON.stringify(next)); else st.removeItem(KEY_FOES);
+        } catch (e) { return false; }
+        const p = get(st);
+        listeners.forEach(fn => { try { fn(p); } catch (e) { /* one listener must not stop the others */ } });
+        return next;
+    }
+    // the enemies in force: the marked profiles that are not the visitor's own (yours always wins)
+    function foeSet(mine, st) {
+        const out = new Set();
+        for (const a of foes(st)) if (!(mine && typeof mine.has === 'function' && mine.has(a))) out.add(a);
+        return out;
+    }
     // fn(profile) after every change, in this tab and (through the storage event) in the other tabs of this site
     function onChange(fn) {
         listeners.add(fn);
-        if (root.addEventListener) root.addEventListener('storage', ev => { if (ev.key === KEY || ev.key === null) fn(get()); });
+        if (root.addEventListener) root.addEventListener('storage', ev => { if (ev.key === KEY || ev.key === KEY_FOES || ev.key === null) fn(get()); });
         return () => listeners.delete(fn);
     }
 
@@ -171,7 +204,7 @@
         });
     }
 
-    const api = { KEY, MAX_C4, isAddress, empty, clean, isSet, problem, get, set, clear, update, markC4, onChange, whyMine, isMine, mineSet, assets, loadC4 };
+    const api = { KEY, KEY_FOES, MAX_C4, MAX_FOES, foes, markFoe, foeSet, isAddress, empty, clean, isSet, problem, get, set, clear, update, markC4, onChange, whyMine, isMine, mineSet, assets, loadC4 };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.HubProfile = api;
 })(typeof window !== 'undefined' ? window : globalThis);

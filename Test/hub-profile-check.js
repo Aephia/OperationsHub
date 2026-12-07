@@ -182,5 +182,35 @@ console.log('\n[HS] the plan counted against what is held (real recipe rows)');
     }
 }
 
+// ------------------------------------------------------------------------------------------------ HF
+// enemies marked on C4 Live (2026-12-07): their own key, addresses only, the profile key untouched, yours wins
+console.log('\n[HF] the stored enemy list');
+{
+    const st = mem();
+    H.update({ wallet: W1, profile: P1 }, st); H.markC4(Z1, true, st);
+    const before = st.dump()[H.KEY];
+    ok(H.foes(st).length === 0 && !(H.KEY_FOES in st.dump()), 'positive control: nothing marked reads as an empty list and no key is written');
+    const got = H.markFoe(X1, true, st); H.markFoe(X1, true, st); H.markFoe(Z2, true, st);
+    ok(Array.isArray(got) && H.foes(st).join() === [X1, Z2].join() && st.dump()[H.KEY_FOES] === JSON.stringify([X1, Z2]), 'marking keeps each address once, in order, under ' + H.KEY_FOES, st.dump()[H.KEY_FOES]);
+    ok(st.dump()[H.KEY] === before && H.get(st).c4.join() === Z1 && H.get(st).wallet === W1, 'the profile key is byte-identical after enemy marks (wallet, profile and "this is me" marks kept)');
+    H.update({ wallet: W1, profile: '' }, st); H.markC4(Z2, true, st);
+    ok(H.foes(st).join() === [X1, Z2].join(), 'a profile save and a "this is me" mark leave the enemy list alone');
+    ok([...H.foeSet(new Set([Z2]), st)].join() === X1 && H.foeSet(null, st).size === 2, 'yours wins: a profile that is also the visitor\'s own is not an enemy in force');
+    ok(H.markFoe('<img src=x>', true, st).join() === [X1, Z2].join() && H.foes(st).length === 2, 'a non-address is never stored');
+    st.setItem(H.KEY_FOES, JSON.stringify(['nope', 7, null, X1, X1, { a: 1 }]));
+    ok(H.foes(st).join() === X1, 'a stored list with junk in it reads as its addresses only, once each');
+    st.setItem(H.KEY_FOES, '{not json'); ok(H.foes(st).length === 0, 'unreadable stored text reads as no enemies');
+    st.setItem(H.KEY_FOES, JSON.stringify({ length: 3 })); ok(H.foes(st).length === 0, 'a stored value that is not a list reads as no enemies');
+    st.removeItem(H.KEY_FOES);
+    for (let i = 0; i < H.MAX_FOES + 5; i++) H.markFoe(A('Q' + String.fromCharCode(97 + (i % 26)) + String.fromCharCode(97 + Math.floor(i / 26))), true, st);
+    ok(H.foes(st).length === H.MAX_FOES, 'the list stops at ' + H.MAX_FOES + ' (the mark past it is refused, the list kept)', H.foes(st).length);
+    H.foes(st).forEach(a => H.markFoe(a, false, st));
+    ok(!(H.KEY_FOES in st.dump()), 'unmarking the last enemy removes the key');
+    let heard = 0; const off = H.onChange(() => { heard++; }); H.markFoe(X1, true, st); off();
+    ok(heard === 1, 'a mark tells the listeners once (the page redraws)');
+    const refuse = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => { throw new Error('quota'); } };
+    ok(H.markFoe(X1, true, refuse) === false, 'a refused write answers false');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

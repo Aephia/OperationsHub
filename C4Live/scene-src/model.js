@@ -17,6 +17,10 @@ export const FACTION_COLOR = Object.fromEntries(Object.entries(FACTION_HEX).map(
 // the visitor's own fleets and claim stakes (api.setMine, 2026-11-26): a colour no faction uses; --me in c4.css
 export const MINE_HEX = '#ff5cf0';
 export const MINE_COLOR = hexToLinear(MINE_HEX);
+// players the visitor marked "my enemy" (api.setFoes, 2026-12-07): a colour no faction, the visitor or the resource
+// layer uses; --foe in c4.css
+export const FOE_HEX = '#b388ff';
+export const FOE_COLOR = hexToLinear(FOE_HEX);
 export const factionKey = (fa) => (FACTION_COLOR[fa] ? fa : 'unaligned');
 
 // state kind -> code used in the shaders (must match GLSL in main.js)

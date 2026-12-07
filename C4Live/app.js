@@ -87,11 +87,19 @@
     // short profile address; the tooltip always carries the full profile address (names are not unique), and a name
     // the collector cut at 32 characters ends in an ellipsis
     // a profile that is the visitor's own gets the c4-me class and a "You" tag wherever its name is written
-    const ownerLabel = p => { const d = M.displayName(S.ident && S.ident.get(p), p), me = !!p && S.mine.has(p);
-        return `<span class="c4-on${d.named ? '' : ' unnamed'}${me ? ' c4-me' : ''}" title="${esc((me ? 'You (your profile). ' : '') + (d.truncated ? 'Name cut at 32 characters. ' : '') + 'Profile ' + (p || ''))}">${esc(d.text)}${me ? '<i class="c4-me-tag">You</i>' : ''}</span>`; };
+    // a profile marked "my enemy" (2026-12-07) gets c4-foe and an "Enemy" tag the same way; yours wins over enemy
+    const ownerLabel = p => { const d = M.displayName(S.ident && S.ident.get(p), p), me = !!p && S.mine.has(p), foe = !me && !!p && !!S.foes && S.foes.has(p);
+        return `<span class="c4-on${d.named ? '' : ' unnamed'}${me ? ' c4-me' : ''}${foe ? ' c4-foe' : ''}" title="${esc((me ? 'You (your profile). ' : foe ? 'Marked as your enemy. ' : '') + (d.truncated ? 'Name cut at 32 characters. ' : '') + 'Profile ' + (p || ''))}">${esc(d.text)}${me ? '<i class="c4-me-tag">You</i>' : ''}${foe ? '<i class="c4-foe-tag">Enemy</i>' : ''}</span>`; };
     // ---- my profile (2026-11-26): the hub profile (Utils/HubProfile.js) picks out what is the visitor's own in this read
     const HP = window.HubProfile || null;
-    const pushMine = () => { if (S.scene && typeof S.scene.setMine === 'function') sceneCall(s => s.setMine([...S.mine])); };
+    const pushMine = () => { if (S.scene && typeof S.scene.setMine === 'function') sceneCall(s => s.setMine([...S.mine])); if (S.scene && typeof S.scene.setFoes === 'function') sceneCall(s => s.setFoes([...(S.foes || [])])); };
+    // the "my enemy" line of an owner drawer (owner 2026-12-07): marks the player, kept in this browser only. Not
+    // offered on a profile that is the visitor's own.
+    const foeRow = p => {
+        if (!HP || typeof HP.markFoe !== 'function' || S.mine.has(p)) return '';
+        const on = !!S.foes && S.foes.has(p);
+        return `<p class="c4-merow c4-foerow${on ? ' on' : ''}">${on ? '<i class="c4-foe-tag">Enemy</i>' : ''}<span>${on ? 'Marked as your enemy in this browser.' : 'Mark an enemy and their fleets and claim stakes get their own colour on the map and a tag in every list.'}</span><button class="c4-act" data-foe="${esc(p)}" data-on="${on ? '0' : '1'}">${on ? 'Not my enemy' : 'My enemy'}</button></p>`;
+    };
     // the "is this you" line of an owner drawer: why it counts as yours, and the button that marks / unmarks it
     const meRow = p => {
         if (!HP) return '';
@@ -271,6 +279,7 @@
         S.all = S.filter === 'all' ? S.D : M.build(S.latest, S.events, S.history, S.ownersSeries, { faction: 'all' });
         S.ident = S.all.ident;
         S.mine = HP ? HP.mineSet(S.latest, HP.get()) : new Set();
+        S.foes = HP && typeof HP.foeSet === 'function' ? HP.foeSet(S.mine) : new Set();
         pushMine();
         S.seenEvents = new Set(S.events.map(evKey));
         S.fresh = isReload && prevSeen ? new Set(S.events.map(evKey).filter(k => !prevSeen.has(k))) : new Set();
@@ -421,6 +430,14 @@
         el.querySelectorAll('.c4-kpi').forEach(x => { const s = x.querySelector('small'); x.title = x.querySelector('span').textContent + (s && s.textContent ? ': ' + s.textContent : ''); });
     }
     // the "You" box of the map controls: the colour the map uses for the visitor, one chip per own player (opens it)
+    // the "Enemies" box under it: the colour the map uses for them, one chip per marked player (opens it)
+    function foeBox() {
+        if (!HP || !S.foes || !S.foes.size || !S.all) return '';
+        const by = new Map(S.all.owners.map(o => [o.p, o]));
+        const stakes = (S.latest.stakes || []).filter(k => S.foes.has(k.o)).length;
+        const chips = [...S.foes].map(p => { const o = by.get(p); return `<button class="c4-chip c4-foechip" data-owner="${esc(p)}" title="Open this player">${esc(ownerPlain(p))} · ${o ? o.fleets : 0} fleet${o && o.fleets === 1 ? '' : 's'}</button>`; }).join('');
+        return `<div class="c4-glass c4-box c4-mebox c4-foebox"><h4><span class="dot" style="background:var(--foe)"></span>Enemies</h4><div class="c4-chips">${chips}</div>${stakes ? `<p class="c4-menote">${stakes} claim stake${stakes === 1 ? '' : 's'} of theirs, in this colour too.</p>` : ''}<p class="c4-menote">A ring in this colour marks every system where they mine or hold a claim stake.</p></div>`;
+    }
     function mineBox() {
         if (!HP || !S.mine.size || !S.all) return '';
         const mine = S.all.owners.filter(o => S.mine.has(o.p) && !o.npc);
@@ -438,7 +455,7 @@
             `<button class="c4-chip${S.filter === v ? ' on' : ''}" data-filter="${v}">${v !== 'all' ? `<span class="dot fc-${v}" style="background:var(--fc)"></span>` : ''}${l}</button>`).join('')}</div>${lensRow}</div>
             <div class="c4-glass c4-box"${S.sceneState !== 'ready' ? ' hidden' : ''}><h4>Layers</h4>${LAYERS.map(([v, l]) =>
             `<label class="c4-layer"><input type="checkbox" data-layer="${v}"${S.layers[v] ? ' checked' : ''}>${l}</label>`).join('')}</div>
-            ${mineBox()}
+            ${mineBox()}${foeBox()}
             ${S.states || S.ownerFocus ? `<div class="c4-glass c4-box"><h4>Map focus</h4><div class="c4-chips">${S.states ? `<button class="c4-chip on" data-clear="states">${esc(M.STATE_LABEL[S.states[0]])} only &times;</button>` : ''}${S.ownerFocus ? `<button class="c4-chip on" data-clear="owner">${ownerLabel(S.ownerFocus)} &times;</button>` : ''}</div></div>` : ''}`;
         queueInsets();
     }
@@ -928,7 +945,7 @@
             tip: `${s.name}\n${name} · total ${M.fmtRich(s.sum)} · best ${M.fmtRich(s.best)} · ${bod(s.n)}\n${M.RES_WHERE_TEXT[s.where]}\nclick to fly there` }));
         const nWhere = { planet: 0, belt: 0, both: 0 };
         for (const s of v.systems) nWhere[s.where] = (nWhere[s.where] || 0) + 1;
-        const legend = `<div class="c4-res-legend" aria-label="What the ring at the foot of a bar on the map means"><span class="c4-res-lh">Bar height = richness. Ring at its foot:</span>
+        const legend = `<div class="c4-res-legend" aria-label="Where the deposit sits, as marked in the list below"><span class="c4-res-lh">On the map, bar height = richness. Marks in the list:</span>
             <span>${ringMark('planet')}solid: planets only <b>${nWhere.planet}</b></span>
             <span>${ringMark('belt')}dotted: asteroid belt only <b>${nWhere.belt}</b></span>
             <span>${ringMark('both')}solid + dotted: both <b>${nWhere.both}</b></span></div>`;
@@ -1109,7 +1126,7 @@
         // council rank columns show only when the dock is wide enough (container query on the dock body)
         const th = (k, l, tip, cls) => `<th data-sort="${k}" class="${cls || ''}${key === k ? ' sorted' : ''}" title="${tip}">${l}${key === k ? (dir < 0 ? ' ▾' : ' ▴') : ''}</th>`;
         box.innerHTML = `<div class="c4-tw"><table class="c4-table c4-fit" data-table="owners"><thead><tr><th class="l opt">#</th><th class="l">Owner</th>${th('fleets', 'Fleets', 'fleets')}${th('ships', 'Ships', 'ships')}${th('ups', 'u/s', 'mining units per second')}${th('atlas', 'ATLAS', 'ATLAS balance', 'opt2')}${th('rank', 'Rank', 'council rank', 'opt')}${th('xp', 'XP', 'total XP, all careers', 'opt')}${th('wealth', 'Wealth', 'mainnet REFERENCE value of the hulls and cargo at best bids, in ATLAS (z.ink items priced like the same-named Solana mainnet item)')}${th('stakes', 'Stakes', 'claim stakes', 'opt')}</tr></thead><tbody>
-            ${shown.map(o => `<tr${S.mine.has(o.p) ? ` class="c4-me c4-pin" title="Your row, kept first. Position ${pos.get(o.p)} of ${list.length} in this sort."` : ''} data-owner="${esc(o.p)}"><td class="l opt">${pos.get(o.p)}</td><td class="l c2"><b class="addr">${ownerLabel(o.p)}</b><small>${fa(o.group)}${walletChip(o.wallet, true)}</small></td><td class="n">${o.fleets}</td><td class="n">${o.ships}</td><td class="n">${o.ups ? M.fmt(o.ups) : '-'}</td><td class="n opt2">${o.atlas != null ? M.fmt(o.atlas, 0) : '-'}</td><td class="n opt">${o.rank != null ? o.rank : '-'}</td><td class="n opt">${M.fmt(o.xpTotal, 0)}</td><td class="n wl"${o.refBid != null ? ` title="${esc(`Mainnet reference: ${M.rangeText({ lo: Math.min(o.refBid, o.refAsk != null ? o.refAsk : o.refBid), hi: Math.max(o.refBid, o.refAsk != null ? o.refAsk : o.refBid) })} (bids ${M.fmt(o.refBid, 0)}, asks ${o.refAsk != null ? M.fmt(o.refAsk, 0) : '-'})`)}"` : ''}>${o.refBid != null ? M.fmt(o.refBid, 0) : '-'}</td><td class="n opt">${o.stakes || '-'}</td></tr>`).join('')}
+            ${shown.map(o => `<tr${S.mine.has(o.p) ? ` class="c4-me c4-pin" title="Your row, kept first. Position ${pos.get(o.p)} of ${list.length} in this sort."` : S.foes && S.foes.has(o.p) ? ' class="c4-foe"' : ''} data-owner="${esc(o.p)}"><td class="l opt">${pos.get(o.p)}</td><td class="l c2"><b class="addr">${ownerLabel(o.p)}</b><small>${fa(o.group)}${walletChip(o.wallet, true)}</small></td><td class="n">${o.fleets}</td><td class="n">${o.ships}</td><td class="n">${o.ups ? M.fmt(o.ups) : '-'}</td><td class="n opt2">${o.atlas != null ? M.fmt(o.atlas, 0) : '-'}</td><td class="n opt">${o.rank != null ? o.rank : '-'}</td><td class="n opt">${M.fmt(o.xpTotal, 0)}</td><td class="n wl"${o.refBid != null ? ` title="${esc(`Mainnet reference: ${M.rangeText({ lo: Math.min(o.refBid, o.refAsk != null ? o.refAsk : o.refBid), hi: Math.max(o.refBid, o.refAsk != null ? o.refAsk : o.refBid) })} (bids ${M.fmt(o.refBid, 0)}, asks ${o.refAsk != null ? M.fmt(o.refAsk, 0) : '-'})`)}"` : ''}>${o.refBid != null ? M.fmt(o.refBid, 0) : '-'}</td><td class="n opt">${o.stakes || '-'}</td></tr>`).join('')}
             </tbody></table></div>${list.length > S.ownerLimit ? `<button class="c4-more" data-more="owners">Show ${Math.min(100, list.length - S.ownerLimit)} more</button>` : ''}`;
     }
 
@@ -1433,7 +1450,7 @@
         const rec = (S.ident && S.ident.get(p)) || null;
         openDrawer('owner', p, `<div class="kind">${o.npc ? 'NPC (all NPC fleets share one profile)' : 'Player'}</div>
             <h2><span class="c4-dname">${o.npc ? 'NPC' : ownerLabel(p)}</span>${fa(o.group)}</h2>
-            ${identRows(p, rec, o.npc)}${o.npc ? '' : meRow(p)}${o.npc ? '' : dacRow(p)}
+            ${identRows(p, rec, o.npc)}${o.npc ? '' : meRow(p)}${o.npc ? '' : foeRow(p)}${o.npc ? '' : dacRow(p)}
             <p class="c4-verdict">${verdict}</p>
             <div class="c4-dstats c4-anim-in">${stat('Fleets', o.fleets)}${stat('Ships', M.fmt(o.ships, 0))}${stat('Mining u/s', o.ups ? M.fmt(o.ups) : '0')}${stat('ATLAS', o.atlas != null ? M.fmt(o.atlas, 0) : '-')}${stat('Council rank', o.rank != null ? o.rank : '-')}${stat('Claim stakes', stakes)}</div>
             ${o.npc ? '' : invBtn(p)}
@@ -1849,7 +1866,7 @@
     // ================================================================== scene
     function loadScene() {
         const s = document.createElement('script');
-        s.src = 'c4-scene.js?v=e1b4e421ff';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
+        s.src = 'c4-scene.js?v=1a281b63b0';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
         s.onload = () => mountScene();
         s.onerror = () => noMap('The 3D map is not built yet (<b>C4Live/c4-scene.js</b> is missing). Everything below still works.');
         document.body.appendChild(s);
@@ -1974,6 +1991,7 @@
             const clr = t.closest('[data-clear]'); if (clr) { if (clr.dataset.clear === 'states') S.states = null; else { S.ownerFocus = null; } pushFilter(); renderControls(); S.rendered.fleets = false; if (S.tab === 'fleets') renderTab('fleets', false); return; }
             const stt = t.closest('[data-state]'); if (stt) { const k = stt.dataset.state; S.states = S.states && S.states[0] === k ? null : [k]; pushFilter(); renderControls(); S.rendered.fleets = false; renderTab('fleets', false); return; }
             const me = t.closest('[data-me]'); if (me) { if (HP) HP.markC4(me.dataset.me, me.dataset.on === '1'); return; }   // HP.onChange redraws
+            const foe = t.closest('[data-foe]'); if (foe) { if (HP && typeof HP.markFoe === 'function') HP.markFoe(foe.dataset.foe, foe.dataset.on === '1'); return; }   // HP.onChange redraws
             const fo = t.closest('[data-focus-owner]'); if (fo) { S.ownerFocus = fo.dataset.focusOwner; pushFilter(); sceneCall(s => s.focusOwner(S.ownerFocus)); renderControls(); closeDrawer(); return; }
             const more = t.closest('[data-more]'); if (more) { if (more.dataset.more === 'fleets') { S.fleetLimit += 100; renderFleetTable(); } else { S.ownerLimit += 100; renderOwnerTable(); } return; }
             const srt = t.closest('th[data-sort]');

@@ -696,3 +696,11 @@ tr.c4-me > :first-child, .c4-bar.c4-me { box-shadow: inset 3px 0 0 var(--me); }
 .c4-mebox h4 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 0.4em; }
 .c4-chip.c4-mechip { border-color: var(--me); color: #fff; background: rgba(255, 92, 240, 0.12); text-transform: none; }
 .c4-menote, .c4-menone { margin: 0.35rem 0 0; font-size: 0.74rem; color: var(--text-secondary); }
+/* ---- my enemies (2026-12-07): players the visitor marked. --foe is the colour the map draws them in (scene-src/model.js FOE_HEX) ---- */
+:root { --foe: #b388ff; }
+.c4-on.c4-foe { color: var(--foe); font-weight: 700; }
+.c4-foe-tag { display: inline-block; margin-left: 0.35em; padding: 0 0.35em; border: 1px solid var(--foe); border-radius: 4px; background: rgba(179, 136, 255, 0.12); color: var(--foe); font: 700 0.6rem/1.5 'Orbitron', sans-serif; letter-spacing: 0.1em; text-transform: uppercase; font-style: normal; vertical-align: 0.1em; }
+tr.c4-foe > td, tr.c4-foe > th { background: rgba(179, 136, 255, 0.05); }
+tr.c4-foe > :first-child { box-shadow: inset 3px 0 0 var(--foe); }
+.c4-foerow .c4-foe-tag { margin-left: 0; }
+.c4-chip.c4-foechip { border-color: var(--foe); color: #fff; background: rgba(179, 136, 255, 0.1); text-transform: none; }

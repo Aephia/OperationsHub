@@ -988,7 +988,7 @@ function stub(container, reason) {
   msg.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#7fa;font:13px system-ui;opacity:.7';
   container.appendChild(msg);
   const noop = () => {};
-  return {ok: false, reason, setData: () => false, setMine: () => 0, setFilter: noop, focusOwner: () => 0, focusPoint: noop, pulseEvent: noop,
+  return {ok: false, reason, setData: () => false, setMine: () => 0, setFoes: () => 0, setFilter: noop, focusOwner: () => 0, focusPoint: noop, pulseEvent: noop,
     focusSystem: () => false, bodyScreen: () => null, setStatLayer: () => false, setStatResource: () => false, setInsets: () => ({left: 0, right: 0, top: 0, bottom: 0}),
     fleetScreen: () => null, fleetPixelSize: () => null, fleetCell: () => null,
     on: () => noop, setLayer: () => false, screenOf: () => null, getStats: () => ({ok: false, reason}), dispose: () => msg.remove()};
@@ -1150,6 +1150,11 @@ function mount(container, opts = {}) {
   const mineMarksMesh = mesh(mineGeo, shaderMat(MINEMARK_VS, MINEMARK_FS, {uViewH: U.uViewH, uAnim: reduced ? {value: 0} : U.uAnim, uCol: {value: new THREE.Vector3(...M.MINE_COLOR)}}, U.uGal, 'premult'), 4.4);
   mineMarksMesh.visible = false;
   scene.add(mineMarksMesh);
+  // the systems of the players marked as enemies (api.setFoes): the same ring, in FOE_COLOR, just under the visitor's
+  const foeGeo = quadGeometry();
+  const foeMarksMesh = mesh(foeGeo, shaderMat(MINEMARK_VS, MINEMARK_FS, {uViewH: U.uViewH, uAnim: reduced ? {value: 0} : U.uAnim, uCol: {value: new THREE.Vector3(...M.FOE_COLOR)}}, U.uGal, 'premult'), 4.35);
+  foeMarksMesh.visible = false;
+  scene.add(foeMarksMesh);
   scene.add(routes, hots, trails, systemsMesh, beams, fleetDots, fleetsMesh, pulses, tracers, statDisc, statCols);
   const tracerA = instanceAttrs(tracerGeo, [['iE', 4], ['iC', 3], ['iC2', 3], ['iS', 2]], TRACER_POOL);
   for (let i = 0; i < TRACER_POOL; i++) tracerA.iS.array[i * 2] = -1e9;
@@ -1203,7 +1208,17 @@ function mount(container, opts = {}) {
   const tint = (fa) => (dacState.lens.on ? NEUTRAL : rgb(fa));
   // the visitor's own player fleets keep their own colour, lens or not (api.setMine)
   const mine = new Set();
-  const fleetTint = (f) => (!f.npc && mine.has(f.o) ? M.MINE_COLOR : tint(f.fa));
+  // players marked as enemies keep FOE_COLOR the same way (api.setFoes); a profile in both sets is the visitor's
+  const foes = new Set();
+  const fleetTint = (f) => (!f.npc && mine.has(f.o) ? M.MINE_COLOR : !f.npc && foes.has(f.o) ? M.FOE_COLOR : tint(f.fa));
+  let foeRows = [];
+  const writeFoeMarks = () => {
+    foeRows = D && foes.size ? M.mineMarks(D.latest, {has: (p) => foes.has(p) && !mine.has(p)}) : [];
+    const a = instanceAttrs(foeGeo, [['iS', 4]], foeRows.length).iS;
+    foeRows.forEach((r, i) => a.array.set([r.x, r.y, M.seedOf(r.a), r.mining ? (r.stakes ? 2 : 1) : 0], i * 4));
+    a.needsUpdate = true;
+    foeMarksMesh.visible = foeRows.length > 0;
+  };
   // one ring per system where the visitor mines or holds a claim stake (M.mineMarks); after setData and setMine
   let mineRows = [];
   const writeMineMarks = () => {
@@ -1368,7 +1383,7 @@ function mount(container, opts = {}) {
       c[i * 3] = col[0]; c[i * 3 + 1] = col[1]; c[i * 3 + 2] = col[2];
       m[i * 4] = M.fleetSize(f.ships); m[i * 4 + 1] = D.kinds[i]; m[i * 4 + 2] = shownVis(i); m[i * 4 + 3] = D.seeds[i];
       x[i * 2] = M.atlasCell(shipAtlas, f.flag, f.flagSize); x[i * 2 + 1] = M.sizeScale(f.flagSize);
-      y[i] = !f.npc && mine.has(f.o) ? 1 : 0;
+      y[i] = !f.npc && (mine.has(f.o) || foes.has(f.o)) ? 1 : 0; // the ringed dot, in the fleet's own tint (MINE or FOE)
     }
     for (const k in A) A[k].needsUpdate = true;
   }
@@ -1463,7 +1478,7 @@ function mount(container, opts = {}) {
     D.sysByAddr = new Map(D.systems.map((s) => [s.a, s]));
     D.ownerFa = new Map((latest.owners || []).map((o) => [o.p, o.fa]));
     D.stakes = (latest.stakes || []).filter((s) => s && s.body);
-    D.mine = mine;
+    D.mine = mine; D.foes = foes;
     D.place = world.build(D).place;
     // fleets that share one point OUTSIDE any system: a sunflower disc (model.js stackOffset) so each stays readable
     for (const list of M.stacks(fleets, settledBy).values()) {
@@ -1476,7 +1491,7 @@ function mount(container, opts = {}) {
       });
     }
     writeFleets();
-    writeMineMarks();
+    writeMineMarks(); writeFoeMarks();
 
     const S = D.systems, sA = instanceAttrs(sysGeo, [['iS', 4], ['iC', 3], ['iM', 4]], S.length), WI = world.world.infos;
     for (let i = 0; i < S.length; i++) {
@@ -1839,9 +1854,12 @@ function mount(container, opts = {}) {
       R.iK.array[i] = M.RES_WHERE_CODE[c.where] || 0; // dotted = asteroid belt only, solid + dotted = planets and a belt (2026-11-15)
     });
     R.iS.needsUpdate = R.iK.needsUpdate = true;
-    resRings.visible = asRings && cols.length > 0;
-    statState.rings = resRings.visible ? cols.length : 0;
-    sysResDim.value = statState.rings ? RES_SYS_DIM : 1; // systems without the resource step back (iM.z = colSys, writeMineVis)
+    // owner 2026-12-07, an hour after the foot rings shipped: "remove the ... ring, its overwhelms the map" - no ring is
+    // drawn on the resource layer any more (the mesh and its attributes stay for a later, quieter mark); where the
+    // deposit sits is told by the callout line and the dock list
+    resRings.visible = false;
+    statState.rings = 0;
+    sysResDim.value = asRings && cols.length ? RES_SYS_DIM : 1; // systems without the resource step back (iM.z = colSys, writeMineVis)
     statCols.visible = statDisc.visible = cols.length > 0;
     // the stats lead: territory steps back while columns stand (further for DACs: their colours ARE the territory there)
     terrU.uTerrStat.value = cols.length ? (name === 'dacs' ? DAC_TERR_DIM : TERR_STAT_DIM) : 1;
@@ -2262,8 +2280,15 @@ function mount(container, opts = {}) {
     setMine(list) {
       mine.clear();
       for (const p of Array.isArray(list) ? list : []) if (typeof p === 'string' && p) mine.add(p);
-      if (D) { writeFleets(); world.paintStakes(mine); writeMineMarks(); lastCam[0] = NaN; }   // colour + the per-fleet flag + the rings; redraw
+      if (D) { writeFleets(); world.paintStakes(mine, foes); writeMineMarks(); writeFoeMarks(); lastCam[0] = NaN; }   // colour + the per-fleet flag + the rings; redraw
       return mine.size;
+    },
+    // the player profiles the visitor marked as enemies: fleets, claim stakes and system rings in FOE_COLOR -> count
+    setFoes(list) {
+      foes.clear();
+      for (const p of Array.isArray(list) ? list : []) if (typeof p === 'string' && p) foes.add(p);
+      if (D) { writeFleets(); world.paintStakes(mine, foes); writeFoeMarks(); lastCam[0] = NaN; }
+      return foes.size;
     },
     setFilter(f = {}) {
       if ('faction' in f) filter.faction = M.FILTER_FACTIONS.includes(f.faction) ? f.faction : null;
@@ -2580,6 +2605,7 @@ function mount(container, opts = {}) {
         cpuMs: Math.round(stats.cpuMs * 100) / 100, // mean JS time inside one frame callback (incl. render submit), last second
         // the visitor's own (setMine): profiles marked, and the "yours is here" rings (one per system of M.mineMarks)
         mine: {profiles: mine.size, marks: mineRows.map((r) => ({sys: r.a, name: r.n, mining: r.mining, stakes: r.stakes})), drawn: mineMarksMesh.visible, px: MINE_MARK.r},
+        foes: {profiles: foes.size, marks: foeRows.map((r) => ({sys: r.a, name: r.n, mining: r.mining, stakes: r.stakes})), drawn: foeMarksMesh.visible},
         statLayer: {name: statState.name, res: statState.res, growing: !!statState.growAt,
           // the resource layer draws rings (columns 0); every other layer columns (rings 0). Counts of what is drawn.
           columns: statCols.visible ? statState.cols.length : 0, rings: statState.rings || 0,

@@ -4058,7 +4058,7 @@ async function taskRes(browser, port, latest, bodies) {
     check('resource layer: setStatResource and setStatLayer("resource") are accepted (true)', r1 === true && r2 === true, {r1, r2});
     await sleep(700);
     let s = await sl();
-    check(`resource layer: ${A} draws one column per system holding it, each with a foot ring (${eA.size} = the recount; owner 2026-12-07: bars)`, s.name === 'resource' && s.res === A && s.rings === eA.size && s.columns === eA.size, {name: s.name, res: s.res, rings: s.rings, columns: s.columns});
+    check(`resource layer: ${A} draws one column per system holding it, and NO ring (${eA.size} = the recount; owner 2026-12-07: bars, then rings removed)`, s.name === 'resource' && s.res === A && s.rings === 0 && s.columns === eA.size, {name: s.name, res: s.res, rings: s.rings, columns: s.columns});
     check('resource layer: the combat heat rings are hidden on the Resource layer and their count is unchanged', !!s.combatRings && s.combatRings.drawn === false && cr0 && s.combatRings.n === cr0.n, s.combatRings);
     const top = [...eA.entries()].sort((p, q) => q[1] - p[1])[0];
     check(`resource layer: the rank-1 callout is a system with the top recounted total (${top[1]}) and names the resource`, !!s.callouts[0] && Math.abs(s.callouts[0].v - top[1]) < 1e-6 && s.callouts[0].line.startsWith(A + DOT + 'total '), s.callouts[0]);
@@ -4172,18 +4172,19 @@ async function taskRes(browser, port, latest, bodies) {
       return {sys: rs.sys, v: rs.v, found: radii.length, medianPx: radii.length ? radii[Math.floor(radii.length / 2)] : null, peak, probePx: +now.radiusPx.toFixed(1)};
     };
     s = await sl();
-    const last = s.rings - 1;
+    const last = s.columns - 1;
     { // column HEIGHT follows the value (2026-12-07): rank-1 against the lowest-valued system, on-screen px at one camera
       const c0 = await call('statColumnScreen', 0), cL = await call('statColumnScreen', last);
       const hpx = (c) => c && typeof c === 'object' ? Math.hypot(c.top.clientX - c.base.clientX, c.top.clientY - c.base.clientY) : 0;
       check('resource layer: the rank-1 column is taller on screen than the lowest-valued one (>= 2x; positive control: both have a height)', hpx(c0) > 0 && hpx(cL) > 0 && hpx(c0) >= 2 * hpx(cL), {rank1: +hpx(c0).toFixed(1), lowest: +hpx(cL).toFixed(1)});
     }
-    const big = await measure(0), small = await measure(last);
-    check('resource layer: the rank-1 ring is measured on screen (stroke found in >= 6 of 8 directions)', !!big && big.found >= 6, big);
-    check('resource layer: the lowest-valued system\'s ring is still visible (stroke found in >= 6 of 8 directions)', !!small && small.found >= 6, small);
-    check('resource layer: the foot rings are ONE size whatever the value (rank-1 and lowest within 20 % at the same zoom; height carries the richness)', !!big && !!small && Math.abs(big.medianPx - small.medianPx) <= 0.2 * big.medianPx, {big: big && big.medianPx, small: small && small.medianPx});
-    check('resource layer: the foot rings are about equally bright (peak green within 40 levels)', !!big && !!small && Math.abs(big.peak - small.peak) <= 40, {big: big && big.peak, small: small && small.peak});
-    check('resource layer: the probe radius matches the measured stroke (within 25 % + 3 px)', !!big && big.medianPx && Math.abs(big.probePx - big.medianPx) <= 0.25 * big.probePx + 3, big && {probe: big.probePx, measured: big.medianPx});
+    const big = null, small = null; // 2026-12-07: no ring is drawn, the five ring measurements below are retired
+    check('resource layer: no ring is drawn (statRingScreen(0) answers null)', (await call('statRingScreen', 0)) === null);
+    if (big) check('resource layer: the rank-1 ring is measured on screen (stroke found in >= 6 of 8 directions)', !!big && big.found >= 6, big);
+    if (big) check('resource layer: the lowest-valued system\'s ring is still visible (stroke found in >= 6 of 8 directions)', !!small && small.found >= 6, small);
+    if (big) check('resource layer: the foot rings are ONE size whatever the value (rank-1 and lowest within 20 % at the same zoom; height carries the richness)', !!big && !!small && Math.abs(big.medianPx - small.medianPx) <= 0.2 * big.medianPx, {big: big && big.medianPx, small: small && small.medianPx});
+    if (big) check('resource layer: the foot rings are about equally bright (peak green within 40 levels)', !!big && !!small && Math.abs(big.peak - small.peak) <= 40, {big: big && big.peak, small: small && small.peak});
+    if (big) check('resource layer: the probe radius matches the measured stroke (within 25 % + 3 px)', !!big && big.medianPx && Math.abs(big.probePx - big.medianPx) <= 0.25 * big.probePx + 3, big && {probe: big.probePx, measured: big.medianPx});
     // deep in one system (camera distance < MARK_NEAR) the rings fade out with the other galaxy markers: the layer adds
     // (almost) no accent light there. Compared against the MINING stat layer (it dims the territory the same way, and its
     // columns are galaxy markers too), so only the rings can differ. Positive control: the same comparison at zoom 6.
@@ -4212,7 +4213,7 @@ async function taskRes(browser, port, latest, bodies) {
     await call('setStatResource', Bn);
     const g1 = (await sl()).growing; await sleep(700);
     s = await sl();
-    check(`resource layer: switching to ${Bn} re-grows the layer and draws ${eB.size} columns with foot rings (= the recount)`, g1 === true && s.res === Bn && s.rings === eB.size && s.columns === eB.size, {growingRightAfter: g1, rings: s.rings, columns: s.columns});
+    check(`resource layer: switching to ${Bn} re-grows the layer and draws ${eB.size} columns and no ring (= the recount)`, g1 === true && s.res === Bn && s.rings === 0 && s.columns === eB.size, {growingRightAfter: g1, rings: s.rings, columns: s.columns});
     // round 2: while the rings stand, systems WITHOUT the resource step back - what a player sees: their glyphs are
     // darker with the Resource layer on than with no stat layer, and the systems that HOLD it are not darker. Measured
     // at the zoom-6 view on the richest Raw Chisenic system (glyphs a few px wide): glyph core = brightest channel in a

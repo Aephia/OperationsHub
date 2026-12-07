@@ -108,6 +108,13 @@ A player in the C4 Live read is yours when its wallet equals the profile's walle
 profile's player profile, or when you marked it: open the player on C4 Live and press **This is me** (stored as `c4`
 in the profile; **Not me** removes it). A wallet or address match cannot be unmarked there: change the profile.
 
+**Enemies in C4 Live** (2026-12-07). In a player's drawer on C4 Live, **My enemy** marks that player (up to 50;
+**Not my enemy** removes it). Their fleets and claim stakes are drawn violet on the map (`FOE_HEX` in
+`C4Live/scene-src/model.js`, `--foe` in `c4.css`), a violet ring marks every system where they mine or hold a claim
+stake, their name carries an **Enemy** tag in the lists, and an **Enemies** box in the map controls lists them. The
+list is kept in this browser only, under its own key `hub.c4foes.v1` (not inside the profile, so a page running an
+older cached `HubProfile.js` cannot drop it). A player that is also yours is never shown as an enemy.
+
 **Craftable now** (Recipe Explorer finder, added 2026-11-27). Under "Your inventory" the **Craftable now** chip keeps
 only the recipe rows you can craft at least once from the cargo in your C4 fleets' holds and on your claim stakes: every
 direct ingredient held in the amount one craft needs (`RecipeModel.craftsFrom`, the `craft` filter of
@@ -924,8 +931,8 @@ the live chain; every other module reads the static uber-export. It has two halv
     has no `id` / `to`, so it draws no lines until the next read.
   - **Resource, since 2026-12-07 (owner: bars, for consistency with the other tabs):** every system holding the
     chosen resource gets a green COLUMN, its height linear between the resource's poorest and richest system (floor
-    15 %); the ring is now a one-size mark at the column's foot that says only where the deposit sits (solid planets,
-    dotted belt, both). The paragraph below describes the 2026-11-13 ring-only design it replaced.
+    15 %). No ring is drawn on the map (a foot ring shipped and was removed the same day: owner, "it overwhelms the
+    map"); where the deposit sits is told by the callout line and the marks in the dock list. The paragraph below describes the 2026-11-13 ring-only design it replaced.
   - **Resource** (2026-11-13): pick a resource; every system holding it gets a flat green ring on the map (no
     column), bigger, brighter and thicker-stroked the larger the SUM of `rich` over its bodies that list it (world
     scale, sized like the Combat heat rings, linear between the resource's poorest and richest system; best body and
