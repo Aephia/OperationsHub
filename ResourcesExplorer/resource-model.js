@@ -190,6 +190,42 @@
         }
 
         // ------------------------------------------------------------ stats
+        // ---- claim-stake processors (Data/stake-processors-data.js, the chain's tables) joined to the hub's items.
+        // Join key: the family's output name, lowercased and trimmed, against a resource name. The chain calls two
+        // outputs Gold and Resonium where this export names them Conductive Alloy and Lunar Resonator, so a name that
+        // finds no resource falls back to the resource whose id is the slug of the chain name (gold, resonium).
+        // bundle: the bundle itself (tests pass one), else window.stakeProcessors; none = no processors, pages as before.
+        stakeProcessors(bundle) {
+            if (bundle !== undefined) { this._sp = null; this._spBundle = bundle; }
+            if (this._sp) return this._sp;
+            const b = this._spBundle !== undefined ? this._spBundle : (typeof window !== 'undefined' ? window.stakeProcessors : null);
+            const key = s => String(s == null ? '' : s).trim().toLowerCase();
+            const sp = { loaded: false, total: 0, joined: 0, unjoined: [], makes: new Map(), needs: new Map(), onlyOnStake: new Set(), renamed: new Map() };
+            if (b && Array.isArray(b.families)) {
+                sp.loaded = true; sp.total = b.families.length;
+                const byLower = new Map(this.list.map(r => [key(r.name), r]));
+                const push = (m, k, f) => { const a = m.get(k); if (a) a.push(f); else m.set(k, [f]); };
+                b.families.forEach(f => {
+                    const o = f.output && f.output.name, res = byLower.get(key(o)) || this.byId.get(slug(o)) || null;
+                    if (!res) { sp.unjoined.push(f.family + ' (' + o + ')'); return; }
+                    sp.joined++; push(sp.makes, key(res.name), f);
+                    // a family whose chain output name is not the hub item's name (Gold / Conductive Alloy, Resonium / Lunar
+                    // Resonator) makes ANOTHER cargo on chain: the item is not "made only on a stake", the starbase makes it
+                    if (key(o) !== key(res.name)) push(sp.renamed, key(res.name), f);
+                    else if (f.kind === 'stake-only') sp.onlyOnStake.add(key(res.name));
+                    if (f.needs && f.needs.name) push(sp.needs, key(f.needs.name), f);
+                });
+            }
+            this._sp = sp; return sp;
+        }
+        // the processor families that make this resource (by its name), the families whose body must hold it, and
+        // whether it is made on a claim stake only (no starbase recipe makes that cargo on the chain)
+        processorsMaking(name) { return this.stakeProcessors().makes.get(String(name == null ? '' : name).trim().toLowerCase()) || []; }
+        processorsNeeding(name) { return this.stakeProcessors().needs.get(String(name == null ? '' : name).trim().toLowerCase()) || []; }
+        // the families joined to this item whose chain output is a differently named cargo (see above)
+        processorsRenamed(name) { return this.stakeProcessors().renamed.get(String(name == null ? '' : name).trim().toLowerCase()) || []; }
+        madeOnlyOnStake(name) { return this.stakeProcessors().onlyOnStake.has(String(name == null ? '' : name).trim().toLowerCase()); }
+
         computeStats() {
             const byCat = {}, byTier = {}, byCatTier = {};
             const depthHist = new Map(), ingHist = new Map();

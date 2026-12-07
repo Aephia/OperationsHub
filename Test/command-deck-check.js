@@ -525,9 +525,13 @@ const RTab = Object.create(window.DeckResearchTab.prototype); RTab.m = research;
 // 2026-11-19: 7 nodes / 2,450 ATLAS with the T3 central, storage, extraction hub and crew quarters' gates [derive
 // A5_EXTRACTOR_T3]; the kit's hardness tag 156 has no node and is skipped [derive A5_ORPHANS]
 check('A5 copper-ore-extractor-t3 goal: 7 nodes / 2,450 ATLAS with the hubs\' gates [derive A5_EXTRACTOR_T3]', () => (b => [b.todo, b.atlas])(research.bill(research.closure(RTab.makeGoal('building', 'copper-ore-extractor-t3').tags), new Set([research.start.id]))), [7, 2450]);
-// round 1: a building no planet can feed (a second-stage processor) still counts the hubs its tags name
-// (a processor's own gate already holds its tier's Structural Complexity; a cultivation farm's does not: 11 -> 16 nodes)
-check('  steel-processor-t3 and magmaroot-farm-t3 (no planet feeds them): hubs from their tags; the farm path is 7 nodes [derive STEEL_T3_HUB_NODE, FARM_T3_CLOSURE_SIZE]',() => { const g = RTab.makeGoal('building', 'steel-processor-t3'), f = RTab.makeGoal('building', 'magmaroot-farm-t3'); return [g.site, research.closure(g.tags).has(research.nodeOfTag.get(research.buildingGate('terrestrial-processing-hub-t3')[0])), f.site, research.closure(f.tags).size]; }, ['tags', true, 'tags', 7]);
+// round 1: a building no planet can feed still counts the hubs its tags name (a cultivation farm: its own gate lacks
+// the hubs'; a processor's own gate already holds its tier's Structural Complexity: 11 -> 16 nodes)
+// 2026-12-06 (chain placement rule, section P below): steel-processor-t3 was the subject of the "no planet feeds it"
+// branch under the old every-input-a-deposit rule (Iron is no deposit). On chain it asks only for Carbon on the body
+// (tags 8, 32, 308), so a planet now lays it out: its site moves from 'tags' to 'layout' and the processing hub's gate
+// is still on its path. The farm keeps the 'tags' branch covered.
+check('  steel-processor-t3 (chain: Carbon on the body) is laid out; magmaroot-farm-t3 (no planet feeds it): hubs from its tags; both paths hold the hub gates, the farm path is 7 nodes [derive STEEL_T3_HUB_NODE, FARM_T3_CLOSURE_SIZE]',() => { const g = RTab.makeGoal('building', 'steel-processor-t3'), f = RTab.makeGoal('building', 'magmaroot-farm-t3'); return [g.site, research.closure(g.tags).has(research.nodeOfTag.get(research.buildingGate('terrestrial-processing-hub-t3')[0])), f.site, research.closure(f.tags).size]; }, ['layout', true, 'tags', 7]);
 // round 1: the Empire fleet note reads as sentences (a missing space once ran "128).That takes")
 check('A4 Empire fleet note: "... 128). That takes Fleet Size - Tier 6 (a cap of 177)." [derive TITAN_128_TIER]', () => { const t = Object.assign(Object.create(window.DeckEmpireTab.prototype), { ctx: { research }, empire: EP, se, rc, stakes: [], fleets: [{ id: 'f1', ship: titan.name, count: 1 }] }); const h = t.researchHTML([], { sources: [] }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); return [/\)\.\S/.test(h), /128\)\. That takes Fleet Size - Tier 6 \(a cap of 177\)\./.test(h)]; }, [false, true]);
 // A10: search caps and says so, "t3" finds "tier 3", no starbase hulls, no doubled tier
@@ -752,6 +756,265 @@ check('E1 Empire: removing one of two goal rows with the same id removes only th
         return [after1.join('|') === fw.outputId + ':1|' + PF + ':2', after2.join('|') === PF, html];
     } finally { St.read = was.read; St.write = was.write; }
 }, [true, true, true]);
+
+// ---- P. processors stand where the chain puts them (2026-12-06). A processor's runtime tags (c4_runtime.required_tags,
+//          equal to the on-chain table: Test/stake-chain-parity-check.js) name at most one cargo the body must hold (an id
+//          of 300 or more), or none: then it stands on any planet and its inputs are hauled in. The old rule asked for
+//          EVERY input as a deposit of the planet, so Connection Assembly stood nowhere. P1, P5, P7, P8 and P9 FAIL on
+//          the old deck-model.js (see the hand-in); P8 also proves itself against the old bill walk in-line.
+{
+    const isProc = b => (b.addedTags || []).includes('processor') && b.resourceRate;
+    const PROCS = se.bl.filter(isProc), T1 = PROCS.filter(b => b.tier === 1), STK = se.planets.filter(p => p.stakeable);
+    const cargoOf = b => (b.c4_runtime.required_tags || []).filter(t => t >= 300);
+    const ca = se.by.get('connection-assembly-processor-t1'), gold = se.by.get('component-gold-processor-t1');
+    const ratio = b => { const out = se.outputs(b)[0][1]; return se.inputs(b).map(([k, v]) => [k, -v / out]); };
+    const tryV = f => { try { return f(); } catch (e) { return null; } };   // shared values: a throw (old code) leaves null, so each check FAILS instead of the suite crashing
+    check('P0 the export\'s chain tags: 158 Tier 1 processors, 86 name one cargo, 72 none, none names two (lead\'s chain-table count, 2026-12-06)',
+        () => [T1.length, T1.filter(b => cargoOf(b).length === 1).length, T1.filter(b => !cargoOf(b).length).length, PROCS.filter(b => cargoOf(b).length > 1).length], [158, 86, 72, 0]);
+    check('  positive control: Connection Assembly T1 tags [8, 30] name no cargo; Conductive Alloy T1 [8, 30, 311] names Copper Ore (311) and makes Gold',
+        () => [ca.c4_runtime.required_tags.slice().sort((a, b) => a - b), se.placeNeeds(ca), gold.c4_runtime.required_tags.slice().sort((a, b) => a - b), se.cargoRes.get(311), se.placeNeeds(gold), se.outputs(gold).map(([k]) => k)],
+        // CHANGED fix round 1 (2026-12-06, R2/B2): the output key was the export's merged id 'gold' (named Conductive
+        // Alloy); the model now keys the chain's Gold (cargo 1104) apart as 'chain-gold' - see the B2 checks below
+        [[8, 30], [], [8, 30, 311], 'copper-ore', ['copper-ore'], ['chain-gold']]);
+    check('  every cargo tag on all 790 processors maps to a resource, and that resource is one of the processor\'s own inputs',
+        () => [PROCS.length, PROCS.filter(b => cargoOf(b).some(t => !se.cargoRes.has(t))).length, PROCS.filter(b => cargoOf(b).some(t => !se.inputs(b).some(([k]) => k === se.cargoRes.get(t)))).length], [790, 0, 0]);
+    check('P1 Connection Assembly T1 (no cargo named) stands on every stakeable planet [old rule: on none]',
+        () => [STK.filter(p => se.usable(ca, p, 1)).length === STK.length, STK.length > 0], [true, true]);
+    check('P2 Conductive Alloy T1 stands exactly on the stakeable planets holding Copper Ore (and on no other)',
+        () => { const on = STK.filter(p => se.usable(gold, p, 1)).map(p => p.key).sort(), cu = STK.filter(p => p.deposits.has('copper-ore')).map(p => p.key).sort(); return [on.length > 0, js(on) === js(cu), STK.some(p => !p.deposits.has('copper-ore') && se.usable(gold, p, 1))]; }, [true, true, false]);
+    // CHANGED in fix round 1 (2026-12-06, FIXLIST R1/B1): task 8 exempted processors with chain tags from the faction
+    // tags; that was a mistake - the owner decided on 2026-12-04 that faction tags still gate (a row's research may carry
+    // a faction lock). One reading changes: SEVERAL faction tags = a planet of ANY of them (Signal Modulator, "oni" +
+    // "ustur", stood nowhere when all were required). The two task-8 checks pinned the exemption ("0 placeable nowhere"
+    // kept, it still holds; "a mud-tagged Connection Assembly copy stands everywhere" is now the opposite) and are rewritten.
+    const facs = b => Array.from(new Set(STK.filter(p => se.usable(b, p, 1)).map(p => p.faction))).sort();
+    check('  every Tier 1 processor stands on some stakeable planet (0 placeable nowhere: Signal Modulator stands on its cargo\'s USTUR bodies under the any-of reading)',
+        () => T1.filter(b => !STK.some(p => se.usable(b, p, 1))).map(b => b.id), []);
+    // Signal Modulator's cargo (Viscovite Crystals) is on USTUR bodies only on this export, so a copy with no cargo tag
+    // shows the any-of reading on ONI bodies too, and none on MUD
+    check('B1 Signal Modulator T1 ("oni" + "ustur"): on every stakeable body holding its cargo (all USTUR here); a copy naming no cargo stands on ONI and USTUR bodies and on no MUD body',
+        () => { const sm = se.by.get('signal-modulator-processor-t1'), need = se.placeNeeds(sm), on = STK.filter(p => se.usable(sm, p, 1)), allow = STK.filter(p => need.every(k => p.deposits.has(k)) && ['oni', 'ustur'].includes(p.faction)); const free = Object.assign({}, sm, { id: 'synthetic-sm', c4_runtime: Object.assign({}, sm.c4_runtime, { required_tags: sm.c4_runtime.required_tags.filter(t => t < 300) }) }); return [(sm.requiredTags || []).filter(t => ['oni', 'mud', 'ustur'].includes(t)).sort(), need, on.length > 0, js(on.map(p => p.key)) === js(allow.map(p => p.key)), facs(free), STK.filter(p => p.faction === 'oni').every(p => se.usable(free, p, 1))]; },
+        [['oni', 'ustur'], ['viscovite-crystals'], true, true, ['oni', 'ustur'], true]);
+    check('B1 one-faction processors stand only on their faction\'s bodies: Palladium Conductor T1 ("ustur", no cargo) on every USTUR body and nothing else; Resonium Processor T1 ("mud"); a "mud"-tagged Connection Assembly copy on MUD bodies only',
+        () => { const pc = se.by.get('palladium-conductor-processor-t1'), rs = se.by.get('resonium-processor-t1'), mud = Object.assign({}, ca, { id: 'synthetic-mud', requiredTags: ca.requiredTags.concat('mud') }); return [facs(pc), STK.filter(p => p.faction === 'ustur').every(p => se.usable(pc, p, 1)), facs(rs), facs(mud), STK.filter(p => p.faction === 'mud').every(p => se.usable(mud, p, 1))]; },
+        [['ustur'], true, ['mud'], ['mud'], true]);
+    // (frostcore bryophyte grows on MUD bodies only, so its real "mud" tag cannot show the rule: a copy of the Copper Ore
+    // extractor tagged "oni" must leave the non-ONI Copper Ore bodies the untagged one stands on)
+    check('  positive control: an extractor with a faction tag still obeys it (frostcore-bryophyte-extractor-t1 "mud": MUD bodies; Copper Ore extractor T1 + "oni": ONI bodies only, the untagged one also stands elsewhere)',
+        () => { const x = se.by.get('frostcore-bryophyte-extractor-t1'), on = se.planets.filter(p => se.usable(x, p, 1)), cu = se.by.get('copper-ore-extractor-t1'), oni = Object.assign({}, cu, { id: 'synthetic-oni', requiredTags: (cu.requiredTags || []).concat('oni') }), facs = b => Array.from(new Set(STK.filter(p => se.usable(b, p, 1)).map(p => p.faction))).sort(); return [on.length > 0, Array.from(new Set(on.map(p => p.faction))), (cu.requiredTags || []).some(t => ['oni', 'mud', 'ustur'].includes(t)), facs(cu).length > 1, facs(oni)]; },
+        [true, ['mud'], false, true, ['oni']]);
+    // no processor on this export names a cargo tag the model cannot map, so a synthetic one: it must stand NOWHERE
+    // (fail closed), while the same row with Copper Ore's tag stands where Conductive Alloy does
+    check('  a processor naming a cargo tag no extractor maps (999, synthetic) stands on no planet; with tag 311 it stands where Copper Ore is',
+        () => { const mk = t => Object.assign({}, ca, { id: 'synthetic-' + t, c4_runtime: Object.assign({}, ca.c4_runtime, { required_tags: [8, 30, t] }) }); const a = mk(999), b = mk(311); return [se.placeNeeds(a), STK.filter(p => se.usable(a, p, 1)).length, STK.filter(p => se.usable(b, p, 1)).length === STK.filter(p => p.deposits.has('copper-ore')).length]; },
+        [null, 0, true]);
+    // P5: placed on a planet without Copper Ore, so nothing it takes is made on the stake: fed in full, every input hauled
+    const noCu = STK.find(p => !p.deposits.has('copper-ore') && se.usable(ca, p, 1));
+    const pCA = tryV(() => se.production(noCu, 1, {}, [ca.id], { richness: false }));
+    // fix round 1 (2026-12-06): `fed` now means the share of the processor's input units the stake itself makes (it no
+    // longer limits the output), so with nothing made on the stake it is 0 - this check pinned 1 under the old meaning
+    check('P5 Connection Assembly T1 alone on a planet without Copper Ore: laid out, fed 0 (no input made on the stake), makes its full rate, hauls each input at its rate (modelled at full supply)',
+        () => [pCA.layout.ok, pCA.layout.processors, pCA.procs[0].fed, pCA.made.get('connection-assembly') === se.outputs(ca)[0][1], js(Array.from(pCA.hauled.entries()).sort()) === js(se.inputs(ca).map(([k, v]) => [k, -v]).sort()), pCA.net.get('connection-assembly') === se.outputs(ca)[0][1]],
+        [true, 1, 0, true, true, true]);
+    // P6: partly made on the stake - Steel T1 (Carbon on the body, Iron hauled), one Carbon extractor. CHANGED in fix
+    // round 1 (2026-12-06, FIXLIST A1): the old rule ran the processor at the fraction its own Carbon allowed and hauled
+    // Iron at that fraction, so an extractor could CUT output (reviewer p2.js: 43 of 155 one-input processors). Now it
+    // runs at full supply: the Carbon the stake makes is taken first, the Carbon shortfall and all the Iron are hauled.
+    // Expected values re-derived here from the building rows
+    const steel = se.by.get('steel-processor-t1'), cIn = -steel.resourceRate.carbon, fIn = -steel.resourceRate.iron;
+    const cPl = STK.find(p => p.deposits.has('carbon') && se.usable(steel, p, 1) && se.extractorFor(p, 'carbon', 1));
+    const pSt = tryV(() => se.production(cPl, 1, { carbon: 1 }, [steel.id], { richness: false }));
+    check('P6 Steel T1 with one Carbon extractor: runs at its full rate, takes the Carbon the stake makes (extractor + hub), hauls the Carbon shortfall and all the Iron; fed = own share of input units',
+        () => { const c = (pSt.extracted.get('carbon') || 0) + (pSt.passive.get('carbon') || 0), row = pSt.procs[0], cf = row.from.find(x => x.id === 'carbon'); return [se.placeNeeds(steel), c < cIn, near(pSt.made.get(se.outputs(steel)[0][0]), se.outputs(steel)[0][1]), near(pSt.hauled.get('iron'), fIn), near(pSt.hauled.get('carbon'), cIn - c), near(cf.own, c), cf.hauled, near(row.fed, c / (cIn + fIn))]; },
+        [['carbon'], true, true, true, true, true, true, true]);
+    // P7: two processors on one stake, the first feeding the second (no planet holds both Carbon and Iron Ore, so the
+    // pair is searched: consumer C, feeder F whose output C takes, both standing on one planet with F's raws extracted
+    // there and the layout fitting). C is placed FIRST: F must still run first, and F's output is not hauled
+    const pair = tryV(() => {
+        const ids = T1.slice().sort((a, b) => a.id.localeCompare(b.id));
+        for (const C of ids) for (const F of ids) {
+            const fo = se.outputs(F)[0][0];
+            if (F === C || !se.inputs(C).some(([k]) => k === fo)) continue;
+            for (const p of STK) {
+                if (!se.usable(C, p, 1) || !se.usable(F, p, 1) || !se.inputs(F).every(([k]) => se.extractorFor(p, k, 1))) continue;
+                const alloc = Object.fromEntries(se.inputs(F).map(([k]) => [k, 2])), pr = se.production(p, 1, alloc, [C.id, F.id], { richness: false });
+                if (pr.layout.ok && pr.layout.processors === 2) return { C, F, fo, p, pr };
+            }
+        }
+        return null;
+    });
+    check('P7 a consumer placed before its feeder on one stake: the feeder runs first, its output feeds the consumer and is not hauled; the consumer\'s other inputs are',
+        () => { const { C, F, fo, pr } = pair, rc2 = pr.procs[1]; return [pr.procs.map(r => r.b.id).join('>') === F.id + '>' + C.id, pr.hauled.has(fo), rc2.from.find(x => x.id === fo).hauled, rc2.fed > 0, near(rc2.from.find(x => x.id === fo).used, pr.made.get(fo) - (pr.net.get(fo) || 0)), se.inputs(C).filter(([k]) => k !== fo && !(se.placeNeeds(C) || []).includes(k)).every(([k]) => pr.hauled.has(k))]; },
+        [true, false, false, true, true, true]);
+    // P8: the bill. A plan whose recipe takes Connection Assembly, with that stake: the bill stops at Connection Assembly
+    // (the stake makes it) and bills what the stake hauls in for it, expanded like any other good
+    const user = rc.recipes.find(r => (r.ingredients || []).some(i => i.name === 'Connection Assembly'));
+    const items = [{ id: user.outputId, qty: 10 }], stakeCA = [{ id: 'sCA', key: noCu ? noCu.key : 'none', tier: 1, alloc: {}, procs: [ca.id] }];
+    const covCA = tryV(() => empire.coverage(items, stakeCA, [], { tick: 60, richness: false })), cov0 = tryV(() => empire.coverage(items, [], [], { tick: 60, richness: false }));
+    const caRec = rm.recipeByName.get('Connection Assembly'), recRatio = caRec.ingredients.map(i => [slugOf(i.name), i.quantity / (caRec.outputQuantity || 1)]).sort();
+    const leavesBut = x => Array.from(x.expansion.leaves.entries()).filter(([n]) => n !== 'Connection Assembly').sort();
+    check('P8 the bill stops at Connection Assembly and bills its hauled inputs per unit made (Utility Conduit, Gas Stabilizer, Copper at the processor\'s own ratio)',
+        () => [covCA.stop.has('Connection Assembly'), covCA.rows.find(r => r.name === 'Connection Assembly').perHour > 0, js((covCA.haul.get('Connection Assembly') || []).map(h => [slugOf(h.name), h.perUnit]).sort()) === js(ratio(ca).sort())], [true, true, true]);
+    check('  ... and as the processor takes what the recipe takes per unit here, every other bill line equals the bill with no stake; the old walk (no haul) drops lines - this check sees it',
+        () => [js(ratio(ca).sort()) === js(recRatio), js(leavesBut(covCA)) === js(leavesBut(cov0)), leavesBut({ expansion: empire.expand(items, covCA.stop) }).length < leavesBut(cov0).length], [true, true, true]);
+    // P9: the Empire map's ledger books the hauled inputs as burned by that stake
+    const opsCA = tryV(() => empire.ops(stakeCA, [], { tick: 60, richness: false })), perHour = 60;
+    check('P9 the ledger books each hauled input of the stake as burned an hour (rate x 3600 / tick)',
+        () => se.inputs(ca).map(([k, v]) => { const r = opsCA.rows.find(x => x.name === se.resName(k)); return r ? near(r.burned, -v * perHour) && r.by.some(b => /hauled in for its processors/.test(b.who)) : false; }), [true, true, true]);
+    // P10: the stake card offers the processor and says what it hauls in (the real stakeCard on a prototype)
+    check('P10 the Empire stake card offers Connection Assembly on that planet and, placed, says "hauled in, modelled at full supply"',
+        () => { const t = Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, empire, rc, cov: covCA, intermediates: new Set(['Connection Assembly']), zoneBadge: () => '' }); const off = t.stakeCard({ id: 's0', key: noCu.key, tier: 1, alloc: {}, procs: [] }, null), on = t.stakeCard(stakeCA[0], covCA.sources[0]); return [off.includes(`data-proc="s0|${ca.id}"`), /hauled in, modelled at full supply/.test(on), /Utility Conduit/.test(on)]; }, [true, true, true]);
+
+    // ---- fix round 1 (2026-12-06, FIXLIST-r1 DECK-A). Each of P11-P15 FAILS on the deck-model.js before this round.
+    // P11 (A1): a placed processor runs at full supply, so making more of an input never lowers its output. Sweep: every
+    // one-input processor of every tier, on the first stakeable planet (by key) where it stands and its input can be
+    // extracted; add ONE extractor of the input. `short` counts the cases where that extractor makes less than the
+    // processor takes - the condition under which the old rule cut the output (reviewer p2.js found 43).
+    const sweep = tryV(() => {
+        const r = { n: 0, short: 0, cut: [], haulOff: [] }, byKey = STK.slice().sort((a, b) => a.key.localeCompare(b.key));
+        PROCS.filter(b => se.inputs(b).length === 1).sort((a, b) => a.id.localeCompare(b.id)).forEach(b => {
+            const raw = se.inputs(b)[0][0], need = -se.inputs(b)[0][1], o = se.outputs(b)[0][0];
+            const p = byKey.find(q => se.usable(b, q, b.tier) && se.extractorFor(q, raw, b.tier)); if (!p) return;
+            const a0 = se.production(p, b.tier, {}, [b.id], { richness: false }), a1 = se.production(p, b.tier, { [raw]: 1 }, [b.id], { richness: false });
+            if (!a0.layout.ok || !a1.layout.ok || a1.extracted.get(raw) == null) return;
+            r.n++;
+            const own = (a1.extracted.get(raw) || 0) + (a1.passive.get(raw) || 0);
+            if (own < need) r.short++;
+            if ((a1.made.get(o) || 0) < (a0.made.get(o) || 0) - 1e-12) r.cut.push(b.id);
+            if (!near(a1.hauled.get(raw) || 0, Math.max(0, need - own))) r.haulOff.push(b.id);
+        });
+        return r;
+    });
+    check('P11 every one-input processor (all tiers) with one extractor of its input added: output never lower; hauled = need - min(need, made); the sweep holds cases where the extractor makes less than the need',
+        () => [sweep.n > 150, sweep.short > 20, sweep.cut, sweep.haulOff], [true, true, [], []]);
+    // P12 (A1): the page's own refill() (Auto-fill extractors) on the hafnium-alloy plan with the Aluminum processor on
+    // Clearwater: it places Aluminum Ore extractors (the condition) and Aluminum must not drop (old rule: 1 -> 0.1 / tick)
+    const al = se.by.get('aluminum-processor-t1'), clw = STK.find(p => p.name === 'Clearwater');
+    const r12 = tryV(() => {
+        const s = { id: 's', key: clw.key, tier: 1, alloc: {}, procs: [al.id] }, cov = empire.coverage([{ id: 'hafnium-alloy', qty: 100 }], [s], [], { tick: 60, richness: false });
+        const before = se.production(clw, 1, s.alloc, s.procs, { richness: false }).made.get('aluminum');
+        window.DeckEmpireTab.prototype.refill.call({ se, cov }, s);
+        return { before, after: se.production(clw, 1, s.alloc, s.procs, { richness: false }).made.get('aluminum'), alloc: s.alloc };
+    });
+    check('P12 refill() on the hafnium-alloy plan with the Aluminum processor T1 on Clearwater places Aluminum Ore extractors and Aluminum per tick does not go down',
+        () => [r12.before, (r12.alloc['aluminum-ore'] || 0) > 0, r12.after >= r12.before], [se.outputs(al)[0][1], true, true]);
+    // P13 (A2): chained processors on one stake - Silver T1 (Silver Ore hauled) feeds Advanced Sensor Grid T1. Plan
+    // diagnostic-suite x10. Silver Ore must be on the bill, and per hauled good the bill's rate (hauled per unit x what the
+    // stake puts out an hour) must equal the ledger's "hauled in" burn for the stake
+    const silv = se.by.get('silver-processor-t1'), asg = se.by.get('advanced-sensor-grid-processor-t1');
+    const chP = STK.slice().sort((a, b) => a.key.localeCompare(b.key)).find(p => se.usable(silv, p, 1) && se.usable(asg, p, 1) && se.production(p, 1, {}, [asg.id, silv.id], { richness: false }).layout.processors === 2);
+    const chS = [{ id: 'sCh', key: chP ? chP.key : 'none', tier: 1, alloc: {}, procs: [asg.id, silv.id] }];
+    const covCh = tryV(() => empire.coverage([{ id: 'diagnostic-suite', qty: 10 }], chS, [], { tick: 60, richness: false })), opsCh = tryV(() => empire.ops(chS, [], { tick: 60, richness: false }));
+    check('P13 Silver T1 feeding Advanced Sensor Grid T1 on one stake, plan Diagnostic Suite x10: Silver Ore is a bill line (as many as the Advanced Sensor Grid units billed), and bill and ledger agree on every hauled good',
+        () => {
+            const leaves = covCh.expansion.leaves, perHourOut = new Map(), billRate = new Map();
+            covCh.sources[0].supply.forEach((v, n) => perHourOut.set(n, v));
+            covCh.haul.forEach((list, g) => list.forEach(h => billRate.set(h.name, (billRate.get(h.name) || 0) + h.perUnit * (perHourOut.get(g) || 0))));
+            const ledger = new Map(); opsCh.rows.forEach(r => r.by.forEach(b => { if (/hauled in for its processors/.test(b.who)) ledger.set(r.name, (ledger.get(r.name) || 0) + b.v); }));
+            const names = Array.from(new Set([...billRate.keys(), ...ledger.keys()])).sort();
+            return [!!chP, leaves.get('Silver Ore') === leaves.get('Advanced Sensor Grid'), leaves.get('Silver Ore') > 0, names.includes('Silver Ore'), names.filter(n => !near(billRate.get(n) || 0, ledger.get(n) || 0))];
+        }, [true, true, true, true, []]);
+    // P14 (A3): the plan's GOAL is the processor's output - Cargo Container x1 with the Cargo Container processor T1 placed.
+    // The bill stops at it, credits the stake's output to it, and bills the stake's inputs (1 Tin + 1 Insulation Material
+    // + 1 Nitrogen per unit) expanded like any good. Expected = Cargo Container 1 + the plain bill of those three
+    const ccB = se.by.get('cargo-container-processor-t1'), ccRec = rc.recipes.find(r => r.outputName === 'Cargo Container');
+    // (a planet holding none of its inputs: the hub's passive trickle would otherwise supply part of the Nitrogen)
+    const ccP = STK.slice().sort((a, b) => a.key.localeCompare(b.key)).find(p => se.usable(ccB, p, 1) && se.inputs(ccB).every(([k]) => !p.deposits.has(k)) && se.production(p, 1, {}, [ccB.id], { richness: false }).layout.ok);
+    const ccS = [{ id: 'sCC', key: ccP.key, tier: 1, alloc: {}, procs: [ccB.id] }];
+    const covCC = tryV(() => empire.coverage([{ id: ccRec.outputId, qty: 1 }], ccS, [], { tick: 60, richness: false }));
+    const ccWant = (() => { const m = new Map([['Cargo Container', 1]]); se.inputs(ccB).forEach(([k, v]) => { const n = se.resName(k), r = rc.recipes.find(x => x.outputName === n); const l = r ? empire.expand([{ id: r.outputId, qty: -v }], new Set()).leaves : new Map([[n, -v]]); l.forEach((q, x) => m.set(x, (m.get(x) || 0) + q)); }); return js(Array.from(m.entries()).sort()); })();
+    check('P14 goal Cargo Container x1 with its processor placed: the bill is Cargo Container 1 + the bill of 1 Tin, 1 Insulation Material, 1 Nitrogen; Cargo Container is not crafted and its row is supplied (60 / h at a 60 s tick)',
+        () => [js(Array.from(covCC.expansion.leaves.entries()).sort()) === ccWant, covCC.expansion.crafts.has('Cargo Container'), covCC.rows.find(r => r.name === 'Cargo Container').perHour], [true, false, 60]);
+    const ccUser = rc.recipes.find(r => (r.ingredients || []).some(i => i.name === 'Cargo Container'));
+    const covCCi = tryV(() => empire.coverage([{ id: ccUser.outputId, qty: 1 }], ccS, [], { tick: 60, richness: false }));
+    check('  ... and as an ingredient (the first recipe that takes Cargo Container): it is a supplied bill line, not crafted, and the stake\'s inputs are billed (Nitrogen on the bill)',
+        () => [covCCi.expansion.leaves.get('Cargo Container') > 0, covCCi.expansion.crafts.has('Cargo Container'), covCCi.rows.find(r => r.name === 'Cargo Container').perHour > 0, covCCi.expansion.leaves.has('Nitrogen')], [true, false, true, true]);
+    // P15 (A4): the chain stake of P13 turns ALL its Silver into Advanced Sensor Grid. A plan that also takes Silver
+    // directly: Silver must not read "made by a stake processor" with 0 supply. Decision: a good the stake puts none of
+    // out is not a stop - the plan crafts it from its recipe like any good (coverage().used names it)
+    const agUser = rc.recipes.find(r => (r.ingredients || []).some(i => i.name === 'Silver') && r.outputName !== 'Advanced Sensor Grid');
+    const covA4 = tryV(() => empire.coverage([{ id: 'diagnostic-suite', qty: 10 }, { id: agUser.outputId, qty: 1 }], chS, [], { tick: 60, richness: false }));
+    check('P15 a stake that turns all its Silver into Advanced Sensor Grid, plan also takes Silver: Silver is not a stop and is crafted, no bill line is a stop with 0 supply; Advanced Sensor Grid still stops and is supplied',
+        () => [covA4.stop.has('Silver'), covA4.used.has('Silver'), covA4.expansion.crafts.has('Silver'), covA4.rows.filter(r => covA4.stop.has(r.name) && !(r.perHour > 0)).map(r => r.name), covA4.stop.has('Advanced Sensor Grid') && covA4.rows.find(r => r.name === 'Advanced Sensor Grid').perHour > 0],
+        [false, true, true, [], true]);
+
+    // ---- fix round 1 DECK-B (2026-12-06, FIXLIST-r1 R2/B2-B4). Each FAILS on the deck-model.js / deck-empire.js /
+    //      deck-map.js / deck-research.js before this round (hand-in: mutants.js runs the pre copies).
+    // B2: on chain Gold (1104) and Conductive Alloy (12824) are two cargos, so are Resonium (1222) and Lunar Resonator
+    // (12825); the export merges each pair under 'gold' / 'resonium'. The model keys a processor's gold / resonium as the
+    // chain cargo. Its table (deck-model.js CHAIN_OUT) is held here against the chain's own rate rows
+    // (Data/stake-chain-data.js, matched by name + " Tier " + tier as the Stake Builder does)
+    const chainKey = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const SC = tryV(() => { require(path.join(ROOT, 'Data/stake-chain-data.js')); return window.stakeChain.buildings; });
+    const merged = PROCS.filter(b => ['gold', 'resonium'].some(k => b.resourceRate[k] != null));
+    check('B2 every processor whose export rates hold gold / resonium (15 make it, 5 take it): the chain row names Gold / Resonium there, and the Deck names it the same; no chain processor row makes or takes Conductive Alloy or Lunar Resonator',
+        () => { let n = 0; const bad = []; merged.forEach(b => { const row = SC[chainKey(b.name + ' Tier ' + b.tier)]; const E = Object.entries(b.resourceRate), ex = E.filter(([, v]) => v < 0).concat(E.filter(([, v]) => v > 0)); se.inputs(b).concat(se.outputs(b)).forEach(([k, v], i) => { if (!['gold', 'resonium'].includes(ex[i][0])) return; n++; const c = row && row.net.find(x => Math.sign(Number(x.ps)) === Math.sign(v) && ['Gold', 'Resonium', 'Conductive Alloy', 'Lunar Resonator'].includes(x.r)); if (!c || c.r !== se.resName(k)) bad.push(b.id); }); });
+            const hub = Object.keys(SC).filter(k => (SC[k].net || []).some(x => /^(Conductive Alloy|Lunar Resonator)$/.test(x.r))); return [merged.length, n, bad, hub]; },
+        [20, 20, [], []]);
+    const fam = { ca: se.by.get('component-gold-processor-t1'), rs: se.by.get('resonium-processor-t1'), lr: se.by.get('component-resonium-processor-t1'), rum: se.by.get('resonium-utility-matrix-processor-t1') };
+    check('  the three families make the chain cargo by name (Conductive Alloy Processor: Gold; Resonium Processor and Lunar Resonator Processor: Resonium); Resonium Utility Matrix takes that Resonium; Connection Assembly and Steel are unchanged',
+        () => [[fam.ca, fam.rs, fam.lr].map(b => b.name + ':' + se.outputs(b).map(([k]) => se.resName(k)).join()), se.inputs(fam.rum).some(([k]) => k === se.outputs(fam.rs)[0][0]), se.inputs(fam.rum).map(([k]) => se.resName(k)).sort(), [ca, steel].map(b => js(se.rates(b)) === js(Object.entries(b.resourceRate))), se.resName('gold'), se.chainHub(se.outputs(fam.ca)[0][0])],
+        [['Conductive Alloy Processor:Gold', 'Resonium Processor:Resonium', 'Lunar Resonator Processor:Resonium'], true, ['Resonium', 'Utility Matrix'], [true, true], 'Conductive Alloy', 'Conductive Alloy']);
+    // a plan whose goals are the hub items, with a stake running each processor family that the export files under them
+    const B2site = b => STK.find(p => se.usable(b, p, 1) && se.layout(p, 1, {}, [b.id]).ok);
+    const b2goals = ['Conductive Alloy', 'Lunar Resonator'].map(n => ({ id: rm.recipeByName.get(n).outputId, qty: 10 }));
+    const b2stakes = tryV(() => [fam.ca, fam.lr, fam.rs].map((b, i) => ({ id: 'b2s' + i, key: B2site(b).key, tier: 1, alloc: {}, procs: [b.id] })));
+    const covB2 = tryV(() => empire.coverage(b2goals, b2stakes, [], { tick: 60, richness: false })), covB20 = tryV(() => empire.coverage(b2goals, [], [], { tick: 60, richness: false }));
+    const opsB2 = tryV(() => empire.ops(b2stakes, [], { tick: 60, richness: false }));
+    check('  plan goals Conductive Alloy + Lunar Resonator with stakes running all three families: neither hub item is a stop, a supplied line or made in the ledger; both are crafted; the bill equals the bill with no stake; the ledger makes Gold and Resonium',
+        () => [['Conductive Alloy', 'Lunar Resonator'].map(n => covB2.stop.has(n) || covB2.rows.some(r => r.name === n && r.perHour > 0) || opsB2.rows.some(r => r.name === n && r.made > 0)), ['Conductive Alloy', 'Lunar Resonator'].map(n => covB2.expansion.crafts.has(n)), js(Array.from(covB2.expansion.leaves.entries()).sort()) === js(Array.from(covB20.expansion.leaves.entries()).sort()), ['Gold', 'Resonium'].map(n => opsB2.rows.some(r => r.name === n && r.made > 0))],
+        [[false, false], [true, true], true, [true, true]]);
+    check('  the stake card: a plan wanting Conductive Alloy is NOT offered the Conductive Alloy Processor; placed, its chip reads Gold and its title names the building and the hub item it is not',
+        () => { const st = b2stakes[0], t = Object.assign(Object.create(window.DeckEmpireTab.prototype), { se, empire, rc, cov: covB2, intermediates: new Set(['Conductive Alloy']), zoneBadge: () => '' }); const off = t.stakeCard(Object.assign({}, st, { procs: [] }), null), on = t.stakeCard(st, null); return [off.includes(`data-proc="${st.id}|${fam.ca.id}"`), /data-proc="[^"]*component-gold-processor-t1"[^>]*>Gold<small>/.test(on), /title="Conductive Alloy Processor: 1 Copper Ore → 1 Gold per tick \(the chain's Gold, a cargo apart from the hub item Conductive Alloy/.test(on)]; },
+        [false, true, true]);
+    // B3: "modelled at full supply" on the ledger's hauled rows, the map note and the no-source alert (Connection Assembly
+    // stake of P8-P9: Copper, Gas Stabilizer and Utility Conduit are burned only because it hauls them in)
+    check('B3 the ledger page for the Connection Assembly stake: hauled rows, the bill note and the alert say "modelled at full supply"; no "burned, none made - buy it" alert for a hauled-only good',
+        () => { const h = window.DeckEmpireMap.prototype.ledgerHTML.call({}, opsCA, covCA).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); return [opsCA.rows.filter(r => r.haulIn > 0).every(r => r.by.some(b => b.haul && /modelled at full supply/.test(b.who))), /is billed instead \([^)]*Utility Conduit[^)]*: hauled in, modelled at full supply\)/.test(h), /Utility Conduit\s*: [\d,.]+ \/ h hauled in for stake processors \(modelled at full supply\)/.test(h), /Utility Conduit\s*: [\d,.]+ \/ h burned, none made/.test(h)]; },
+        [true, true, true, false]);
+    check('  the bill note names only stops the plan\'s bill reaches: the B2 plan (stakes make Gold and Resonium, which no plan good takes) has no "bill stops at" note; the Connection Assembly plan still has one',
+        () => { const t = (o, c) => window.DeckEmpireMap.prototype.ledgerHTML.call({}, o, c).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); return [/bill stops at/.test(t(opsB2, covB2)), covB2.stop.has('Gold'), /bill stops at Connection Assembly:/.test(t(opsCA, covCA))]; },
+        [false, true, true]);
+    // B4: the research side panel's 'tags' branch no longer says a processor's inputs decide where it stands
+    check('B4 Research goal magmaroot-farm-t3 (the \'tags\' branch): no "no planet feeds its inputs"; says why there is no full stake layout',
+        () => { const h = rtxt(rtab(['building', 'magmaroot-farm-t3']).goalHTML()); return [/no planet feeds its inputs/.test(h), /no full stake layout here: a farm is not laid out, or no stakeable planet holds what it needs/.test(h)]; },
+        [false, true]);
+
+    // ---- final round (2026-12-06, task 18)
+    // F1: the partial-take shape - a feeder makes MORE of a good than its same-stake consumer takes, the rest is net
+    // output. Adrenoline Processor (2 Magmaroot -> 2 Adrenoline at T2, 4 -> 4 at T3) feeding Killer Instinct Stim (1
+    // Adrenoline + 1 Psyconine -> 1). Planet by rule: first stakeable by key where both stand, the layout fits and the
+    // hub's passive trickle supplies none of either's inputs (every input is then hauled, so the expectation is exact;
+    // the bodies where they stand all hold Magmaroot, the stand tag, so "holds none" picks nothing). The hauled
+    // Magmaroot left in the pool is carried by the net Adrenoline: 1 per unit; summed over the net goods, embedded equals
+    // hauled. FAILS when the pool's content is not shrunk on a take (reviewer-proc-r2 mut1.js): net Adrenoline then
+    // carries the Magmaroot of the units the consumer took too
+    const f1 = tryV(() => ['t2', 't3'].map(t => {
+        const a = se.by.get('adrenoline-processor-' + t), k = se.by.get('killer-instinct-stim-processor-' + t), ins = se.inputs(a).concat(se.inputs(k)).map(([q]) => q);
+        const run = q => se.production(q, a.tier, {}, [k.id, a.id], { richness: false });
+        const p = STK.slice().sort((x, y) => x.key.localeCompare(y.key)).find(q => se.usable(a, q, a.tier) && se.usable(k, q, k.tier) && se.layout(q, a.tier, {}, [k.id, a.id]).ok && ins.every(i => !run(q).passive.has(i)));
+        const r = run(p), netA = r.net.get('adrenoline') || 0;
+        const sum = new Map(); r.embedded.forEach(m => m.forEach((v, h) => sum.set(h, (sum.get(h) || 0) + v)));
+        const keys = Array.from(new Set([...sum.keys(), ...r.hauled.keys()])).sort();
+        return [netA > 0 && netA < r.made.get('adrenoline'), near((r.embedded.get('adrenoline') || new Map()).get('magmaroot') / netA, 1), keys.filter(h => !near(sum.get(h) || 0, r.hauled.get(h) || 0)), r.hauled.size > 1];
+    }));
+    check('F1 Adrenoline T2 / T3 feeding Killer Instinct Stim on one stake (it takes part of the Adrenoline, the rest is net): 1 hauled Magmaroot per unit of net Adrenoline; summed over the net goods, embedded = hauled for every hauled good',
+        () => f1, [[true, true, [], true], [true, true, [], true]]);
+    // F2: a bill line that is a chain cargo the export holds no resource for - Resonium hauled in for a Resonium Utility
+    // Matrix Processor with no Resonium maker placed (reviewer-proc-r2 q5.js scenario 1). Its "no source" tooltip names
+    // what makes it, read off the buildings: every processor whose export rate makes resonium (the chain's Resonium)
+    const f2Makers = Array.from(new Set(PROCS.filter(b => (b.resourceRate.resonium || 0) > 0).map(b => b.name))).sort();
+    const f2 = tryV(() => {
+        const p = STK.slice().sort((x, y) => x.key.localeCompare(y.key)).find(q => se.usable(fam.rum, q, 1) && se.layout(q, 1, {}, [fam.rum.id]).ok);
+        const st = [{ id: 'f2', key: p.key, tier: 1, alloc: {}, procs: [fam.rum.id] }], cov = empire.coverage([{ id: 'resonium-utility-matrix', qty: 5 }], st, [], { tick: 60, richness: false }), ops = empire.ops(st, [], { tick: 60, richness: false });
+        const h = window.DeckEmpireMap.prototype.ledgerHTML.call({ se }, ops, cov).replace(/&#39;/g, "'");
+        const m = h.match(/<th>Resonium<\/th>.*?<span class="nosrc" title="([^"]*)">([^<]*)<\/span>/);
+        return { res: cov.rows.some(r => r.name === 'Resonium' && !r.res && !(r.perHour > 0)), title: m ? m[1] : '', shown: m ? m[2] : '' };
+    });
+    check('F2 Resonium Utility Matrix alone, plan its output x5: the Resonium line (no export resource, no source) has a tooltip naming the chain\'s Resonium and every building that makes it (from the export rates), not "not a resource in the export"',
+        () => [f2Makers, f2.res, f2.shown, f2Makers.every(n => f2.title.includes(n)), (f2.title.match(/Processor/g) || []).length, /^the chain's Resonium \(a cargo apart from the hub item Lunar Resonator\), made by .* on a claim stake/.test(f2.title), /not a resource in the export/.test(f2.title)],
+        [['Lunar Resonator Processor', 'Resonium Processor'], true, 'no source', true, 2, true, false]);
+}
 
 console.log(`\n${pass} PASS, ${fail} FAIL, ${pend} PENDING${SABOTAGE ? ' (sabotage run: failures are expected)' : ''}`);
 process.exit(fail ? 1 : 0);

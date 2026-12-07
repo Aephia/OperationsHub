@@ -148,6 +148,22 @@ function run(source, quiet) {
     const pal = B.find(b => b.id === 'palladium-conductor-processor-t1'), nonU = SD.planets.find(p => p.cat === 0 && p.faction !== 'ustur'), isU = SD.planets.find(p => p.cat === 0 && p.faction === 'ustur');
     setPlan(nonU, 1, 'standard'); const offNon = sb.planetOK(pal); setPlan(isU, 1, 'standard'); const offU = sb.planetOK(pal);
     check('the faction gate stays on: Palladium Conductor Processor (ustur) is offered on an ustur planet and not on ' + nonU.planet.name + ' (' + nonU.faction + ')', offU === true && offNon === false, [offU, offNon]);
+    // fix round 1 S1 (owner rule R1, 2026-12-06): a building with SEVERAL faction tags stands on a planet of ANY of them.
+    // Signal Modulator T1 is tagged oni + ustur; its chain row names Viscovite Crystals (on USTUR bodies only in this data)
+    const smB = B.find(b => b.id === 'signal-modulator-processor-t1'), smOut = 'signal-modulator', byFac = { oni: [], mud: [], ustur: [] };
+    SD.planets.forEach(p => { if (byFac[p.faction]) byFac[p.faction].push(p); });
+    const smOn = f => byFac[f].map(p => { setPlan(p, 1, 'standard'); const st = sb.status(smB, sb.ctx()); return { p, ok: sb.planetOK(smB), fac: st.missing.some(m => /ONI|USTUR|needs (oni|ustur)$/.test(m.text)), cargo: st.missing.some(m => /Viscovite/.test(m.text)) }; });
+    const smO = smOn('oni'), smU = smOn('ustur'), smM = smOn('mud');
+    check('S1 Signal Modulator (oni + ustur) passes the faction gate on every ONI (' + smO.length + ') and USTUR (' + smU.length + ') body, the faction never a reason', smO.length > 100 && smU.length > 100 && smO.concat(smU).every(x => x.ok && !x.fac), smO.concat(smU).filter(x => !x.ok || x.fac).length + ' refused');
+    check('S1   and on no MUD body (' + smM.length + '): planetOK refuses and status names the factions', smM.length > 100 && smM.every(x => !x.ok && x.fac), smM.filter(x => x.ok || !x.fac).length + ' let through');
+    const smHome = smU.filter(x => !x.cargo).map(x => x.p), smOniCargo = smO.filter(x => !x.cargo).length;
+    let smLine = false, smAdd = false;
+    for (const p of smHome) { for (const N of [1, 2]) { setPlan(p, N, 'standard'); if (!smLine && sb.lineSetup().outputs.some(o => o.id === smOut)) smLine = true; if (!smAdd && sb.addBuilding(smB.id, false)) smAdd = true; } }
+    check('S1   on a USTUR body holding Viscovite Crystals it is placed and offered as a line output (' + smHome.length + ' such bodies; ONI bodies holding it: ' + smOniCargo + ')', smHome.length > 0 && smAdd && smLine, { add: smAdd, line: smLine });
+    // a one-faction processor is unchanged: Palladium Conductor and Platinum Grid (ustur) on no ONI or MUD body
+    const oneFac = ['palladium-conductor-processor-t1', 'platinum-grid-processor-t1'].map(id => B.find(b => b.id === id));
+    const oneBad = []; ['oni', 'mud', 'ustur'].forEach(f => byFac[f].slice(0, 60).forEach(p => { setPlan(p, 1, 'standard'); oneFac.forEach(b => { if (sb.planetOK(b) !== (f === 'ustur')) oneBad.push(b.id + ' ' + f); }); }));
+    check('S1   one faction tag as before: Palladium Conductor and Platinum Grid only on USTUR bodies (180 bodies)', oneFac.every(Boolean) && !oneBad.length, oneBad.slice(0, 3));
     // a processor whose chain row names no cargo stands without its inputs on the planet, in the amber "hauled in" state
     const fb = B.find(b => b.id === 'focus-booster-processor-t1'); setPlan(nonU, 1, 'standard'); const stFb = sb.status(fb, sb.ctx());
     check('a processor whose chain row names no cargo (Focus Booster T1) is allowed with its inputs hauled in, shown amber', !stFb.hard && stFb.chain === true, stFb.missing.map(m => m.text));
@@ -340,7 +356,7 @@ if (process.argv.includes('--mutants')) {
         ['hub tags not cumulative: any hub of the kind satisfies', 'if (have.has(t) || !StakeData.provTier.has(t)) return;', 'if (have.has(t) || (RT_HUB(t) && (ctx.kinds || new Set()).has(RT_HUB(t))) || !StakeData.provTier.has(t)) return;'],
         ['the hub added is any of its kind, not one that provides the tag', '(tag == null || provTags(x).includes(tag))', 'true'],
         ['the hub added is the most expensive one', '.sort((a, b) => a.tier - b.tier ||', '.sort((a, b) => b.tier - a.tier ||'],
-        ['the faction gate switched OFF', "if (/-t\\d$/.test(t)) return true;\n                if (t.endsWith('-planet')", "if (/-t\\d$/.test(t) || FACTION.includes(t)) return true;\n                if (t.endsWith('-planet')"],
+        ['the faction gate switched OFF', 'if (!factionOK(b, pg)) return false;', ''],
         ['a hauled-in input is not shown amber', 'if (cargo && StakeData.inputs(b).some(x => !ctx.deposits.has(x))) chain = true;', ''],
         ['a processor needs every input on the planet (not only the cargo its chain row names)', 'const cargo = rtHubs ? rtHubs.filter(x => StakeData.cargoTag(x)) : null;', 'const cargo = null;'],
         ['the lower-tier rule inverted: tier >= the stake\'s', 'b.tier <= this.plan.tier && !b.comesWithStake', 'b.tier >= this.plan.tier && !b.comesWithStake'],
@@ -359,7 +375,7 @@ if (process.argv.includes('--mutants')) {
         ['F4a a hub with dependents is removed anyway', 'if (dependents) {', 'if (false) {'],
         ['F4b the auto-added hub stays when the building does not fit', 'if (!this.place(b)) return rollback();', 'if (!this.place(b)) return false;'],
         ['F5 an unmatched building\'s export rates count in the totals', 'if (onChain && b.chain === false) { outside.push(b); return; }', 'if (onChain && b.chain === false) outside.push(b);'],
-        ['F7 the chain\'s cargo name is not used', ': this.chainName && this.chainName.has(id) ? this.chainName.get(id) : ', ': '],
+        ['F7 the chain\'s cargo name is not used', 'if (this.chainName && this.chainName.has(id)) return this.chainName.get(id); ', ''],
         // fix round 2 (2026-12-04)
         ['G1 the tip lists the export-kept fuel under "Rates / tick"', 'rate = StakeData.rates(b), leftOut', 'rate = Object.entries(b.resourceRate || {}), leftOut'],
         ['G1 the tip leaves the fuel out without saying so', "${leftOut.includes('fuel') ? '<div class=\"sb-tip-note\">Fuel: a stake rule, see Fuel burn</div>' : ''}", ''],
@@ -368,7 +384,11 @@ if (process.argv.includes('--mutants')) {
         ['G2 the Fuel burn label drops "before richness and the tier cap"', 'fuel rule measured on live stakes, before richness and the tier cap</small>', 'fuel rule measured on live stakes</small>'],
         ['G2 the net production card drops the base-rates clause', "Base rates: before the planet's richness and the tier's output cap.", 'Richness is not applied: the export has no yield formula.'],
         ['G3 a duplicate hub is carried (two Extraction Hub T1)', 'if (pt.every(t => have.has(t))) { merged++; return; }', ''],
-        ['G4 the lost count is dropped when nothing was kept', "if (lost) said.push(lost + ' did not fit');", '']
+        ['G4 the lost count is dropped when nothing was kept', "if (lost) said.push(lost + ' did not fit');", ''],
+        // fix round 1 of the processing line (2026-12-06)
+        ['S1 several faction tags need ALL of them (the old reading)', 'return !f.length || f.some(t => pg.has(t));', 'return !f.length || f.every(t => pg.has(t));'],
+        ['S1 status() still asks for every faction tag', 'if (FACTION.includes(t)) {   // several', 'if (false) {   // several'],
+        ['S1 status() drops the faction reason', "if (fs[0] === t && !factionOK(b, ctx.pg)) missing.push", 'if (false) missing.push']
     ];
     let caught = 0;
     for (const [name, a, b] of M) {

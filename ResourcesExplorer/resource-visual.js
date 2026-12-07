@@ -71,13 +71,14 @@
                             <span class="badge" style="--c:${c.color}"><i></i>${c.label}</span>
                             <span class="badge">${r.category === 'raw' ? (r.stakeMinable ? 'claim-stake extractor' : (r.beltOnly ? 'belts only: fleet mining' : 'fleet mining only')) : (r.recipe && r.ingredients.length ? `${r.depth} step${r.depth === 1 ? '' : 's'} from raw` : 'no recipe')}</span>
                             ${r.category !== 'raw' && dag.nodes.size > 1 ? `<span class="badge">${(dag.nodes.size - 1).toLocaleString()} resources in its chain</span>` : ''}
+                            ${this.stakeBadge(r)}
                             <span class="badge">${r.demand ? `ingredient of ${r.demand.toLocaleString()} recipe${r.demand === 1 ? '' : 's'}` : 'not an ingredient anywhere'}</span>
                             ${r.category === 'raw' ? `<span class="badge">reaches ${r.reach.toLocaleString()} crafted resources</span>` : ''}
                         </div>
                     </header>
                     <div class="rx-body">
                         ${r.category === 'raw' ? `${this.sourcePanel(r)}
-                        <aside class="rx-side one">${this.demandPanel(r)}</aside>` : `
+                        <aside class="rx-side one">${this.stakePanel(r)}${this.demandPanel(r)}</aside>` : `
                         <section class="rx-graph-wrap">
                             <div class="rx-panel-head"><h3>Supply chain</h3><span>${dag.nodes.size > 1 ? `${(dag.nodes.size - 1).toLocaleString()} resources, ${dag.edges.length.toLocaleString()} links, ${dag.depth} levels &middot; drag to pan, wheel to zoom, hover a node to trace it, click to open it` : 'This resource has no recipe in the export.'}</span>${dag.nodes.size > 1 ? '<button type="button" class="sb-btn ghost" data-fit>Fit</button>' : ''}</div>
                             ${dag.nodes.size > 1 ? '<div class="rx-graph" id="rxGraph"></div>' : ''}
@@ -85,6 +86,7 @@
                         </section>
                         <aside class="rx-side">
                             ${this.sourcePanel(r)}
+                            ${this.stakePanel(r)}
                             ${this.demandPanel(r)}
                         </aside>`}
                     </div>
@@ -92,6 +94,18 @@
             if (dag.nodes.size > 1) this.drawGraph(dag);
             if (r.category === 'raw' && r.deposit) this.drawMap(r);
             this.overlay.querySelector('.rx-sheet').scrollTop = 0;
+        }
+
+        // claim-stake processors (chain tables via the bundle): a badge when one makes this resource, and a panel with the
+        // families that make it and, for a raw, the families whose body must hold it. Nothing without the bundle.
+        stakeBadge(r) {
+            if (!this.m.processorsMaking || !this.m.processorsMaking(r.name).length) return '';
+            return `<span class="badge rx-stake-badge">${this.m.madeOnlyOnStake(r.name) ? 'made only on a claim stake' : this.m.processorsRenamed(r.name).length ? 'a claim stake makes ' + [...new Set(this.m.processorsRenamed(r.name).map(f => esc(f.output.name)))].join(' and ') : 'made on a claim stake'}</span>`;
+        }
+        stakePanel(r) {
+            const V = window.StakeProcessorsView; if (!V || !this.m.processorsMaking) return '';
+            return V.html(this.m.processorsMaking(r.name), { compact: true, title: 'Made on a claim stake', hubName: r.name })
+                + V.html(this.m.processorsNeeding(r.name), { compact: true, title: 'Claim-stake processors that need it', note: 'the planet must hold it', hubName: r.name, joined: false });
         }
 
         howMined(r) {

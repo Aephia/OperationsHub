@@ -276,13 +276,24 @@
         ledgerHTML(ops, cov) {
             const tick = Store.s.tick;
             const byName = new Map();
-            ops.rows.forEach(r => byName.set(r.name, { name: r.name, made: r.made, burned: r.burned, net: r.net, by: r.by, need: null, hours: null }));
+            ops.rows.forEach(r => byName.set(r.name, { name: r.name, made: r.made, burned: r.burned, haulIn: r.haulIn || 0, net: r.net, by: r.by, need: null, hours: null }));
             // a plan line also carries what "Who supplies what" drew (merged 2026-10-26): the recipes that use it, and why
             // a line without a source has none (fleet only, made by a stake processor, no recipe)
+            // a line the export holds no resource for can be a chain cargo (the chain's Gold / Resonium, which the export
+            // files under the hub items Conductive Alloy / Lunar Resonator): it says which processors make it, read off the
+            // buildings (2026-12-06), so the owner knows what to place instead of reading "not a resource in the export"
+            const se = this.se, chainSrc = name => {
+                if (!se || !se.processors) return '';
+                let hub = null; const makers = new Set();
+                se.processors.forEach(list => list.forEach(b => se.outputs(b).forEach(([k]) => { if (se.chainHub(k) && se.resName(k) === name) { makers.add(b.name); hub = se.chainHub(k); } })));
+                if (!makers.size) return '';
+                const a = n => (/^[AEIOU]/i.test(n) ? 'an ' : 'a ') + n, m = Array.from(makers).sort();
+                return `the chain's ${name} (a cargo apart from the hub item ${hub}), made by ${m.slice(0, -1).map(a).join(', ')}${m.length > 1 ? ' or ' : ''}${a(m[m.length - 1])} on a claim stake: place one`;
+            };
             cov.rows.forEach(c => {
                 const r = byName.get(c.name) || byName.set(c.name, { name: c.name, made: 0, burned: 0, net: 0, by: [], need: null, hours: null }).get(c.name);
                 r.need = c.need; r.hours = c.perHour > 0 ? c.hours : Infinity; r.users = c.users;
-                r.kind = !c.res ? 'not a resource in the export' : c.res.category === 'raw' ? (c.res.stakeMinable ? '' : 'fleet only - no stake can extract it') : cov.stop.has(c.name) ? 'made by a stake processor' : 'no recipe makes it';
+                r.kind = !c.res ? (chainSrc(c.name) || 'not a resource in the export') :c.res.category === 'raw' ? (c.res.stakeMinable ? '' : 'fleet only - no stake can extract it') : cov.stop.has(c.name) ? 'made by a stake processor' : 'no recipe makes it';
             });
             const rows = Array.from(byName.values());
             const maxH = Math.max(1e-12, ...rows.filter(r => r.need != null && r.hours !== Infinity).map(r => r.hours)), lastH = rows.filter(r => r.need != null && r.hours !== Infinity).reduce((a, r) => Math.max(a, r.hours), 0);
@@ -292,7 +303,15 @@
             // alerts: what the owner would act on
             const alerts = [];
             rows.filter(r => r.net < -1e-9 && r.made > 0).forEach(r => alerts.push(['bad', `<b>${esc(r.name)}</b>: you burn ${num(r.burned)} / h and make ${num(r.made)} - ${num(-r.net)} / h must be bought or made.`]));
-            rows.filter(r => r.net < -1e-9 && !(r.made > 0)).forEach(r => alerts.push(['warn', `<b>${esc(r.name)}</b>: ${num(r.burned)} / h burned, none made - buy it at a starbase${r.name === 'Fuel' || r.name === 'Food' ? `, or put a ${esc(r.name)} processor on a stake` : ''}.`]));
+            // a good burned only because a stake processor hauls it in says so (fix round 1, 2026-12-06): it is not a
+            // plan good with no source, it is the processor's input at full supply
+            // the bill note names only the stops the plan's bill reaches (a stake's Gold, made for nothing in the plan,
+            // is no stop of this bill) and the hauls billed for those
+            const stops = cov.stop ? Array.from(cov.stop).filter(n => cov.expansion && cov.expansion.leaves && cov.expansion.leaves.has(n)) : [];
+            const stopHauls = Array.from(new Set(stops.flatMap(n => ((cov.haul && cov.haul.get(n)) || []).map(h => h.name))));
+            rows.filter(r => r.net < -1e-9 && !(r.made > 0)).forEach(r => alerts.push(['warn', r.haulIn > 0 && r.haulIn >= r.burned - 1e-9
+                ? `<b>${esc(r.name)}</b>: ${num(r.burned)} / h hauled in for stake processors (modelled at full supply), none made on your stakes - buy it at a starbase or make it, and haul it there.`
+                : `<b>${esc(r.name)}</b>: ${num(r.burned)} / h burned${r.haulIn > 0 ? ` (${num(r.haulIn)} of it hauled in for stake processors, modelled at full supply)` : ''}, none made - buy it at a starbase${r.name === 'Fuel' || r.name === 'Food' ? `, or put a ${esc(r.name)} processor on a stake` : ''}.`]));
             ops.stakes.forEach(s => {
                 if (s.haulers.length && s.backlog > 1e-9) {
                     const h = s.haulers[0], per = h.cap / h.count, more = per > 0 ? Math.ceil(s.backlog / per - 1e-9) : null;
@@ -321,7 +340,7 @@
                 <div class="rx-facts cd-ledger-facts">${facts.map(([b, s, c]) => `<div${c ? ` class="${c}"` : ''}><b>${b}</b><span>${s}</span></div>`).join('')}</div>
                 ${alerts.length ? `<ul class="cd-alerts">${alerts.map(([c, t]) => `<li class="${c}">${t}</li>`).join('')}</ul>` : ''}
                 ${rows.length ? `<div class="an-tablewrap"><table class="an-table cd-ledger-t"><thead><tr><th>Resource</th><th>made / h</th><th>burned / h</th><th>net / h</th><th>plan needs</th><th class="l">gathered in <small>(bar: longest = gathered last)</small></th><th class="l">from</th><th class="l">used by (plan)</th></tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>` : ''}
-                ${cov.stop && cov.stop.size ? `<p class="rx-note">The plan's bill stops at ${Array.from(cov.stop).map(esc).join(', ')}: a stake processor already makes ${cov.stop.size > 1 ? 'them' : 'it'}, so the ore behind ${cov.stop.size > 1 ? 'them' : 'it'} is not billed again.</p>` : ''}
+                ${stops.length ? `<p class="rx-note">The plan's bill stops at ${stops.map(esc).join(', ')}: a stake processor already makes ${stops.length > 1 ? 'them' : 'it'}, so the ore behind ${stops.length > 1 ? 'them' : 'it'} is not billed again${stopHauls.length ? `; what the stake hauls in for ${stops.length > 1 ? 'them' : 'it'} is billed instead (${stopHauls.map(esc).join(', ')}: hauled in, modelled at full supply)` : ''}.</p>` : ''}
                 ${ops.stakes.length ? `<h4 class="cd-sched-h">Stakes · storage and R4</h4><div class="an-tablewrap"><table class="an-table"><thead><tr><th>Stake</th><th>makes / h</th><th>hauled / h</th><th>storage</th><th>full in</th><th class="l">R4 needed / h <small>(the stake, its haulers, miners dropping off there)</small></th><th>R4 brought / h</th></tr></thead><tbody>${stakeRows}</tbody></table></div>` : ''}
                 ${ops.fleets.length ? `<h4 class="cd-sched-h">Fleets · trips</h4><div class="an-tablewrap"><table class="an-table"><thead><tr><th>Fleet</th><th class="l">route</th><th>distance</th><th>jumps</th><th>cycle</th><th>moves / h</th><th>fuel / h</th><th>food / h</th><th>fuel per unit</th></tr></thead><tbody>${fleetRows}</tbody></table></div>` : ''}
                 <p class="rx-note">Made = stake output (extraction, hub passive, processors) at the tick above, plus what mining fleets deliver. A fleet with a drop-off runs a full cycle - fill the hold at rate × richness, fly there and back - so its rate is per hour on the road, not at the body. Distance is the straight line between two systems read as AU; hulls fly their Default configuration; 1 unit = 1 CU of hold. Hardness, warp-lane fees and prices are not in the export. A stake's storage counts every hub and storage building it holds.</p>

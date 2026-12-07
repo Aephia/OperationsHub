@@ -2,16 +2,23 @@
 // Every module in one plan: the production plan from the Recipe Explorer (the same localStorage plan - edit it
 // here or there), any number of claim stakes (Stake Builder rules), mining fleets (Ship Explorer hulls), the hab
 // build from the Crafting Hab Explorer, and the research all of it needs (Research tab).
-//   - the BILL is the plan expanded to raws, stopping at any good a stake processor already makes
+//   - the BILL is the plan expanded to raws, stopping at any good a stake processor makes and the stake puts out (a
+//     good used up on the stake is crafted; a plan goal the stake makes stops too); the inputs that stake hauls in for
+//     it (the shortfall of what it does not make itself) are billed in its place (2026-12-06, fix round 1). A
+//     processor making the chain's Gold or Resonium counts for no plan good: the export files those under the hub
+//     items Conductive Alloy / Lunar Resonator, which are other cargos on chain (deck-model.js CHAIN_OUT)
 //   - SUPPLY is what the stakes net per tick and what the fleets mine per second, both turned into units per hour
 //     with the tick length the player set (the tick is not in the data - see deck-store.js)
 //   - the flow chart is the sheet: sources on the left, one row per bill line in the middle with the time it takes
 //     to gather it, the plan's recipes on the right; link width = share of that line's supply / of its need
 // A stake here is laid out automatically: the hubs its buildings need, the storage hub, crew quarters and power
-// plants until crew and power balance; the player chooses the extractors and first-stage processors.
+// plants until crew and power balance; the player chooses the extractors and processors. A processor stands where
+// the chain puts it (2026-12-06): on a body holding the one cargo its runtime tags name, or on any planet when they
+// name none, and only on a planet of its faction (any of them when it carries several); a placed processor runs at
+// full rate, taking what the stake makes first and hauling the shortfall in, modelled at full supply (production()).
 // The top of the tab (2026-10-26) is the Empire map (deck-map.js): stakes are placed and fleets formed there, each
 // fleet with a job (mine / haul / supply), and the ledger under it gives made, burned and moved per hour.
-// What it does not do: second-stage processors (nothing on a planet satisfies their placement tag), hardness, and
+// What it does not do: hardness, the haul runs that bring a processor's inputs in (they are billed, not routed), and
 // any price the player has not typed.
 (function () {
     'use strict';
@@ -470,9 +477,9 @@
                 <div class="cd-alloc">
                     ${ext.map(x => { const n = s.alloc[x.raw] || 0, out = (p.extracted.get(x.raw) || 0); return `<div class="cd-alloc-row${n ? ' on' : ''}"><span class="nm${inBill(x.name) ? ' need' : ''}" title="${esc(x.name)} - ${inBill(x.name) ? 'in the bill' : 'not in the bill'}">${esc(x.name)}</span><span class="rk">×${num(x.richness)}${x.kind === 'cultivation' ? ' · cult.' : ''}</span><span class="rt">${num(x.rate)} / tick</span><span class="st"><button type="button" data-alloc="${s.id}|${esc(x.raw)}|-1" ${n ? '' : 'disabled'} aria-label="One fewer ${esc(x.name)} extractor">−</button><b>${n}</b><button type="button" data-alloc="${s.id}|${esc(x.raw)}|1" ${anyRoom && fits(x) ? '' : 'disabled'} ${fits(x) ? '' : `title="${x.kind === 'cultivation' ? 'Needs a cultivation stake' : 'Needs a standard claim stake'}: this one is a ${cur} stake. Place a second stake on the planet for it."`} aria-label="One more ${esc(x.name)} extractor">+</button></span><span class="ot">${n ? num(out) + ' / tick' : ''}</span></div>`; }).join('') || '<p class="rx-note">No raw on this planet has an extractor a stake of this tier can run.</p>'}
                 </div>
-                ${shown.length ? `<div class="cd-procs"><span>Processors</span>${shown.map(b => { const on = s.procs.includes(b.id); const row = on && p.procs.find(r => r.b.id === b.id); return `<button type="button" class="chip${on ? ' on' : ''}" data-proc="${s.id}|${esc(b.id)}" title="${esc(this.se.inputs(b).map(([k, v]) => `${-v} ${this.se.resName(k)}`).join(' + '))} → ${esc(this.se.outputs(b).map(([k, v]) => `${v} ${this.se.resName(k)}`).join(' + '))} per tick">${esc(procOut(b).join(', '))}${row ? `<small>${num(row.makes[0].out)} of ${num(row.makes[0].rate)} / tick · ${(100 * row.fed).toFixed(0)} % fed</small>` : ''}</button>`; }).join('')}</div>` : ''}
+                ${shown.length ? `<div class="cd-procs"><span>Processors</span>${shown.map(b => { const on = s.procs.includes(b.id); const row = on && p.procs.find(r => r.b.id === b.id); return `<button type="button" class="chip${on ? ' on' : ''}" data-proc="${s.id}|${esc(b.id)}" title="${esc(b.name)}: ${esc(this.se.inputs(b).map(([k, v]) => `${-v} ${this.se.resName(k)}`).join(' + '))} → ${esc(this.se.outputs(b).map(([k, v]) => `${v} ${this.se.resName(k)}`).join(' + '))} per tick${this.se.outputs(b).some(([k]) => this.se.chainHub(k)) ? ` (the chain's ${esc(procOut(b).join(', '))}, a cargo apart from the hub item ${esc(this.se.outputs(b).map(([k]) => this.se.chainHub(k)).filter(Boolean).join(', '))}: it counts for no plan good of that name)` : ''}">${esc(procOut(b).join(', '))}${row ? `<small>${num(row.makes[0].out)} / tick · ${(100 * row.fed).toFixed(0)} % of inputs made here${row.hauled.length ? ` · ${esc(row.hauled.map(h => `${h.name} ${num(h.rate)} / tick`).join(', '))} hauled in, modelled at full supply` : ''}</small>` : ''}</button>`; }).join('')}</div>` : ''}
                 ${L.mixed ? `<p class="rx-note warn">${esc(L.reason)}: remove the extractors of one kind.</p>` : ''}${s.note ? `<p class="rx-note warn">${esc(s.note)}</p>` : ''}
-                <div class="cd-stake-foot"><span>${Array.from(p.passive.keys()).length ? `Hub passive: ${Array.from(p.passive.entries()).map(([k, v]) => `${esc(this.se.resName(k))} ${num(v)}`).join(', ')} / tick. ` : ''}${p.fuel ? `Burns ${num(p.fuel)} fuel / tick.` : ''}${procs.length > shown.length ? ` ${procs.length - shown.length} other first-stage processors could run here; none makes anything in the plan.` : ''}</span><button type="button" class="sb-btn ghost" data-stake-auto="${s.id}" title="Clear this stake's extractors and fill every slot that fits again - the raws the plan still lacks first, then the ones it needs. Processors stay.">Auto-fill extractors</button></div>
+                <div class="cd-stake-foot"><span>${Array.from(p.passive.keys()).length ? `Hub passive: ${Array.from(p.passive.entries()).map(([k, v]) => `${esc(this.se.resName(k))} ${num(v)}`).join(', ')} / tick. ` : ''}${p.fuel ? `Burns ${num(p.fuel)} fuel / tick.` : ''}${procs.length > shown.length ? ` ${procs.length - shown.length} other processors could run here; none makes anything in the plan.` : ''}</span><button type="button" class="sb-btn ghost" data-stake-auto="${s.id}" title="Clear this stake's extractors and fill every slot that fits again - the raws the plan still lacks first, then the ones it needs. Processors stay.">Auto-fill extractors</button></div>
             </article>`;
         }
 

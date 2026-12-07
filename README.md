@@ -1310,6 +1310,45 @@ node RefreshData/stat-descriptions.js --ses
 
 ---
 
+### Claim-stake processors across the hub (added 2026-12-06)
+
+A processor on a claim stake turns inputs into a crafted good every second. The chain decides where one may stand:
+of the 158 processor families, 86 need one named resource on the planet and 72 need none, so they stand on any
+planet and are fed by hauling the inputs in. Four places in the hub use this.
+
+- **Data** - `node RefreshData/stake-processors.mjs` reads the local chain tables in `Data/c4-live/config/`
+  (`claim_stake_buildings`, `recipes`, `cargo`) and writes `Data/stake-processors-data.js` (`window.stakeProcessors`):
+  one row per family with its output, the resource it needs (or none), rate, crew, power, slots and inputs at each
+  tier, and every starbase recipe that makes the same cargo. `--check` compares without writing. It refuses a bad
+  table (a missing tier, a zero rate, two resource tags) and keeps the old file.
+  Check: `node Test/stake-processors-data-check.js`.
+- **Recipe Explorer and Resources Explorer** - an item a processor makes shows an "On a claim stake" block: inputs per
+  unit beside the fastest starbase recipe, units per hour and crew at each processor tier, and where it stands. A raw
+  lists the processors that need it. Without the data file both pages render as before.
+  Check: `node Test/recipe-stake-processors-check.js` (`--neg` runs its sabotage cases).
+- **Stake Builder** - "Fill processing line": pick an output the planet allows and it places the processing hub, the
+  processors and the power plants and crew quarters they need, by the rule most units per hour per crew, then fewest
+  crew, then fewest slots. It replaces what is on the pad and says how many buildings it replaced. The readout gives
+  units per hour, each input per hour, and how long one full store of inputs lasts with nothing else stored.
+  Check: `node Test/stake-builder-line-check.js` (`--mutants`).
+- **Command Deck, Empire tab** - processors are offered by the chain's rule. A placed processor runs at full supply:
+  it takes what the stake makes first and the rest is hauled in, shown as "hauled in, modelled at full supply" and
+  added to the plan's bill. A plan goal that a stake makes stops the bill there. Check: section P of
+  `node Test/command-deck-check.js`.
+
+Rules these pages share:
+
+- Faction tags still gate where a building may stand (owner decision 2026-12-04). A building tagged with several
+  factions stands on a planet of any of them.
+- **Gold and Resonium are cargos of their own on chain.** The export files the Conductive Alloy Processor's output
+  under the item Conductive Alloy and the Resonium processors' under Lunar Resonator; on chain those processors make
+  Gold (cargo 1104) and Resonium (1222), which no starbase recipe makes, while Conductive Alloy (12824) and Lunar
+  Resonator (12825) are crafted at a starbase. The pages name the chain cargo and never count it as the hub item.
+- Every rate is modelled at full supply: it assumes the inputs never run out and says so on the page.
+
+Not done: the Command Deck still places only buildings of the stake's own tier (the chain allows lower tiers), and
+its Empire tab still opens on an assumed 60 second tick (the game team confirmed 1 second on 2026-11-20).
+
 ## 📁 Project Structure
 
 ```

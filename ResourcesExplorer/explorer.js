@@ -99,6 +99,13 @@
             return `From ${parts.join(', ')}${r.ingredients.length > 4 ? ` and ${r.ingredients.length - 4} more` : ''}`;
         }
 
+        // a mark when a claim-stake processor makes this resource (chain tables via the bundle; nothing without it)
+        stakeMark(r) {
+            if (!this.m.processorsMaking || !this.m.processorsMaking(r.name).length) return '';
+            const rn = this.m.processorsRenamed(r.name); if (rn.length) return ' &middot; <em class="rc-stake">a claim stake makes ' + [...new Set(rn.map(f => esc(f.output.name)))].join(' and ') + '</em>';
+            return this.m.madeOnlyOnStake(r.name) ? ' &middot; <em class="rc-stake only">made only on a claim stake</em>' : ' &middot; <em class="rc-stake">made on a claim stake</em>';
+        }
+
         card(r) {
             const c = CAT[r.category] || CAT.processed;
             const kind = r.category === 'raw'
@@ -107,7 +114,7 @@
             const pct = Math.round(100 * r.demand / this.m.maxDemand);
             return `<article class="rc" data-name="${esc(r.name)}" style="--c:${c.color}">
                 <div class="rc-head">${window.ResourceIcons ? `<img class="rc-ic" src="${window.ResourceIcons.url(r.name, r.category)}" alt="" loading="lazy" decoding="async">` : ''}<i class="t t${r.tier}">T${r.tier}</i><b class="rc-name">${esc(r.name)}</b></div>
-                <div class="rc-kind">${kind}</div>
+                <div class="rc-kind">${kind}${this.stakeMark(r)}</div>
                 <div class="rc-line">${this.line(r)}</div>
                 <div class="rc-demand"><span>${r.demand ? `used by <b>${r.demand.toLocaleString()}</b> recipe${r.demand === 1 ? '' : 's'}` : 'not an ingredient anywhere'}${r.category === 'raw' && r.reach ? ` &middot; reaches <b>${r.reach.toLocaleString()}</b>` : ''}</span><i class="bar"><b style="width:${pct}%"></b></i></div>
             </article>`;

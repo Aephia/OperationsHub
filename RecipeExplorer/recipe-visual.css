@@ -184,3 +184,8 @@
 .cg-svg .nd rect.cg-pg { fill: #3fd08a; stroke: none; }
 .cg-svg .nd.pg-done > .in > rect:first-of-type { stroke: #3fd08a; }
 .cg-svg .nd.pg-done .nm { fill: #c9f5de; }
+
+/* claim-stake processors: the "On a claim stake" block on an item's sheet */
+.rp-stake-fam { cursor: default; }
+.rp-stake-fam .rp-way-r .k { flex-basis: 8.4rem; }
+.rp-stake-kind[data-kind="stake-only"] { color: #ffd36b; }

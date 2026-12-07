@@ -9,7 +9,7 @@
 //   StakeEngine   - one same-tier claim stake on one planet: hubs follow what is placed, crew quarters and power
 //                   plants are added until crew and power balance, the slot count decides whether it fits;
 //                   production per TICK (extractors + the central hub's passive extraction on this planet's deposits,
-//                   processors fed by the stake's own extraction)
+//                   processors run at full supply: inputs taken from what the stake makes, the shortfall hauled in)
 //   Empire        - many stakes + mining fleets against a production plan's bill: who supplies what, how long
 // UNITS: a stake rate is per TICK, a ship's mining rate is per SECOND, and the tick length is in no source. Every
 // figure that mixes the two takes the tick length as an input.
@@ -22,6 +22,16 @@
     const PT_NAME = ['Terrestrial', 'Volcanic', 'Barren', 'Asteroid Belt', 'Gas Giant', 'Ice Giant', 'Dark', 'Oceanic'];
     const PT_TAG = ['terrestrial-planet', 'volcanic-planet', 'barren-planet', 'asteroid-belt', 'gas-giant-planet', 'ice-giant-planet', 'dark-planet', 'oceanic-planet'];
     const FACTION = ['oni', 'mud', 'ustur'];                       // planet.type / 8, as the Stake Builder reads it
+    // TWO CARGOS THE EXPORT MERGES (R2, fix round 1 2026-12-06): on chain Gold (cargo 1104) and Conductive Alloy (12824)
+    // are two cargos, so are Resonium (1222) and Lunar Resonator (12825); the export files both under one id (gold,
+    // resonium) named after the hub item. Every stake processor making `gold` / `resonium` in the export (Conductive
+    // Alloy Processor, Resonium Processor, Lunar Resonator Processor, T1-T5) makes the chain cargo Gold / Resonium (the
+    // chain's rate rows in Data/stake-chain-data.js; the export's c4_runtime block carries no output cargo id, and the
+    // Deck does not load that 714 KB file - Test/command-deck-check.js B2 holds this table against it). So a processor's
+    // gold / resonium (output, and input: Resonium Utility Matrix takes Resonium) is keyed apart: it never satisfies or
+    // stops a bill line for the hub items Conductive Alloy / Lunar Resonator
+    const CHAIN_OUT = { gold: 'chain-gold', resonium: 'chain-resonium' };
+    const CHAIN_OUT_NAME = new Map([['chain-gold', 'Gold'], ['chain-resonium', 'Resonium']]);
     const HUB_FOR = {                                              // required tag -> the hub that grants it
         'enables-extractors': 'extraction-hub', 'enables-processors': 'processing-hub', 'storage-hub': 'storage-hub',
         'enables-storage-modules': 'storage-hub', 'enables-organic-extractors': 'farm-hub', 'enables-plant-extractors': 'farm-hub',
@@ -443,6 +453,16 @@
                     (this.processors.get(b.tier) || this.processors.set(b.tier, []).get(b.tier)).push(b);
                 }
             });
+            // THE CHAIN DECIDES WHERE A PROCESSOR STANDS (2026-12-06): its runtime tags name at most one cargo the body
+            // must hold (an id of 300 or more; no building provides one), or none - then it stands on any planet and its
+            // inputs are hauled in. Of the 158 Tier 1 processors 86 name one, 72 none (Connection Assembly: tags 8 and
+            // 30 only; Conductive Alloy: 8, 30 and 311 Copper Ore). cargo tag -> resource, read off the extractors (one
+            // raw extracted, one cargo tag), then off the one-input processors (Zinc Processor: no extractor names its tag)
+            this.cargoRes = new Map();
+            const cargoTags = b => ((b.c4_runtime && b.c4_runtime.required_tags) || []).filter(t => t >= 300);
+            this.bl.forEach(b => { const e = Object.keys(b.resourceExtractionRate || {}), c = cargoTags(b); if (!b.comesWithStake && e.length === 1 && c.length === 1 && !this.cargoRes.has(c[0])) this.cargoRes.set(c[0], e[0]); });
+            this.bl.forEach(b => { const i = this.inputs(b), c = cargoTags(b); if (!b.comesWithStake && i.length === 1 && c.length === 1 && !this.cargoRes.has(c[0])) this.cargoRes.set(c[0], i[0][0]); });
+            this._cargoTags = cargoTags;
             this.planets = []; this.planetByKey = new Map(); this._bodies = new Map();
             // region -> zone: {LowRiskZone: faction} is that faction's safe zone, a string is the risk level
             const zones = new Map(((planetData && planetData.regionDefinitions) || []).map(g => {
@@ -462,9 +482,15 @@
         factionTag(b) { return (b.requiredTags || []).find(t => FACTION.includes(t)) || null; }
 
         infra(planet, kind, tier) { return this.by.get(`${planet.slug}-${kind}-t${tier}`) || null; }
-        resName(id) { const r = this.rm && this.rm.byId.get(id); return r ? r.name : id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); }
-        inputs(b) { return Object.entries(b.resourceRate || {}).filter(([, v]) => v < 0); }
-        outputs(b) { return Object.entries(b.resourceRate || {}).filter(([, v]) => v > 0); }
+        resName(id) { if (CHAIN_OUT_NAME.has(id)) return CHAIN_OUT_NAME.get(id); const r = this.rm && this.rm.byId.get(id); return r ? r.name : id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); }
+        // a processor's inputs and outputs under the chain's cargo (R2, fix round 1 2026-12-06): see CHAIN_OUT. Inputs too:
+        // Resonium Utility Matrix Processor takes the chain's Resonium (1222), so a Resonium Processor on the same stake
+        // feeds it and a hauled one is billed as Resonium. Every reader of a processor's rates goes through these two
+        // the hub item the export merged a chain cargo with ('chain-gold' -> "Conductive Alloy"), else null
+        chainHub(id) { const k = Object.keys(CHAIN_OUT).find(x => CHAIN_OUT[x] === id); return k ? this.resName(k) : null; }
+        rates(b) { const proc = ((b && b.addedTags) || []).includes('processor'); return Object.entries(b.resourceRate || {}).map(([k, v]) => [proc && CHAIN_OUT[k] ? CHAIN_OUT[k] : k, v]); }
+        inputs(b) { return this.rates(b).filter(([, v]) => v < 0); }
+        outputs(b) { return this.rates(b).filter(([, v]) => v > 0); }
 
         // the stake kind a building is locked to: 'standard', 'cultivation', or null when it stands on either
         kindOf(b) { const t = (b && b.requiredTags) || []; return t.includes('cultivation-stake-only') ? 'cultivation' : t.includes('standard-stake-only') ? 'standard' : null; }
@@ -473,21 +499,36 @@
         // is not judged here: layout() refuses a stake that mixes standard and cultivation buildings
         usable(b, planet, tier) {
             if (b.tier !== tier) return false;
+            // faction tags still gate, processors included (owner decision 2026-12-04; fix round 1, 2026-12-06, undoes
+            // task 8's processor exemption): a building with SEVERAL faction tags stands on a planet of ANY of them
+            // (Signal Modulator, "oni" + "ustur", stood nowhere when all were required at once)
+            const fac = (b.requiredTags || []).filter(t => FACTION.includes(t));
+            if (fac.length && !fac.includes(planet.faction)) return false;
             return (b.requiredTags || []).every(t => {
                 if (/-t\d$/.test(t)) return true;                                   // upgrade-path tags: ignored (fixed-tier rule)
                 if (t.endsWith('-planet') || t === 'asteroid-belt') return t === PT_TAG[planet.cat];
-                if (FACTION.includes(t)) return t === planet.faction;
+                if (FACTION.includes(t)) return true;                               // judged above: any of them
                 if (t.endsWith('-stake-only') || t === 'organic-focused') return true;   // the stake kind: kindOf / layout
                 if (t === 'tier-3-plus') return b.c4_runtime ? true : tier >= 3;   // not a chain rule: on chain Fuel Processor T1 has minimum tier one and no such tag (2026-11-29)
                 let m;
                 if ((m = /^enables-(.+)-(extraction|farming)$/.exec(t))) return planet.deposits.has(m[1]);
-                if (/^enables-(.+)-processing$/.test(t)) return this.inputs(b).every(([k]) => planet.deposits.has(k));   // first-stage only
+                // a processor: the cargo its chain tags name must be on the body (none named: any planet, inputs hauled
+                // in). With no runtime block, the export's old rule: every input a deposit of the planet
+                if (/^enables-(.+)-processing$/.test(t)) { const need = this.placeNeeds(b); return need ? need.every(k => planet.deposits.has(k)) : false; }
                 return true;                                                         // hub and central-hub tags: the layout adds the hub
             });
         }
+        // the resources a processor needs on the body: [] = any planet; null = a cargo tag no extractor or one-input
+        // processor maps to a resource (it then stands nowhere rather than everywhere)
+        placeNeeds(b) {
+            if (!b.c4_runtime) return this.inputs(b).map(([k]) => k);
+            const out = this._cargoTags(b).map(t => this.cargoRes.get(t));
+            return out.every(Boolean) ? out : null;
+        }
         // the hubs a building's placement tags name, plus the storage hub every layout adds, at its tier, on a planet of
-        // the type it names (else any stakeable one) - no deposit or input check. For a goal no planet can feed
-        // (second-stage processors, cultivation farms); a hub's gate is the same on every planet type in the export.
+        // the type it names (else any stakeable one) - no deposit or input check. For a goal no stakeable planet can
+        // hold (a cultivation farm, a processor whose resource no stakeable body carries); a hub's gate is the same on
+        // every planet type in the export.
         hubsFor(b) {
             const pt = (b.requiredTags || []).find(t => t.endsWith('-planet'));
             const planet = this.planets.find(p => p.stakeable && (!pt || PT_TAG[p.cat] === pt)); if (!planet) return [];
@@ -495,7 +536,7 @@
             return Array.from(kinds).map(k => this.infra(planet, k, b.tier)).filter(Boolean);
         }
         extractorFor(planet, raw, tier) { return (this.extractors.get(raw + '|' + tier) || []).find(b => this.usable(b, planet, tier)) || null; }
-        // raws this planet lets a tier-N stake extract, and the first-stage processors it lets it run
+        // raws this planet lets a tier-N stake extract (processable() below: the processors it lets it run)
         extractable(planet, tier) { const out = []; planet.deposits.forEach((d, raw) => { const b = this.extractorFor(planet, raw, tier); if (b) out.push({ raw, name: d.name, richness: d.richness, b, rate: b.resourceExtractionRate[raw], kind: this.kindOf(b) || 'standard' }); }); return out; }
         // the kind of what stands on a stake: 'standard', 'cultivation', or null while nothing kind-locked is placed.
         // Counted in extractors (a processor counts one); the larger side wins and a tie reads standard
@@ -577,7 +618,23 @@
         }
 
         // production per TICK. richness: multiply deposit-based extraction by the deposit's richness (an assumption
-        // the page states: the export has no formula for it)
+        // the page states: the export has no formula for it).
+        // A processor's inputs (fix round 1, 2026-12-06): a placed processor runs at FULL supply. Each input is taken
+        // first from what the stake makes (extracted, the hub's passive trickle, or the output of another processor on
+        // it, which runs first) and the shortfall is hauled in: hauled = need - min(need, made). So making more of an
+        // input on the stake never lowers a processor's output; it only hauls less. (Before this round a processor ran at
+        // the fraction its own-made inputs allowed, so one extractor of a hauled input could CUT its output.)
+        // Returns, beside the totals:
+        //   hauled:   Map id -> per tick hauled in, over the stake
+        //   procs[i]: { b, fed, makes, from, hauled, bill }. fed = the share of the processor's input units the stake
+        //             itself makes (0..1; it no longer limits the output). from[j] = { id, name, rate, used, own, haul,
+        //             hauled (true when any of it is hauled) }. hauled = the inputs with a shortfall, rate = per tick
+        //             hauled. bill = Map id -> per tick of hauled goods embedded in what it makes (its own hauls plus
+        //             those carried in the same-stake inputs it took).
+        //   embedded: Map good id -> Map hauled id -> per tick, the hauled goods carried in the stake's NET output of
+        //             that good (an input taken from a pool takes that pool's share of what it carries). Summed over the
+        //             net goods it equals `hauled`: every hauled unit ends in something the stake puts out.
+        // Processors that feed another one run first; a processor with no inputs makes nothing.
         production(planet, tier, alloc, procs, opts) {
             const o = Object.assign({ richness: false }, opts || {});
             const L = this.layout(planet, tier, alloc, procs, o);
@@ -588,17 +645,41 @@
                 if (it.role === 'central') Object.entries(it.b.resourceExtractionRate || {}).forEach(([raw, v]) => { if (planet.deposits.has(raw)) passive.set(raw, v * mult(raw)); });   // owner rule 2026-10-03
             });
             const avail = new Map(ext); passive.forEach((v, k) => avail.set(k, (avail.get(k) || 0) + v));
-            const made = new Map(), procRows = [];
-            L.items.filter(it => it.role === 'processor').forEach(it => {
-                const ins = this.inputs(it.b), outs = this.outputs(it.b);
-                const f = ins.length ? Math.min(1, ...ins.map(([k, v]) => (avail.get(k) || 0) / -v)) : 0;
-                ins.forEach(([k, v]) => avail.set(k, (avail.get(k) || 0) + v * f));
-                outs.forEach(([k, v]) => made.set(k, (made.get(k) || 0) + v * f));
-                procRows.push({ b: it.b, fed: f, makes: outs.map(([k, v]) => ({ id: k, name: this.resName(k), rate: v, out: v * f })), from: ins.map(([k, v]) => ({ id: k, name: this.resName(k), rate: -v, used: -v * f })) });
+            const made = new Map(), hauled = new Map(), procRows = [];
+            const pItems = L.items.filter(it => it.role === 'processor');
+            // feeders first: a processor runs once no processor still waiting makes one of its inputs (a loop runs as placed)
+            const order = [], wait = pItems.slice();
+            while (wait.length) {
+                const i = wait.findIndex(it => !wait.some(w => w !== it && this.outputs(w.b).some(([k]) => this.inputs(it.b).some(([q]) => q === k))));
+                order.push(wait.splice(i < 0 ? 0 : i, 1)[0]);
+            }
+            // content: good id -> Map hauled id -> per tick carried in the stake's pool of that good
+            const content = new Map(), EPS = 1e-12;
+            order.forEach(it => {
+                const ins = this.inputs(it.b), outs = this.outputs(it.b), f = ins.length ? 1 : 0, bill = new Map();
+                let needSum = 0, ownSum = 0;
+                const from = ins.map(([k, v]) => {
+                    const need = -v * f, have = Math.max(0, avail.get(k) || 0), took = Math.min(need, have), haul = need - took > EPS ? need - took : 0;
+                    if (took > 0) {
+                        const c = content.get(k), s = took / have;
+                        if (c) c.forEach((a, h) => { bill.set(h, (bill.get(h) || 0) + a * s); c.set(h, a * (1 - s)); });
+                        avail.set(k, have - took);
+                    }
+                    if (haul) { hauled.set(k, (hauled.get(k) || 0) + haul); bill.set(k, (bill.get(k) || 0) + haul); }
+                    needSum += need; ownSum += took;
+                    return { id: k, name: this.resName(k), rate: -v, used: need, own: took, haul, hauled: haul > 0 };
+                });
+                const outSum = outs.reduce((a, [, v]) => a + v * f, 0);
+                outs.forEach(([k, v]) => {
+                    made.set(k, (made.get(k) || 0) + v * f); avail.set(k, (avail.get(k) || 0) + v * f);
+                    if (outSum > 0 && bill.size) { const c = content.get(k) || content.set(k, new Map()).get(k); bill.forEach((a, h) => c.set(h, (c.get(h) || 0) + a * v * f / outSum)); }
+                });
+                procRows.push({ b: it.b, fed: needSum > 0 ? ownSum / needSum : 0, makes: outs.map(([k, v]) => ({ id: k, name: this.resName(k), rate: v, out: v * f })), from, hauled: from.filter(x => x.haul > 0).map(x => ({ id: x.id, name: x.name, rate: x.haul })), bill });
             });
-            const net = new Map(); avail.forEach((v, k) => { if (v > 1e-12) net.set(k, v); }); made.forEach((v, k) => net.set(k, (net.get(k) || 0) + v));
+            const net = new Map(); avail.forEach((v, k) => { if (v > EPS) net.set(k, v); });
+            const embedded = new Map(); net.forEach((v, k) => { const c = content.get(k); if (!c) return; const m = new Map(); c.forEach((a, h) => { if (a > EPS) m.set(h, a); }); if (m.size) embedded.set(k, m); });
             let fuel = 0; L.items.forEach(it => { const v = (it.b.resourceRate || {}).fuel; if (v < 0) fuel += -v * it.n; });
-            return { layout: L, net, extracted: ext, passive, made, procs: procRows, fuel };
+            return { layout: L, net, extracted: ext, passive, made, hauled, procs: procRows, fuel, embedded };
         }
 
         // the reference "full stake": every extractor that fits, all on one raw (stats are the same on every planet type)
@@ -670,16 +751,24 @@
         }
 
         // the plan's bill, expanded like the Recipe Explorer's planner but stopping at anything in `stop` (goods a
-        // stake processor already makes). items: [{id, qty}]
-        expand(items, stop) {
-            const stopAt = stop || new Set();
+        // stake processor already makes). items: [{id, qty}]. haul (optional): Map name -> [{ name, perUnit }], the inputs
+        // a stake hauls in for each unit of a good it makes; they are billed (and expanded) where the walk stops.
+        // A plan GOAL in `stop` stops too (fix round 1, 2026-12-06; before, the goal was always crafted from its recipe,
+        // so a stake making the goal moved no number): it is a leaf the stake's output covers, and its hauls are billed.
+        expand(items, stop, haul) {
+            const stopAt = stop || new Set(), hauls = haul || new Map();
             const leaves = new Map(), crafts = new Map(), steps = new Map(), byItem = [];
             let sequential = 0;
             const walk = (name, qty, trail, viaRecipe, own) => {
                 const res = this.rm.byName.get(name), rec = viaRecipe || this.rm.recipeByName.get(name);
                 const isRaw = res && res.category === 'raw';
-                const craftable = !isRaw && rec && rec.ingredients && rec.ingredients.length && !trail.has(name) && !(stopAt.has(name) && !viaRecipe);
-                if (!craftable) { leaves.set(name, (leaves.get(name) || 0) + qty); own.set(name, (own.get(name) || 0) + qty); return; }
+                const craftable = !isRaw && rec && rec.ingredients && rec.ingredients.length && !trail.has(name) && !stopAt.has(name);
+                if (!craftable) {
+                    leaves.set(name, (leaves.get(name) || 0) + qty); own.set(name, (own.get(name) || 0) + qty);
+                    // a good a stake processor makes: what that stake hauls in for it is demand too
+                    if (stopAt.has(name) && !trail.has(name) && hauls.has(name)) { trail.add(name); hauls.get(name).forEach(h => walk(h.name, qty * h.perUnit, trail, null, own)); trail.delete(name); }
+                    return;
+                }
                 const n = Math.ceil(qty / (rec.outputQuantity || 1));
                 crafts.set(name, (crafts.get(name) || 0) + n); sequential += n * (rec.constructionTime || 0);
                 // the step the schedule needs: one craft's time, what one craft makes, what one craft takes
@@ -784,12 +873,14 @@
         ops(stakes, fleets, opts) {
             const o = Object.assign({ tick: 60, richness: true }, opts || {}), G = o.galaxy, LO = window.CommandDeck.Loadout;
             const perHour = 3600 / o.tick, ledger = new Map();
-            const put = (name, field, v, who) => { if (!(v > 0)) return; const r = ledger.get(name) || ledger.set(name, { name, made: 0, burned: 0, by: [] }).get(name); r[field] += v; r.by.push({ who, field, v }); };
+            // `haulIn`: per hour of `burned` that is a stake processor's hauled input (fix round 1: the ledger says so)
+            const put = (name, field, v, who, haul) => { if (!(v > 0)) return; const r = ledger.get(name) || ledger.set(name, { name, made: 0, burned: 0, haulIn: 0, by: [] }).get(name); r[field] += v; if (haul) r.haulIn += v; r.by.push({ who, field, v, haul: !!haul }); };
             const stakeRows = (stakes || []).map(s => {
                 const planet = this.se.planetByKey.get(s.key); if (!planet) return null;
                 const p = this.se.production(planet, s.tier, s.alloc, s.procs, { richness: o.richness });
                 let out = 0; p.net.forEach((v, id) => { out += v * perHour; put(this.se.resName(id), 'made', v * perHour, `T${s.tier} ${planet.name}`); });
                 const fuel = p.fuel * perHour; put('Fuel', 'burned', fuel, `T${s.tier} ${planet.name} (power plants and hub)`);
+                p.hauled.forEach((v, id) => put(this.se.resName(id), 'burned', v * perHour, `T${s.tier} ${planet.name} (hauled in for its processors, modelled at full supply)`, true));
                 return { id: s.id, label: `T${s.tier} ${planet.name}`, planet, tier: s.tier, out, fuel, storage: p.layout.storage, hauled: 0, supplied: 0, haulers: [], suppliers: [] };
             }).filter(Boolean);
             const stakeById = new Map(stakeRows.map(r => [r.id, r]));
@@ -859,21 +950,36 @@
             const o = Object.assign({ tick: 60, richness: true }, opts || {});
             const perTickToHour = 3600 / o.tick;
             const sources = [];
-            const stop = new Set();
+            // The bill stops at a good a stake processor makes AND the stake puts out (net > 0). A good the stake makes
+            // but turns all of into a downstream good (net 0) is not stopped: the plan crafts it like any good (fix round
+            // 1, 2026-12-06 - before, it read "made by a stake processor" with 0 supply). `used` lists those names.
+            // haul: per stopped good, the hauled goods carried in each unit the stakes put out (production().embedded:
+            // a chained processor's feeder hauls reach the bill through its consumer's output), over every stake making it
+            const stop = new Set(), used = new Set();
+            const hNet = new Map(), hIn = new Map();
             (stakes || []).forEach(s => {
                 const planet = this.se.planetByKey.get(s.key); if (!planet) return;
                 const p = this.se.production(planet, s.tier, s.alloc, s.procs, { richness: o.richness });
                 const supply = new Map(); p.net.forEach((v, id) => supply.set(this.se.resName(id), v * perTickToHour));
-                p.made.forEach((v, id) => { if (v > 0) stop.add(this.se.resName(id)); });
+                p.made.forEach((v, id) => {
+                    if (!(v > 0)) return;
+                    const name = this.se.resName(id), n = p.net.get(id) || 0;
+                    if (!(n > 0)) { used.add(name); return; }
+                    stop.add(name); hNet.set(name, (hNet.get(name) || 0) + n);
+                    const per = hIn.get(name) || hIn.set(name, new Map()).get(name);
+                    (p.embedded.get(id) || new Map()).forEach((a, h) => { const hn = this.se.resName(h); per.set(hn, (per.get(hn) || 0) + a); });
+                });
                 sources.push({ id: s.id, kind: 'stake', label: `T${s.tier} ${planet.name}`, planet, tier: s.tier, prod: p, supply });
             });
+            stop.forEach(n => used.delete(n));
             (fleets || []).forEach(f => {
                 const ship = this.shipByName.get(f.ship); if (!ship || !f.raw || (f.task && f.task !== 'mine')) return;
                 const given = o.fleetPerSec ? o.fleetPerSec(f) : null;
                 const perSec = given != null ? given : ship.rate * (f.count || 1) * (f.richness || 1);
                 sources.push({ id: f.id, kind: 'fleet', label: `${f.count || 1} × ${ship.name.replace(/^Armstrong /, '')}`, ship, count: f.count || 1, perSec, supply: new Map(this.fleetShares(f).map(s => [s.name, perSec * 3600 * s.share])) });
             });
-            const x = this.expand(items, stop);
+            const haul = new Map(); hIn.forEach((per, name) => { const list = Array.from(per.entries()).filter(([, v]) => v > 0).map(([n, v]) => ({ name: n, perUnit: v / hNet.get(name) })); if (list.length) haul.set(name, list); });
+            const x = this.expand(items, stop, haul);
             const rows = Array.from(x.leaves.entries()).map(([name, need]) => {
                 const res = this.rm.byName.get(name) || null;
                 const from = sources.map(s => ({ id: s.id, perHour: s.supply.get(name) || 0 })).filter(r => r.perHour > 0);
@@ -881,7 +987,7 @@
                 return { name, res, need, perHour, hours: perHour > 0 ? need / perHour : Infinity, from, users: x.byItem.filter(b => b.leaves.has(name)).map(b => ({ id: b.id, name: b.name, units: b.leaves.get(name) })) };
             }).sort((a, b) => (b.hours === a.hours ? b.need - a.need : (b.hours === Infinity ? 1 : a.hours === Infinity ? -1 : b.hours - a.hours)));
             const covered = rows.filter(r => r.perHour > 0);
-            return { rows, sources, expansion: x, stop, covered: covered.length, uncovered: rows.filter(r => r.perHour <= 0), hours: covered.length ? Math.max(...covered.map(r => r.hours)) : 0, tick: o.tick };
+            return { rows, sources, expansion: x, stop, used, haul, covered: covered.length, uncovered: rows.filter(r => r.perHour <= 0), hours: covered.length ? Math.max(...covered.map(r => r.hours)) : 0, tick: o.tick };
         }
 
         // bodies that carry a raw (belts included: ships mine anywhere). rank(planet) orders them first - the page

@@ -537,6 +537,9 @@
         // label, who may craft it, starbase, direct ingredients and its ORES (the raws of its whole chain as written,
         // a faction's exclusive raw marked with its owner). With the plan's faction chosen, a verdict per way. Click a
         // way to show it in this sheet; "Use in plan" makes it the way the plan uses for this item. One way = no box.
+        // "On a claim stake": the processor families that make this item (chain tables, joined by name in the resource model);
+        // nothing without the bundle or the view script, so the sheet is exactly as before
+        stakePanel(r) { const V = window.StakeProcessorsView, rm = this.m.rm; return V && rm && rm.processorsMaking ? V.html(rm.processorsMaking(r.baseName), { hubName: r.baseName }) : ''; }
         waysPanel(r) {
             const ways = this.m.ways(r); if (ways.length < 2) return '';
             // every way some plan entry of this item uses (fix 1 M2: an item may be in the plan more than one way), and
@@ -657,7 +660,7 @@
                                 ${others.length ? `<div class="rx-row"><h4>Other tiers of this output</h4><div class="chips">${others.map(v => `<button type="button" class="chip" data-open="${esc(v.outputId)}"><i class="t t${v.outputTier}">T${v.outputTier}</i>${esc(v.typeLabel)}</button>`).join('')}</div></div>` : ''}
                                 <div class="rx-actions">${res ? `<a class="sb-btn ghost" href="../ResourcesExplorer/index.html?r=${encodeURIComponent(r.baseName)}" target="_blank" rel="noopener">Open in Resources Explorer &rarr;</a>` : ''}<a class="sb-btn ghost" href="../CommandDeck/index.html?recipe=${encodeURIComponent(r.outputId)}" target="_blank" rel="noopener" title="The research nodes this recipe and its chain need, with levels, XP and ATLAS">Research path &rarr;</a></div>
                             </section>
-                            ${this.waysPanel(r)}
+                            ${this.waysPanel(r)}${this.stakePanel(r)}
                             <section class="rx-panel">
                                 <div class="rx-panel-head"><h3>Who uses the output</h3><span>${res ? (res.demand ? `${num(res.demand)} recipes` : 'nothing lists it as an ingredient') : 'buildings, ships and extractors are not ingredients'}</span></div>
                                 ${users.length ? `<div class="rx-ings">${users.map(u => `<button type="button" class="rx-ing" data-open="${esc(u.id)}" style="--c:#4fd8ff"><i></i><b>${esc(u.name)}</b>${u.tier ? `<em class="t t${u.tier}">T${u.tier}</em>` : ''}<span>&times;${num(u.quantity)}</span></button>`).join('')}</div>${res.demand > 10 ? `<p class="rx-note">${num(res.demand - 10)} more in the Resources Explorer.</p>` : ''}` : ''}

@@ -305,3 +305,12 @@ body.is-hidden .cg-svg .ed, body.is-hidden .rx-map-svg .hot { animation-play-sta
     .rx-sheet { padding: 0.9rem; }
     .rx-graph { height: 52vh; }
 }
+
+/* claim-stake processors: the mark on a card, the badge and the one-line rows (shared by both explorers) */
+.rc-stake { font-style: normal; color: var(--cyan); letter-spacing: 0.1em; }
+.rc-stake.only { color: #ffd36b; }
+.rx-stake-badge { color: var(--cyan); }
+.rp-stake-line { font-size: 0.8rem; line-height: 1.5; color: var(--text-secondary); padding: 0.3rem 0; border-top: 1px solid var(--line); }
+.rp-stake-line:first-child { border-top: 0; }
+.rp-stake-line small { font-size: 0.72rem; color: var(--text-muted); }
+.rp-stake-kind[data-kind="stake-only"] { color: #ffd36b; }

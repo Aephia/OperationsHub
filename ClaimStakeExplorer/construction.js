@@ -10,8 +10,14 @@
 //     Data/stake-chain-data.js (window.stakeChain, generated from the on-chain table); a building it lacks, or a page
 //     without the bundle, keeps the export's values and says so
 //   - asteroid belts cannot hold a stake (no central hub exists for them)
-//   - a processor's on-chain placement tag is its INPUT's cargo id: every input must be a deposit on the planet;
-//     an input made by another building in the plan is shown as an unverified "chain"
+//   - a processor needs on the planet only the ONE resource its chain row names as a required tag (id >= 300, e.g.
+//     Conductive Alloy Processor: Copper Ore); most name none and stand anywhere their hub does. Its other inputs are
+//     hauled in or made on the stake (the amber "chain" state, status()); a cargo is shown under the chain's name
+// Fill processing line (2026-12-06): pick an output the planet's processors may make and the builder places the
+// processing hub, the processors, and the power plants and crew quarters they need, by one rule (fillLine below: most
+// units per hour per crew, then fewest crew, then fewest slots); what may stand where is status(), as for any building.
+// Readouts sit in the bill card; "One full store of inputs lasts" needs Data/stake-processors-data.js (cargo sizes).
+// Test/stake-builder-line-check.js.
 // Slots per tier come from claimStakeDefinitions (65 / 487 / 2,049 / 6,251 / 15,553). Power is the signed sum of
 // every building's power (the central hub supplies +100 at T1). Crew: neededCrew must fit in crewSlots.
 (function () {
@@ -28,6 +34,8 @@
     const CAT_COLOR = ['#3fae79', '#e2512b', '#b7a58a', '#9a9a9a', '#d99a4e', '#7fd0ff', '#6b70b8', '#2f8cff'];
     const FACTION = ['oni', 'mud', 'ustur'];
     const FACTION_LABEL = { oni: 'ONI', mud: 'MUD', ustur: 'USTUR' };
+    const factionTags = b => (b.requiredTags || []).filter(t => FACTION.includes(t));
+    const factionOK = (b, pg) => { const f = factionTags(b); return !f.length || f.some(t => pg.has(t)); };
     const HUB_FOR = {
         'enables-extractors': 'extraction_hub', 'enables-processors': 'processing_hub', 'storage-hub': 'storage_hub',
         'enables-storage-modules': 'storage_hub', 'enables-organic-extractors': 'farm_hub', 'enables-plant-extractors': 'farm_hub',
@@ -65,6 +73,58 @@
     const FUEL_PER_OUTPUT = 0.002, FUEL_WINDOW_S = 1024;
     const FUEL_FIT = { stakes: '431 of 431 stakes without a processor', read: '2026-12-04', withProcessor: '4 of 26' };
     const fuelBurn = out => (out > 0 ? Math.ceil(FUEL_PER_OUTPUT * Math.round(out * FUEL_WINDOW_S) - 1e-9) / FUEL_WINDOW_S : 0);
+
+    // ---- the processing line (2026-12-06): the one rule "Fill processing line" places by. Pure: numbers in, numbers out.
+    // o = { slotsMax, base: the stake's own hub {slots, power, crew, crewSlots},
+    //       procs: [{ perSecond, crew, power, slots, hubs: [index into o.hubs this processor may stand under] }],
+    //       hubs / plants / quarters: [{ slots, power, crew, crewSlots }] }   power is signed: > 0 made, < 0 drawn.
+    // Over every processor, processing hub, power plant tier and crew quarters tier, and every processor count that fits
+    // the slots, the least support that makes power >= 0 and crew housed >= crew needed; then the best by: most units
+    // per hour per crew on the stake, tie -> fewest crew, tie -> fewest slots. Returns null when nothing fits.
+    const fillLine = o => {
+        const none = { slots: 0, power: 0, crew: 0, crewSlots: 0, none: true };
+        const plants = [none].concat(o.plants || []), quarters = [none].concat(o.quarters || []);
+        let best = null;
+        const better = (c, b) => {
+            if (!b) return true;
+            const x = c.perHour * b.crew, y = b.perHour * c.crew;   // ratio compare without dividing
+            if (Math.abs(x - y) > 1e-9 * Math.max(Math.abs(x), Math.abs(y))) return x > y;
+            return c.crew !== b.crew ? c.crew < b.crew : c.slots < b.slots;
+        };
+        (o.procs || []).forEach((P, pi) => (P.hubs || []).forEach(hi => {
+            const H = o.hubs[hi];
+            if (!(P.slots > 0) || !(P.perSecond > 0)) return;
+            for (let n = 1; ; n++) {
+                const s0 = o.base.slots + H.slots + n * P.slots;
+                if (s0 > o.slotsMax) break;
+                const p0 = o.base.power + H.power + n * P.power, c0 = o.base.crew + H.crew + n * P.crew, cap0 = o.base.crewSlots + H.crewSlots;
+                plants.forEach((PL, li) => {
+                    quarters.forEach((Q, qi) => {
+                        const plantsFor = m => { const pw = p0 + m * Q.power; return pw >= 0 ? 0 : PL.none || !(PL.power > 0) ? Infinity : Math.ceil(-pw / PL.power - 1e-9); };
+                        let m = 0;
+                        if (!Q.none) { if (!(Q.crewSlots > 0)) return; const k = plantsFor(0); if (k === Infinity) return; m = Math.max(0, Math.ceil((c0 + k * PL.crew - cap0) / Q.crewSlots - 1e-9)); }
+                        for (; ; m++) {
+                            const k = plantsFor(m); if (k === Infinity) return;
+                            const slots = s0 + k * PL.slots + m * Q.slots; if (slots > o.slotsMax) return;
+                            const crew = c0 + k * PL.crew, cap = cap0 + m * Q.crewSlots;
+                            if (cap >= crew) {
+                                if (k === 0 && !PL.none) return;          // the same layout is counted under "no plant" (quarters can
+                                                                          // turn power negative, so a plant is tried at every count)
+                                const c = { proc: pi, n, hub: hi, plant: PL.none ? -1 : li - 1, plants: k, quarters: m, quarter: Q.none ? -1 : qi - 1,
+                                    crew, crewSlots: cap, slots, power: p0 + m * Q.power + k * PL.power, perHour: n * P.perSecond * 3600 };
+                                if (m === 0 && !Q.none) return;           // likewise "no quarters"
+                                if (better(c, best)) best = c;
+                                return;
+                            }
+                            if (Q.none) return;
+                        }
+                    });
+                });
+            }
+        }));
+        return best;
+    };
+    window.StakeLine = { fill: fillLine };
 
     // ---- pad geometry (pointy-top axial hexes, squashed by the tile camera's elevation)
     const R = 54, RINGS = 3, SQRT3 = Math.sqrt(3);
@@ -163,7 +223,11 @@
             if (Array.isArray(cost)) o.constructionCost = per(cost, x => Number(x.q)); else o.costFromExport = true;
             return o;
         },
-        resName(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.name : this.chainName && this.chainName.has(id) ? this.chainName.get(id) : id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); },
+        // a cargo a chain row names is shown under the CHAIN's name (owner rule: the chain is the authority). The export
+        // names two of them otherwise (2026-12-06): 'gold' "Conductive Alloy" (chain: Gold, made by the Conductive Alloy
+        // Processor) and 'resonium' "Lunar Resonator" (chain: Resonium). Every reader goes through here: catalogue,
+        // ledger, bill, tips, flows, status texts and the processing line.
+        resName(id) { if (!this.ready) this.init(); if (this.chainName && this.chainName.has(id)) return this.chainName.get(id); const r = this.res.get(id); return r ? r.name : id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); },
         resTier(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.tier : null; },
         resCat(id) { if (!this.ready) this.init(); const r = this.res.get(id); return r ? r.category : ''; },
         // a building's own rates: a key kept from the export beside the chain's figures (rateFromExport: the fuel, a stake
@@ -266,7 +330,13 @@
             this.$('sbMine').addEventListener('click', e => { const r = e.target.closest('[data-stake]'); if (!r || r.disabled) return; snd('click'); this.loadStake(r.dataset.stake); });
             this.$('sbStake').addEventListener('click', e => {
                 const t = e.target.closest('[data-tier]'); if (t) { snd('select'); this.setTier(+t.dataset.tier); return; }
-                const k = e.target.closest('[data-kind]'); if (k) { snd('select'); this.setKind(k.dataset.kind); }
+                const k = e.target.closest('[data-kind]'); if (k) { snd('select'); this.setKind(k.dataset.kind); return; }
+                const l = e.target.closest('[data-line]'); if (l && !l.disabled) { snd('click'); this.fillLineFor(this.lineSel); }
+            });
+            this.$('sbStake').addEventListener('change', e => {
+                if (e.target.id !== 'sbLineOut') return;
+                this.lineSel = e.target.value; snd('select');
+                const btn = this.$('sbStake').querySelector('[data-line]'); if (btn) btn.disabled = !this.lineSel;
             });
             this.$('sbCatSearch').addEventListener('input', e => { this.cat.q = e.target.value.trim().toLowerCase(); this.renderCatalogue(); });
             this.$('sbGroups').addEventListener('click', e => { const c = e.target.closest('[data-g]'); if (!c) return; this.cat.group = c.dataset.g; this.$('sbGroups').querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c)); snd('select'); this.renderCatalogue(); });
@@ -373,7 +443,7 @@
 
         setKind(kind) {
             if (!this.plan || this.plan.kind === kind) return;
-            this.plan.kind = kind; this.plan.items = []; delete this.plan.onChain; delete this.plan.rings; this.renderMine();
+            this.plan.kind = kind; this.plan.items = []; delete this.plan.onChain; delete this.plan.rings; delete this.plan.line; this.renderMine();
             this.addStakeBuildings();
             this.toast(kind === 'cultivation' ? 'Cultivation stake: the cultivation hub replaces the central hub and farms unlock.' : 'Standard stake.');
             this.renderAll(); this.save();
@@ -541,10 +611,12 @@
         planetOK(b) {
             const pg = this.planetGrants(), sg = this.stakeGrants();
             // faction tags still gate (owner decision 2026-12-04): the chain's tag table has none, but a row's research
-            // requirements may carry a faction lock, which the tag table cannot rule out
+            // requirements may carry a faction lock, which the tag table cannot rule out. A building with SEVERAL faction tags
+            // stands on a planet of ANY of them (fix round 1, 2026-12-06: Signal Modulator, oni + ustur, stood nowhere)
+            if (!factionOK(b, pg)) return false;
             return (b.requiredTags || []).every(t => {
-                if (/-t\d$/.test(t)) return true;
-                if (t.endsWith('-planet') || t === 'asteroid-belt' || FACTION.includes(t)) return pg.has(t);
+                if (/-t\d$/.test(t) || FACTION.includes(t)) return true;
+                if (t.endsWith('-planet') || t === 'asteroid-belt') return pg.has(t);
                 if (t.endsWith('-stake-only') || t === 'organic-focused') return sg.has(t);
                 return true;
             });
@@ -579,6 +651,11 @@
                 if (/-t\d$/.test(t)) continue;
                 if (rtHubs && (HUB_FOR[t] || t === 'tier-3-plus')) continue;   // tier-3-plus is not a chain rule: Fuel Processor T1 has minimum tier one on chain
                 if (ctx.pg.has(t) || ctx.sg.has(t) || ctx.grants.has(t)) continue;
+                if (FACTION.includes(t)) {   // several faction tags: any one of them (planetOK); reported once
+                    const fs = factionTags(b);
+                    if (fs[0] === t && !factionOK(b, ctx.pg)) missing.push({ tag: t, text: fs.length > 1 ? 'needs a planet of ' + fs.map(x => FACTION_LABEL[x]).join(' or ') : 'needs ' + t });
+                    continue;
+                }
                 let m;
                 if ((m = /^enables-(.+)-processing$/.exec(t))) {
                     // the chain asks a processor for a cargo on the planet only when its row names one (Chromite Processor:
@@ -608,6 +685,98 @@
             const bill = b => Object.values(b.constructionCost || {}).reduce((a, v) => a + v, 0);
             return this.catalogue().filter(x => kindOf(x) === kind && (tag == null || provTags(x).includes(tag)) && this.status(x, ctx).ok)
                 .sort((a, b) => a.tier - b.tier || (a.slots || 0) - (b.slots || 0) || bill(a) - bill(b))[0] || null;
+        }
+
+        // ------------------------------------------------- processing line (2026-12-06)
+        // What may stand where is status() with the same ctx a placed hub would give: no second placement rule here.
+        stakeCtx() {
+            const keep = this.plan.items;
+            this.plan.items = keep.filter(i => i.b.comesWithStake);
+            try { return this.ctx(); } finally { this.plan.items = keep; }
+        }
+        withHub(ctx, h) {
+            return Object.assign({}, ctx, {
+                tags: new Set([...ctx.tags, ...provTags(h)]), grants: new Set([...ctx.grants, ...(h.addedTags || []), ...(KIND_GRANTS[kindOf(h)] || [])]),
+                kinds: new Set([...ctx.kinds, kindOf(h)])
+            });
+        }
+        // a building whose rates are the export's (not on the chain table, with the table loaded) is left out: other units
+        lineRate(b, out) { if (StakeData.chain && b.chain === false) return 0; const r = StakeData.rates(b).find(([k]) => k === out); return r ? r[1] : 0; }
+        // every processor, processing hub, power plant and crew quarters this stake may hold, with the hubs each processor
+        // may stand under; cached per planet, tier and kind
+        lineSetup() {
+            const k = this.plan.key + '|' + this.plan.tier + '|' + this.plan.kind;
+            if (this._lineKey === k) return this._line;
+            const ctx0 = this.stakeCtx(), cat = this.catalogue();
+            const ok = (b, ctx) => this.status(b, ctx).ok;
+            const hubs = cat.filter(b => kindOf(b) === 'processing_hub' && ok(b, ctx0));
+            const plants = cat.filter(b => kindOf(b) === 'power_plant' && ok(b, ctx0) && b.power > 0);
+            const quarters = cat.filter(b => kindOf(b) === 'crew_quarters' && ok(b, ctx0) && b.crewSlots > 0);
+            const hubCtx = hubs.map(h => this.withHub(ctx0, h));
+            const procs = cat.filter(b => kindOf(b) === 'processor').map(b => ({ b, hubs: hubs.map((h, i) => (ok(b, hubCtx[i]) ? i : -1)).filter(i => i >= 0) })).filter(p => p.hubs.length);
+            const outs = new Map();
+            procs.forEach(p => StakeData.rates(p.b).forEach(([r, v]) => { if (v > 0 && this.lineRate(p.b, r) > 0 && !outs.has(r)) outs.set(r, StakeData.resName(r)); }));
+            this._line = { hubs, plants, quarters, procs, outputs: [...outs].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
+            this._lineKey = k;
+            return this._line;
+        }
+        // the pure rule's input for one output on this stake: the stake's own hub as the base
+        lineProblem(out) {
+            const L = this.lineSetup(), base = this.plan.items.filter(i => i.b.comesWithStake).map(i => i.b);
+            const fig = b => ({ slots: b.slots || 0, power: b.power || 0, crew: b.neededCrew || 0, crewSlots: b.crewSlots || 0 });
+            const sum = f => base.reduce((a, b) => a + (f(b) || 0), 0);
+            const procs = L.procs.filter(p => this.lineRate(p.b, out) > 0);
+            return {
+                refs: { procs: procs.map(p => p.b), hubs: L.hubs, plants: L.plants, quarters: L.quarters },
+                o: { slotsMax: StakeData.slots[this.plan.kind][this.plan.tier], base: { slots: sum(b => b.slots), power: sum(b => b.power), crew: sum(b => b.neededCrew), crewSlots: sum(b => b.crewSlots) },
+                    procs: procs.map(p => Object.assign(fig(p.b), { perSecond: this.lineRate(p.b, out), hubs: p.hubs })), hubs: L.hubs.map(fig), plants: L.plants.map(fig), quarters: L.quarters.map(fig) }
+            };
+        }
+        // the button: the plan becomes the stake's own hub plus the line the rule picks (anything else placed is replaced)
+        fillLineFor(out) {
+            if (!this.plan) { this.toast('Pick a planet first.'); return null; }
+            if (!out || !this.lineSetup().outputs.some(x => x.id === out)) { this.toast('Pick an output this planet allows first.', 'bad'); return null; }
+            const P = this.lineProblem(out), r = fillLine(P.o);
+            if (!r) { this.toast(`No processing line for ${StakeData.resName(out)} fits a tier ${this.plan.tier} stake.`, 'bad'); return null; }
+            const proc = P.refs.procs[r.proc], hub = P.refs.hubs[r.hub];
+            const list = [hub].concat(Array(r.plants).fill(P.refs.plants[r.plant]), Array(r.quarters).fill(P.refs.quarters[r.quarter]), Array(r.n).fill(proc));
+            this.stopSequence(); this.hideTip(); this.pendingStake = null;
+            // the pad is replaced without a question (no modal); the toast says how many buildings went (fix round 1, S2)
+            const replaced = this.plan.items.filter(i => !i.b.comesWithStake).length;
+            this.plan.items = this.plan.items.filter(i => i.b.comesWithStake); delete this.plan.onChain;
+            this.plan.rings = ringsFor(this.plan.items.length + list.length);
+            if (!this.placeAll(list)) this.toast('The pad is full.', 'bad');
+            this.plan.line = { out };
+            const v = this.compute(), crew = v.crewNeeded;
+            const what = [r.n + ' x ' + proc.name + ' T' + proc.tier, hub.name + ' T' + hub.tier];
+            if (r.plants) what.push(r.plants + ' x ' + P.refs.plants[r.plant].name + ' T' + P.refs.plants[r.plant].tier);
+            if (r.quarters) what.push(r.quarters + ' x ' + P.refs.quarters[r.quarter].name + ' T' + P.refs.quarters[r.quarter].tier);
+            this.toast(`${replaced ? 'Replaced ' + replaced + ' building' + (replaced === 1 ? '' : 's') + '. ' : ''}Processing line placed: ${what.join(', ')}. ${num(r.perHour / crew, 1)} ${StakeData.resName(out)} per hour per crew, modelled at full supply.`, v.valid ? 'ok' : 'bad');
+            if (window.spaceSounds && window.spaceSounds.success) window.spaceSounds.success();
+            this.renderAll(); this.save();
+            return r;
+        }
+        // the line's readouts, from the placed plan: the processors there that make the line's output
+        lineReadout(v) {
+            const out = this.plan && this.plan.line && this.plan.line.out; if (!out) return null;
+            const procs = this.plan.items.map(i => i.b).filter(b => kindOf(b) === 'processor' && this.lineRate(b, out) > 0);
+            if (!procs.length) return null;
+            const ins = new Map(); let perSec = 0;
+            procs.forEach(b => { perSec += this.lineRate(b, out); StakeData.rates(b).forEach(([k, x]) => { if (x < 0) ins.set(k, (ins.get(k) || 0) - x); }); });
+            // how long one full store of inputs lasts: storage / sum(input per second x its cargo size), sizes from
+            // Data/stake-processors-data.js; without it (or a processor it does not hold) the line is left out
+            let lasts = null;
+            const SP = window.stakeProcessors && Array.isArray(window.stakeProcessors.families) ? window.stakeProcessors.families : null;
+            if (SP && v.storage > 0) {
+                let load = 0, known = true;
+                procs.forEach(b => {
+                    const f = SP.find(x => x.family === b.name), t = f && (f.tiers || []).find(x => x.tier === b.tier);
+                    if (!t || !(t.perSecond > 0) || !Array.isArray(t.inputs)) { known = false; return; }
+                    t.inputs.forEach(x => { if (x.perUnit > 0 && x.size > 0) load += x.perUnit * t.perSecond * x.size; else known = false; });
+                });
+                if (known && load > 0) lasts = { sec: v.storage / load, load };
+            }
+            return { out, perHour: perSec * 3600, inputs: [...ins].map(([k, x]) => ({ id: k, perHour: x * 3600 })), lasts };
         }
 
         compute() {
@@ -694,6 +863,43 @@
             return true;
         }
 
+        // many buildings at once (the processing line: up to 1,443 processors at tier 5): each gets the cell findCell()
+        // would give it in turn - least distance over the free cells, the first in spiral order on a tie - from ONE
+        // used-cell set and ONE distance order per anchor, instead of a full pad scan per building (fix round 1, S3).
+        // Pushes until a building finds no cell; returns false then, true when all are placed.
+        placeAll(list) {
+            const used = new Set(this.plan.items.filter(i => i.cell).map(i => i.cell.join(',')));
+            const spiral = spiralOf(ringsOf(this.plan)), orders = new Map(), parents = new Map();
+            const order = anchor => {
+                const key = anchor.join(','); let o = orders.get(key); if (o) return o;
+                const [ax, ay] = toScreen(anchor[0], anchor[1]);
+                const cells = [];
+                spiral.forEach((c, i) => {
+                    if (c[0] === 0 && c[1] === 0) return;
+                    const [x, y] = toScreen(c[0], c[1]);
+                    cells.push({ c, i, d: Math.hypot(x - ax, (y - ay) / SQ) + 0.25 * Math.hypot(x - CX, (y - CY) / SQ) });
+                });
+                cells.sort((a, b) => a.d - b.d || a.i - b.i);
+                o = { cells, at: 0 }; orders.set(key, o); return o;
+            };
+            for (const b of list) {
+                const item = { uid: ++this.uid, b, cell: null }, kind = kindOf(b), hc = HUB_CELL[kind];
+                if (hc && !used.has(hc.join(','))) item.cell = hc;
+                else {
+                    const parentKind = PARENT_HUB[kind] || kind;
+                    let parent = parents.get(parentKind);
+                    if (!parent) { parent = this.plan.items.find(i => kindOf(i.b) === parentKind && i.cell); if (parent) parents.set(parentKind, parent); }
+                    const anchor = parent ? parent.cell : (HUB_CELL[parentKind] || [0, 0]);
+                    const o = order(anchor);
+                    while (o.at < o.cells.length && used.has(o.cells[o.at].c.join(','))) o.at++;
+                    item.cell = o.at < o.cells.length ? o.cells[o.at].c : null;
+                }
+                if (!item.cell) return false;
+                used.add(item.cell.join(',')); this.plan.items.push(item);
+            }
+            return true;
+        }
+
         findCell(item) {
             const used = new Set(this.plan.items.filter(i => i.cell).map(i => i.cell.join(',')));
             const free = c => !used.has(c.join(','));
@@ -738,7 +944,7 @@
 
         clear() {
             if (!this.plan) return;
-            this.plan.items = this.plan.items.filter(i => i.b.comesWithStake);
+            this.plan.items = this.plan.items.filter(i => i.b.comesWithStake); delete this.plan.line;
             this.stopSequence(); this.hideTip();
             this.renderAll(); this.save();
         }
@@ -746,7 +952,7 @@
         save() {
             try {
                 if (!this.plan) return;
-                localStorage.setItem(STORE_KEY, JSON.stringify({ key: this.plan.key, tier: this.plan.tier, kind: this.plan.kind, rings: ringsOf(this.plan), ids: this.plan.items.filter(i => !i.b.comesWithStake).map(i => i.b.id) }));
+                localStorage.setItem(STORE_KEY, JSON.stringify({ key: this.plan.key, tier: this.plan.tier, kind: this.plan.kind, rings: ringsOf(this.plan), line: this.plan.line ? this.plan.line.out : undefined, ids: this.plan.items.filter(i => !i.b.comesWithStake).map(i => i.b.id) }));
             } catch (e) { /* storage is a convenience only */ }
         }
         restore() {
@@ -757,6 +963,7 @@
                 if (!p || p.cat === 3) return;
                 this.plan = { key: s.key, system: p.system, planet: p.planet, index: p.index, tier: s.tier || 1, kind: s.kind || 'standard', items: [] };
                 if (ringsOf(s) > RINGS) this.plan.rings = ringsOf(s);   // a saved plan keeps the pad it had; an old save has none
+                if (typeof s.line === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s.line)) this.plan.line = { out: s.line };   // the processing line's output (readouts only)
                 this.addStakeBuildings();
                 (s.ids || []).forEach(id => { if (this.byId(id)) this.addBuilding(id, false); });
                 // a plan saved under older rules can come back different (2026-11-29: hubs follow the chain - a Food
@@ -796,7 +1003,25 @@
             el.innerHTML = `
                 <div class="sb-kind">${['standard', 'cultivation'].map(k => `<button type="button" class="chip${p.kind === k ? ' on' : ''}" data-kind="${k}">${k === 'standard' ? 'Standard stake' : 'Cultivation stake'}</button>`).join('')}</div>
                 <div class="sb-tiers">${[1, 2, 3, 4, 5].map(t => `<button type="button" class="sb-tier${p.tier === t ? ' on' : ''}" data-tier="${t}"><b>T${t}</b><span>${StakeData.slots[p.kind][t].toLocaleString()}</span><small>slots</small></button>`).join('')}</div>
-                <div class="sb-rule">A stake is bought per tier and holds buildings up to tier ${p.tier}. The ${p.kind === 'cultivation' ? 'cultivation' : 'central'} hub comes with it.${this.sourceNote()}</div>${this.onChainNote()}`;
+                <div class="sb-rule">A stake is bought per tier and holds buildings up to tier ${p.tier}. The ${p.kind === 'cultivation' ? 'cultivation' : 'central'} hub comes with it.${this.sourceNote()}</div>${this.lineControl()}${this.onChainNote()}`;
+        }
+        // one select of the outputs this planet's processors may make, one button; nothing when no processor may stand here
+        lineControl() {
+            const outs = this.lineSetup().outputs;
+            if (!outs.length) return '';
+            if (!outs.some(x => x.id === this.lineSel)) this.lineSel = '';
+            return `<div class="sb-line" title="Places the processing hub, the processors, and the power plants and crew quarters they need: most units per hour per crew, then fewest crew, then fewest slots. Replaces the buildings on the pad.">
+                <select class="sb-input" id="sbLineOut" aria-label="Processor output"><option value="">Processor output (${outs.length})</option>${outs.map(x => `<option value="${esc(x.id)}"${x.id === this.lineSel ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+                <button type="button" class="sb-btn" data-line${this.lineSel ? '' : ' disabled'}>Fill processing line</button></div>`;
+        }
+        // the processing line's lines in the bill card (lineReadout), or nothing when the plan has no line
+        lineKV(v) {
+            const L = this.lineReadout(v); if (!L) return '';
+            const name = StakeData.resName(L.out);
+            let h = `<div class="sb-kv sb-line-kv"><span>${esc(name)} per hour <small>processing line, modelled at full supply</small></span><b>${num(L.perHour, 0)}</b></div>`;
+            h += L.inputs.map(x => `<div class="sb-kv sb-line-kv"><span>${esc(StakeData.resName(x.id))} needed per hour</span><b class="neg">${num(x.perHour, 0)}</b></div>`).join('');
+            if (L.lasts) h += `<div class="sb-kv sb-line-kv" title="${esc('Storage ' + v.storage.toLocaleString() + ' / inputs ' + num(L.lasts.load) + ' cargo units per second (input per second x its cargo size, Data/stake-processors-data.js), with nothing else stored')}"><span>One full store of inputs lasts <small>with nothing else stored</small></span><b>${this.fmtTime(Math.floor(L.lasts.sec))}</b></div>`;
+            return h;
         }
         // the hover text of the fuel line: where the figure comes from
         fuelNote(v) {
@@ -848,12 +1073,14 @@
             const unit = T.unit(), [ax, ay] = T.anchor(), s = R * k / unit;
             const seen = new Set(this.plan.items.map(i => i.uid));
             // keep existing tile nodes (so the drop animation only plays for new ones), remove the gone, add the new
-            tiles.querySelectorAll('[data-uid]').forEach(n => { if (!seen.has(+n.dataset.uid)) n.remove(); });
+            // one pass over the tile nodes (a lookup per tile was a DOM scan per tile: 1,448 x 1,448 on a full T5 line)
+            const have = new Map();
+            tiles.querySelectorAll('[data-uid]').forEach(n => { if (!seen.has(+n.dataset.uid)) n.remove(); else have.set(+n.dataset.uid, n); });
             p.items.forEach(it => {
                 if (!it.cell) return;
                 const [x, y] = toScreen(it.cell[0], it.cell[1], k);
                 const kind = kindOf(it.b), [w, h] = T.size(kind);
-                let n = tiles.querySelector(`[data-uid="${it.uid}"]`);
+                let n = have.get(it.uid);
                 if (!n) {
                     n = document.createElement('div');
                     n.className = `tile k-${kind}${it.uid === this.lastAdded ? ' drop' : ''}`;
@@ -869,13 +1096,16 @@
             const pos = new Map(p.items.filter(i => i.cell).map(i => [i.uid, toScreen(i.cell[0], i.cell[1], k)]));
             const paths = [];
             const centre = p.items.find(i => i.b.comesWithStake);
+            // the producers of each good, in plan order, found once (was every item x every processor input: 6M tests, 1.7 s)
+            const makers = new Map();
+            p.items.forEach(src => { if (!src.b.comesWithStake) StakeData.outputs(src.b).forEach(res => { if (!makers.has(res)) makers.set(res, []); const l = makers.get(res); if (l[l.length - 1] !== src) l.push(src); }); });
             p.items.forEach(i => {
                 const k = kindOf(i.b);
                 if (centre && i !== centre && KIND_GROUP[k] === 'hubs') { const [x1, y1] = pos.get(i.uid), [x2, y2] = pos.get(centre.uid); paths.push(`<path class="hub" d="M${x1} ${y1} L${x2} ${y2}"/>`); }
                 if (k !== 'processor') return;
                 StakeData.inputs(i.b).forEach(res => {
-                    p.items.forEach(src => {
-                        if (src === i || !StakeData.outputs(src.b).includes(res) || src.b.comesWithStake) return;
+                    (makers.get(res) || []).forEach(src => {
+                        if (src === i) return;
                         const [x1, y1] = pos.get(src.uid), [x2, y2] = pos.get(i.uid);
                         const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 28;
                         paths.push(`<path class="flow c-${esc(StakeData.resCat(res) || 'raw')}" d="M${x1} ${y1} Q${mx} ${my} ${x2} ${y2}"><title>${esc(StakeData.resName(res))}: ${esc(src.b.name)} → ${esc(i.b.name)}</title></path>`);
@@ -1073,7 +1303,7 @@
             const crow = v.cost.map(([k, q]) => { const t = StakeData.resTier(k); return `<div class="ch-row"><span class="ch-lbl">${t ? `<i class="t t${t}">T${t}</i>` : ''}${esc(StakeData.resName(k))}</span><div class="ch-bar"><b style="width:${q / cmax * 100}%">${tip(StakeData.resName(k) + ': ' + q.toLocaleString())}</b></div><span class="ch-val">${q.toLocaleString()}</span></div>`; }).join('');
             const mats = `<div class="sb-card ch"><h4>Bill of materials <span>${v.cost.length} material${v.cost.length === 1 ? '' : 's'}</span></h4>${crow || '<p class="sb-muted">The hub comes with the stake. Add buildings to see what they cost.</p>'}
                 <div class="sb-kv"><span>Build time (sequential)</span><b>${this.fmtTime(v.time)}</b></div>
-                <div class="sb-kv"><span>Storage on the stake</span><b>${v.storage.toLocaleString()}</b></div>
+                <div class="sb-kv"><span>Storage on the stake</span><b>${v.storage.toLocaleString()}</b></div>${this.lineKV(v)}
                 <div class="sb-kv" title="${esc(this.fuelNote(v))}"><span>Fuel burn${v.fuelRule ? ' <small>' + (v.fuelRule.estimate ? 'estimate, ' : '') + 'fuel rule measured on live stakes, before richness and the tier cap</small>' : ' <small>export</small>'}</span><b class="${v.fuel ? 'neg' : ''}">${v.fuel ? '-' + num(v.fuel) + ' / tick' : 'none'}</b></div>
                 <p class="sb-foot">${StakeData.chain ? 'Costs, storage and build times (seconds) from the on-chain building table' + (StakeData.chain.readAt ? ' read ' + esc(String(StakeData.chain.readAt).slice(0, 10)) : '') + ' (a Storage Module\'s cost is the chain row with its planet type\'s materials).' : 'Costs from the export (buildings.json): the on-chain building table is not loaded. Times are the export\'s values read as seconds.'}</p></div>`;
 

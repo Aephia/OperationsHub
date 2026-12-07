@@ -70,7 +70,8 @@
                 const site = (raw || proc) && se.planets.find(p => p.stakeable && se.usable(b, p, b.tier) && (!raw || p.deposits.has(raw)));
                 const L = site ? se.layout(site, b.tier, raw ? { [raw]: 1 } : {}, proc ? [b.id] : []) : null;
                 if (L) L.items.forEach(it => { if (it.role !== 'extractor' && it.role !== 'processor') m.buildingGate(it.b.id).forEach(t => tags.add(t)); });
-                // no planet feeds it (a second-stage processor, a cultivation farm): the hubs its tags name instead
+                // no stakeable planet holds it (a cultivation farm; a processor whose one cargo no stakeable body carries,
+                // or one whose faction tags no planet holding that cargo matches): the hubs its tags name instead
                 const hubs = !L && (raw || proc || farm) ? se.hubsFor(b) : [];
                 hubs.forEach(h => m.buildingGate(h.id).forEach(t => tags.add(t)));
                 return { kind, id: b.id, label: `${b.name} T${b.tier}`, sub: `place it on a tier ${b.tier} ${se.kindOf(b) === 'cultivation' ? 'cultivation' : 'claim'} stake`, tags: Array.from(tags), own, ungated: !own.length, site: L ? 'layout' : hubs.length ? 'tags' : '' };
@@ -357,7 +358,7 @@
             if (g.kind === 'recipe') {
                 const own = this.tagNames(g.own), extra = this.tagNames(g.craft.filter(t => !g.own.includes(t)));
                 why = `${g.raw ? 'A raw is gathered, not crafted: no crafting gate applies.' : own.length ? `The recipe's own gates: ${own.map(esc).join(', ')}.` : 'The recipe itself has no research gate.'}${extra.length ? ` Its chain adds: ${extra.map(esc).join(', ')}.` : ''}`;
-            } else if (g.kind === 'building') why = `${g.ungated ? 'The gate map has no entry for this building; only the stake tier is gated.' : `Building gates: ${this.tagNames(g.own).map(esc).join(', ')}.`} The path includes owning a claim stake of its tier${g.site === 'layout' ? ' and the gates of the hubs, crew quarters and power plants a stake lays out to run it' : g.site === 'tags' ? ' and the gates of the hubs its placement tags name (no planet feeds its inputs, so no full stake layout)' : ''}.`;
+            } else if (g.kind === 'building') why = `${g.ungated ? 'The gate map has no entry for this building; only the stake tier is gated.' : `Building gates: ${this.tagNames(g.own).map(esc).join(', ')}.`} The path includes owning a claim stake of its tier${g.site === 'layout' ? ' and the gates of the hubs, crew quarters and power plants a stake lays out to run it' : g.site === 'tags' ? ' and the gates of the hubs its placement tags name (no full stake layout here: a farm is not laid out, or no stakeable planet holds what it needs - its deposit, the cargo the chain names, or its faction)' : ''}.`;
             else if (g.kind === 'ship') why = `${g.free ? 'XXS hulls need no size node: the Starting Node grants them.' : g.noNode ? 'No size node in the export covers this hull class.' : 'Hull sizes are Pilot nodes that also need a Council Rank level.'} Building the hull is a recipe: search its name for that path.`;
             const rows = gathering ? g.gather.rows : [], stakes = rows.filter(r => r.route === 'stake').length, fleets = rows.filter(r => r.route === 'fleet').length, away = rows.filter(r => r.cls && r.cls !== 'own').length;
             const rawSub = `${plural(rows.length, 'raw')}${stakes ? `, ${num(stakes)} by stake` : ''}${fleets ? `, ${num(fleets)} by fleet` : ''}${away ? `, ${num(away)} outside your low-risk zone` : ''}`;
