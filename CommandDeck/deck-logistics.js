@@ -159,6 +159,7 @@
             const R = this.last = this.compute(), n = R.bill.raws.length;
             const names = this.items.map(it => { const r = this.ctx.rc.byId.get(it.id); return `${esc(recipeName(r))} ×${num(it.qty)}`; }).join(', ');
             this.root.innerHTML = `
+                ${window.DeckUI.whichBanner('logistics')}
                 <section class="cd-strip" data-strip>${factionChips()}<p class="cd-strip-note">Where to mine every raw of a recipe, three ways. Distances are the map's, from where you measure to the base; richness is the deposit's. A plan says where the deposit is: it is not a yield or a travel time.</p></section>
                 <div class="cd-stages">
                     ${this.stage(1, 'What to craft', this.items.length ? `${names} · ${plural(n, 'raw')}` : 'pick the recipe you want a mining plan for', this.itemsHTML(R), this.items.length > 0)}

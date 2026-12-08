@@ -92,6 +92,19 @@
             <p class="cd-strip-note">Stake and ship rates are <b>per second</b>; totals on this tab are per hour.</p>
         </section>`;
     }
+    // The banner at the top of the Empire and Logistics tabs (2026-12-08, owner: "explain the differentiation",
+    // then "larger and more visible"): the two tabs side by side, the question each answers, the one you are on
+    // lit and the other a link to it.
+    const WHICH = [
+        ['logistics', 'Logistics', 'Where do I mine it?', 'The bases to mine a recipe\'s raws at, as three plans to compare: closest, richest, fewest bases.'],
+        ['empire', 'Empire', 'How much, and how long?', 'The claim stakes and fleets you place, what they make an hour, and when the bill is gathered and crafted.']
+    ];
+    function whichBanner(active) {
+        return `<nav class="cd-which" aria-label="Which tab answers what">${WHICH.map(([k, name, q, text]) => {
+            const on = k === active, body = `<span class="cd-which-tag">${on ? 'You are here' : 'Open this tab'}</span><b>${name}</b><em>${q}</em><span class="cd-which-text">${text}</span>`;
+            return on ? `<div class="cd-which-cell on">${body}</div>` : `<a class="cd-which-cell" href="?tab=${k}">${body}</a>`;
+        }).join('')}</nav>`;
+    }
     function bindStrip(root) {
         root.addEventListener('click', e => {
             const f = e.target.closest('[data-faction]'); if (f) { snd('select'); Store.setFaction(f.dataset.faction); }
@@ -99,5 +112,5 @@
     }
 
     window.DeckStore = Store;
-    window.DeckUI = { esc, num, dur, usd, snd, recipeName, recipeLabel, settingsStrip, bindStrip, factionChips, PRICE_DATE, FACTIONS, ZONE_TEXT };
+    window.DeckUI = { esc, num, dur, usd, snd, recipeName, recipeLabel, settingsStrip, bindStrip, factionChips, whichBanner, PRICE_DATE, FACTIONS, ZONE_TEXT };
 })();

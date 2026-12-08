@@ -362,6 +362,7 @@
             const ext = cov.sources.filter(q => q.kind === 'stake').reduce((a, q) => a + q.prod.layout.extractors, 0), made = ops.stakes.reduce((a, r) => a + r.out, 0);
             const byTask = t => this.fleets.filter(f => f.task === t).length, fuel = ops.ledger.get('Fuel');
             this.root.innerHTML = `
+                ${window.DeckUI.whichBanner('empire')}
                 ${settingsStrip({ faction: true })}
                 ${this.se.chain ? '' : '<p class="cd-fallback warn" data-fallback>The chain\'s stake files did not load: stake figures on this tab are the export\'s base figures: no planet richness, no ceiling, the export\'s fuel rates.</p>'}
                 <div class="cd-build">
