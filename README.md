@@ -820,6 +820,23 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   that fits and no ceiling, and says so in one line. Strontium Crystals and Titanium Ore have no planet a stake can
   extract them on: the tab says so. (The tick setting, the output-against-tick chart, the break-even ticks and the
   "measure your tick" panel were removed on 2026-12-07.)
+- **Logistics tab** (2026-12-08, asked for by a guild faction director; `deck-logistics-model.js` is the planner,
+  `deck-logistics.js` the tab, `?tab=logistics`): where to mine every raw of a recipe, three plans side by side,
+  each a list of bases with the raws mined at it and no raw listed twice. **Plan A closest**: every raw at the base
+  nearest to where you measure from (a tie: the richer deposit). **Plan B richest**: every raw at the base with its
+  richest deposit (a tie: the nearer). **Plan C fewest bases**: the smallest set of bases that carries every raw,
+  and among the smallest sets the one whose bases add up to the least distance; an exact search, and the card says
+  so when it stopped at its limit instead. Step 1 is the recipe list (the tab's own; one button copies the Empire
+  plan in), expanded to raws by the Empire tab's expander. Step 2 is one table of places - the faction's CSS, the
+  systems your own C4 claim stakes and fleets sit in (shared profile on the C4 Live read, joined by the system's
+  number, never its name) and any system you add - with two ticks per row: **Measure from** (several allowed: a
+  base's distance is to the nearest, and the row names which) and **Must use** (every raw that base carries is
+  mined there in all three plans; only the rest is planned). Your asset systems are ranked by their mean distance
+  to the bill's raws and the best placed one is marked. Two switches: mined with **ships** (any body, belts
+  included) or **claim stakes** (planets a Tier 1 extractor kit for the raw stands on), and where (your low-risk
+  zone / low + medium risk / anywhere). A base is a system with a starbase where the raw has one. Each plan has a
+  small map and a **Copy as text** button for a chat post. Distance is the map's, system to system; nothing on the
+  tab is a yield or a travel time. Checks: `node Test/deck-logistics-check.js`.
 - **Loadouts tab:** one set of two to four **loadouts** (a hull + one of its 48 configurations - Tier One..Five,
   Cargo Boost / Fast Freight / Mining / Scanning / Salvage / Repair / Rescue Min-Mid-Max, eight damage kits) shared by
   six sub-tabs. Engine `CommandDeck/deck-loadout.js`: the Ship Explorer's `ShipConfigCalculator`

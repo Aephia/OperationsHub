@@ -1,7 +1,7 @@
 // app.js - Command Deck bootstrap (2026-10-04). Builds the shared models once (the Resources and Recipe explorers'
-// own models, so every count here matches theirs), then the four tabs: Research, Empire, Ships vs Stakes (calc) and
+// own models, so every count here matches theirs), then the five tabs: Research, Empire, Logistics, Ships vs Stakes (calc) and
 // Loadouts (vs; on the Ship Explorer's ShipConfigCalculator + component bundles + the combat bundle, engine in deck-loadout.js).
-// Cross-module links IN:  ?tab=research|empire|calc|vs
+// Cross-module links IN:  ?tab=research|empire|logistics|calc|vs
 //                         ?recipe=<outputId or name>  ?building=<id>  ?ship=<name>  ?stake=<tier>  ?hab=<id>
 //                         ?node=<id> (a name still resolves; a name used by two nodes takes its "(after ...)" suffix)
 //                         (each opens the Research tab with that goal lit)
@@ -33,6 +33,7 @@ class CommandDeckApp extends BaseApp {
         const ctx = { app: this, rm: this.rm, rc: this.rc, se: this.se, empire: this.empire, galaxy: this.galaxy, research: this.research, ships: this.ships, loadout: this.loadout };
         this.researchTab = new DeckResearchTab(document.getElementById('cdResearch'), this.research, ctx);
         this.empireTab = new DeckEmpireTab(document.getElementById('cdEmpire'), ctx);
+        this.logisticsTab = new DeckLogisticsTab(document.getElementById('cdLogistics'), ctx);
         this.calcTab = new DeckCalcTab(document.getElementById('cdCalc'), ctx);
         this.vsTab = new DeckVsTab(document.getElementById('cdVs'), ctx);
         document.addEventListener('visibilitychange', () => document.body.classList.toggle('is-hidden', document.hidden));
@@ -45,12 +46,13 @@ class CommandDeckApp extends BaseApp {
         const kind = kinds.find(k => p.get(k));
         if (kind) { const g = this.researchTab.makeGoal(kind, p.get(kind)); if (g) this.researchTab.setGoal(g); }
         const tab = p.get('tab');
-        if (!kind && (tab === 'empire' || tab === 'calc' || tab === 'vs')) this.switchTab(tab);
+        if (!kind && (tab === 'empire' || tab === 'logistics' || tab === 'calc' || tab === 'vs')) this.switchTab(tab);
     }
 
     switchTab(tabName) {
         super.switchTab(tabName);
         if (tabName === 'empire') this.empireTab.show();
+        if (tabName === 'logistics') this.logisticsTab.show();
         if (tabName === 'calc') this.calcTab.show();
         if (tabName === 'vs') this.vsTab.show();
         if (tabName === 'research') this.researchTab.update();
