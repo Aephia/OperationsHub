@@ -27,6 +27,7 @@
     'use strict';
     const M = window.C4Model;
     const FV = window.C4FleetView || null;   // fleet view (c4-fleet-view.js); the page works without it
+    const WAR = window.C4War || null;   // War Room (c4-war.js); the page works without it
     const INV = window.C4Inventory || null;   // inventory (c4-inventory.js); the page works without it
     const DATA = '../Data/c4-live/';
     // A local copy reads the collector's folder. The public site has no such folder: each visitor's browser reads z.ink
@@ -98,7 +99,7 @@
     const foeRow = p => {
         if (!HP || typeof HP.markFoe !== 'function' || S.mine.has(p)) return '';
         const on = !!S.foes && S.foes.has(p);
-        return `<p class="c4-merow c4-foerow${on ? ' on' : ''}">${on ? '<i class="c4-foe-tag">Enemy</i>' : ''}<span>${on ? 'Marked as your enemy in this browser.' : 'Mark an enemy and their fleets and claim stakes get their own colour on the map and a tag in every list.'}</span><button class="c4-act" data-foe="${esc(p)}" data-on="${on ? '0' : '1'}">${on ? 'Not my enemy' : 'My enemy'}</button></p>`;
+        return `<p class="c4-merow c4-foerow${on ? ' on' : ''}">${on ? '<i class="c4-foe-tag">Enemy</i>' : ''}<span>${on ? 'Marked as your enemy in this browser.' : 'Mark an enemy and their fleets and claim stakes get their own colour on the map and a tag in every list.'}</span>${on && WAR ? `<button class="c4-act" data-war="${esc(p)}" title="Their fleets, claim stakes, fire power and economy on the war table">War Room</button>` : ''}<button class="c4-act" data-foe="${esc(p)}" data-on="${on ? '0' : '1'}">${on ? 'Not my enemy' : 'My enemy'}</button></p>`;
     };
     // the "is this you" line of an owner drawer: why it counts as yours, and the button that marks / unmarks it
     const meRow = p => {
@@ -281,6 +282,7 @@
         S.mine = HP ? HP.mineSet(S.latest, HP.get()) : new Set();
         S.foes = HP && typeof HP.foeSet === 'function' ? HP.foeSet(S.mine) : new Set();
         pushMine();
+        if (WAR && WAR.isOpen()) WAR.update(warCtx());   // a new read, or a player marked / unmarked, redraws the open War Room
         S.seenEvents = new Set(S.events.map(evKey));
         S.fresh = isReload && prevSeen ? new Set(S.events.map(evKey).filter(k => !prevSeen.has(k))) : new Set();
         renderKpis(); renderControls(); renderAge();
@@ -438,6 +440,19 @@
         const chips = [...S.foes].map(p => { const o = by.get(p); return `<button class="c4-chip c4-foechip" data-owner="${esc(p)}" title="Open this player">${esc(ownerPlain(p))} · ${o ? o.fleets : 0} fleet${o && o.fleets === 1 ? '' : 's'}</button>`; }).join('');
         return `<div class="c4-glass c4-box c4-mebox c4-foebox"><h4><span class="dot" style="background:var(--foe)"></span>Enemies</h4><div class="c4-chips">${chips}</div>${stakes ? `<p class="c4-menote">${stakes} claim stake${stakes === 1 ? '' : 's'} of theirs, in this colour too.</p>` : ''}<p class="c4-menote">A ring in this colour marks every system where they mine or hold a claim stake.</p></div>`;
     }
+    // the way into the War Room (owner 2026-12-07): always offered; an enemy can be picked inside it
+    function warBox() {
+        if (!WAR || !S.latest) return '';
+        const n = S.foes ? S.foes.size : 0;
+        return `<div class="c4-glass c4-box c4-warbox"><button type="button" class="c4-warbtn" data-war title="The galaxy as a war table: your fleets and claim stakes against ${n ? 'your marked enemies' : 'an enemy you pick'}, with their fire power and economy">War Room</button></div>`;
+    }
+    const warCtx = () => ({ latest: S.latest, mine: S.mine, foes: S.foes || new Set(), name: ownerPlain, reducedMotion: RM.matches, scene: S.scene,
+        // called when the War Room opens and closes: its dossier takes the place of the page's own right-hand panel
+        // (owner 2026-12-07: "when the war room side panel is showing hide the other panel, and show it when we close")
+        layout: () => { document.body.classList.toggle('c4-war-on', !!(WAR && WAR.isOpen())); pushInsets(true); },
+        markFoe: (p, on) => (HP && typeof HP.markFoe === 'function' ? HP.markFoe(p, on) : false), openOwner: p => openOwner(p),
+        openFleet: (p, fleet) => openFleetView(p, fleet), openStake: addr => openStake(addr) });
+    function openWar(p) { if (WAR && S.latest) WAR.open($('#c4War'), warCtx(), p || null); }
     function mineBox() {
         if (!HP || !S.mine.size || !S.all) return '';
         const mine = S.all.owners.filter(o => S.mine.has(o.p) && !o.npc);
@@ -455,7 +470,7 @@
             `<button class="c4-chip${S.filter === v ? ' on' : ''}" data-filter="${v}">${v !== 'all' ? `<span class="dot fc-${v}" style="background:var(--fc)"></span>` : ''}${l}</button>`).join('')}</div>${lensRow}</div>
             <div class="c4-glass c4-box"${S.sceneState !== 'ready' ? ' hidden' : ''}><h4>Layers</h4>${LAYERS.map(([v, l]) =>
             `<label class="c4-layer"><input type="checkbox" data-layer="${v}"${S.layers[v] ? ' checked' : ''}>${l}</label>`).join('')}</div>
-            ${mineBox()}${foeBox()}
+            ${mineBox()}${foeBox()}${warBox()}
             ${S.states || S.ownerFocus ? `<div class="c4-glass c4-box"><h4>Map focus</h4><div class="c4-chips">${S.states ? `<button class="c4-chip on" data-clear="states">${esc(M.STATE_LABEL[S.states[0]])} only &times;</button>` : ''}${S.ownerFocus ? `<button class="c4-chip on" data-clear="owner">${ownerLabel(S.ownerFocus)} &times;</button>` : ''}</div></div>` : ''}`;
         queueInsets();
     }
@@ -614,7 +629,7 @@
         return M.coverInsets(map, {
             sheet: SHEET_MQ.matches,
             dock: dockRect || layoutRect($('#c4Dock')),
-            drawer: S.drawer && drawer.classList.contains('open') ? layoutRect(drawer) : null,
+            drawer: WAR && WAR.isOpen() && $('#c4War .war-panel') ? layoutRect($('#c4War .war-panel')) : S.drawer && drawer.classList.contains('open') ? layoutRect(drawer) : null,
             kpi: kpi.offsetParent ? kpi.getBoundingClientRect() : null,
             avoid: hudRects()
         });
@@ -1866,7 +1881,7 @@
     // ================================================================== scene
     function loadScene() {
         const s = document.createElement('script');
-        s.src = 'c4-scene.js?v=1a281b63b0';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
+        s.src = 'c4-scene.js?v=82bd6346af';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
         s.onload = () => mountScene();
         s.onerror = () => noMap('The 3D map is not built yet (<b>C4Live/c4-scene.js</b> is missing). Everything below still works.');
         document.body.appendChild(s);
@@ -1904,6 +1919,9 @@
     }
     function onPick(p) {
         if (!p) return;
+        // while the War Room is up the map's clicks are its own: a beacon is picked, anything else lets go of the pick
+        if (WAR && WAR.isOpen()) { WAR.pick(p.type === 'war' ? p.id : null); return; }
+        if (p.type === 'war') return;
         // a stat callout names a system: enter its SYSTEM VIEW (dock System tab + scene.focusSystem), not the starbase
         // drawer (v3 contract). Plain map system clicks keep the drawer.
         if (p.type === 'system' && p.source === 'callout' && p.id) { if (S.drawer) closeDrawer(); openSystemPanel(p.id, false); return; }
@@ -1952,6 +1970,7 @@
             if (INV && INV.onClick(e)) return;
             if (FV && FV.onClick(e)) return;
             const ivb = t.closest('[data-inv]'); if (ivb) { openInventory(ivb.dataset.inv); return; }
+            const wb = t.closest('[data-war]'); if (wb) { openWar(wb.dataset.war); return; }
             const fvb = t.closest('[data-fleet-view]'); if (fvb) { openFleetView(fvb.dataset.fleetView); return; }
             const cp = t.closest('[data-copy]');
             if (cp) {
@@ -2030,6 +2049,7 @@
             if (FV && FV.onKey(e)) return;   // the fleet view is modal while open: Escape steps back, Tab stays inside
             if (e.key === 'Escape' && S.stake) { closeStake(); return; }
             if (S.stake) { if (e.key === 'Tab') svTrap(e); return; }   // modal: Tab stays inside the view, the page's single-key shortcuts (D) are off
+            if (WAR && WAR.onKey(e)) return;   // the War Room (under the views above): Escape steps back out of it; keys typed in its dossier stay there
             if (e.key === 'Escape' && S.drawer) { closeDrawer(); return; }
             // D toggles the dock, unless the user is typing. Only TEXT entry blocks it: a focused layer checkbox, radio or
             // button does not (v3: D was dead after clicking a layer checkbox)

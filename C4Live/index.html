@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="c4-analytics.css?v=0273712699">
     <link rel="stylesheet" href="c4-fleet-view.css?v=1a2ed2570a">
     <link rel="stylesheet" href="c4-inventory.css?v=c2eb6ac7db">
+    <link rel="stylesheet" href="c4-war.css?v=1335e19b08">
 </head>
 <body class="c4-app">
     <!-- v2 (2026-11-07): the map IS the page. Everything else floats on it: brand + KPI bar top, map controls left,
@@ -79,17 +80,20 @@
     <section class="fv" id="c4FleetView" role="dialog" aria-modal="true" aria-label="Fleet view" aria-hidden="true" tabindex="-1" hidden></section>
     <!-- inventory (2026-11-27): everything one owner holds, full screen: hangar, cargo, crew, claim stakes (c4-inventory.js) -->
     <section class="inv" id="c4Inventory" role="dialog" aria-modal="true" aria-label="Inventory" aria-hidden="true" tabindex="-1" hidden></section>
+    <!-- War Room (2026-12-07): the galaxy as a war table, your pieces against a marked enemy's, with a dossier (c4-war.js) -->
+    <section class="war" id="c4War" role="region" aria-label="War Room" aria-hidden="true" tabindex="-1" hidden></section>
     <div class="c4-ctip" id="c4ChartTip" hidden></div>
 
     <script src="c4-ui-model.js?v=bac8edf72a"></script>
     <script src="c4-store.js?v=0cf0281600"></script>
     <script src="c4-analytics.js?v=8bbf7272f0"></script>
-    <script src="c4-fleet-view.js?v=3222eede50"></script>
-    <script src="c4-inventory.js?v=850269eb6f"></script>
+    <script src="c4-fleet-view.js?v=3af42a872e"></script>
+    <script src="c4-inventory.js?v=460313cdd9"></script>
+    <script src="c4-war.js?v=1c6ec212c0"></script>
     <script src="../Utils/ResourceIcons.js?v=5ae6733fa8"></script>
     <script src="../Utils/HubProfile.js?v=8a6ff76ebc"></script>
-    <script src="app.js?v=4f63c96892"></script>
+    <script src="app.js?v=4fdd4bd55d"></script>
     <!-- quiet interface sounds (2026-11-10; dry clicks since 2026-11-21, data-set="click"); which elements sound is declared here, the on/off button goes in the top bar -->
-    <script src="../SFX/ui-sfx.js?v=3af2feb5c6" data-set="click" data-tap=".c4-chip, [data-layer], [data-filter], [data-state], [data-more], th[data-sort], [data-dac-scope], [data-dac-metric], [data-dac-focus], [data-dac-colour], [data-dac-example], [data-copy], [data-clear], [data-close], [data-age-detail], [data-c4-refresh], [data-c4-retry], [data-owner], [data-me], [data-sys], [data-body], [data-stake], [data-sv-go], [data-ast], [data-focus-owner], [data-fleet-view], [data-fv-fleet], [data-fv-back], [data-fv-close], [data-fv-nav], [data-fv-state], [data-fv-more], [data-fv-fly], [data-inv], [data-inv-close], [data-inv-cat], [data-inv-more], [data-inv-fleets], [data-inv-stake], [data-enter-system], [data-galaxy], [data-fx], .c4-feed li, .c4-dock-toggle, .c4-dock-wide, .c4an-nav button" data-tab=".c4-tab" data-open-class="#c4Drawer:open, #c4SysPanel:open, #c4StakeView:open, #c4FleetView:open, #c4Inventory:open" data-mute-mount="#c4Topbar"></script>
+    <script src="../SFX/ui-sfx.js?v=3af2feb5c6" data-set="click" data-tap=".c4-chip, [data-layer], [data-filter], [data-state], [data-more], th[data-sort], [data-dac-scope], [data-dac-metric], [data-dac-focus], [data-dac-colour], [data-dac-example], [data-copy], [data-clear], [data-close], [data-age-detail], [data-c4-refresh], [data-c4-retry], [data-owner], [data-me], [data-sys], [data-body], [data-stake], [data-sv-go], [data-ast], [data-focus-owner], [data-fleet-view], [data-fv-fleet], [data-fv-back], [data-fv-close], [data-fv-nav], [data-fv-state], [data-fv-more], [data-fv-fly], [data-inv], [data-inv-close], [data-inv-cat], [data-inv-more], [data-inv-fleets], [data-inv-stake], [data-enter-system], [data-galaxy], [data-fx], [data-war], .war-btn, .c4-feed li, .c4-dock-toggle, .c4-dock-wide, .c4an-nav button" data-tab=".c4-tab" data-open-class="#c4Drawer:open, #c4SysPanel:open, #c4StakeView:open, #c4FleetView:open, #c4Inventory:open" data-mute-mount="#c4Topbar"></script>
 </body>
 </html>

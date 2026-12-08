@@ -115,6 +115,39 @@ stake, their name carries an **Enemy** tag in the lists, and an **Enemies** box 
 list is kept in this browser only, under its own key `hub.c4foes.v1` (not inside the profile, so a page running an
 older cached `HubProfile.js` cannot drop it). A player that is also yours is never shown as an enemy.
 
+**War Room in C4 Live** (2026-12-07). The **War Room** button under the map controls (and in a marked enemy's drawer)
+turns the live map into a war table (it is a mode of the C4 Live map itself, not a second map: the map's layers,
+labels and camera stay as they are, and the dossier docks on the right). Over every spot where you or a marked enemy has something,
+a ring marks the place and a line of light rises to a **beacon head**: for fleets, the real hull of the flagship
+(`Images/ships/models/*.glb`, turning slowly; a flagship with no model is shown as its official store picture in a framed box; `python -I Tools/landing/pack_store_art.py`, run after `pack_ships.py`, fetches those pictures from the Star Atlas galaxy catalogue and gives the six starbase tiers the catalogue's Space Station picture), for claim
+stakes the rendered stake tile (`Images/stake/*.webp`). The figures float over the head: system, fleets and ships, fire
+power, hull and shield; for stakes the count, highest tier, output and the state of the system's governance module.
+**Click a beacon and its system opens**: every fleet and every claim stake there stands on its own line, each with its
+own tag (fleet: flagship, ships, fire power, hull, shield, what it is doing; stake: tier, buildings, crew, output,
+power, the governance module and that player's part in it). Click one of those and the card at the top of the dossier
+holds everything the read has on it (a fleet's ships by hull, action points, ammunition, fuel, cargo, crew, stance, hold;
+a stake's output by resource, buildings by kind, storage, rent paid ahead, and for governance: module state and
+funding by resource, their contribution in units and loyalty points, their voting power there, the system's fees).
+The foot of every line is the asset's own position (in an opened system the lines lean apart so the heads have room), and beacons grow and shrink with the zoom. Thruster meshes of the hulls are left out. Escape steps back: the opened system, then the room. The dossier on the right sets one enemy against you: **fire
+power** (damage a second on paper: for every fleet that is not destroyed, the eight damage stats of one full attack
+added, divided by the seconds its action points take to refill, `combat.ap / combat.apRegenRate`, about 30 s),
+**staying power** (hull + shield) and **economy power** (units a second: active claim stakes' output plus what their
+mining fleets are mining in this read), their strongest fleets and where their economy sits (a row opens that system),
+what they hold in governance, and their council and career points (level, spent, free, picks). With nobody marked it
+offers the strongest players to pick from.
+Code: `C4Live/c4-war.js` (pure model, which beacons stand where and what their tags say, the dossier, sound),
+`c4-war.css`, and the beacon layer of the map's own scene, `C4Live/scene-src/war.js` (reached through the scene's
+`setWar` / `warSelect` / `warFly` / `warDebug`; rebuilt into `c4-scene.js` by `node C4Live/scene-src/build.mjs`, then
+`node Tools/c4-live/stamp.mjs`). The layer builds nothing until the War Room is first opened; hulls are fetched one at
+a time as beacons need them. Inside a system (closer than the map's own system view) the beacons step out and the
+map's real fleets take over. Without WebGL the dossier still works and says there are no beacons.
+Sound: a quiet music bed and five effects in `SFX/war/`, made with the ElevenLabs sound-effects service by
+`node Tools/sfx/build_war_sfx.mjs` (key from `ELEVENLABS_API_KEY`, never written), measured by
+`node Tools/sfx/measure_war_sfx.js <folder holding node_modules/playwright>` into `SFX/war/report.json`; the page
+takes each play level from that report (bed about 0.03 of full scale, effects 0.035-0.05), so a remade take does not
+change loudness. Silent whenever the page's interface sounds are off; **Music on/off** in the room is remembered.
+Checks: `node Test/c4-war-check.js`.
+
 **Craftable now** (Recipe Explorer finder, added 2026-11-27). Under "Your inventory" the **Craftable now** chip keeps
 only the recipe rows you can craft at least once from the cargo in your C4 fleets' holds and on your claim stakes: every
 direct ingredient held in the amount one craft needs (`RecipeModel.craftsFrom`, the `craft` filter of

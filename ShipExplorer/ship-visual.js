@@ -11,11 +11,12 @@
     // ---- hull art manifest (Images/ships/manifest.json, keyed by the record's "Ship Name")
     const ShipArt = {
         manifest: null,
-        ready: fetch(ART_BASE + 'manifest.json').then(r => (r.ok ? r.json() : {})).catch(() => ({})).then(m => { ShipArt.manifest = m || {}; return ShipArt.manifest; }),
+        ready: fetch(ART_BASE + 'manifest.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then(m => { ShipArt.manifest = m || {}; return ShipArt.manifest; }),
         entry(ship) { return ShipArt.manifest ? ShipArt.manifest[ship && ship.name] || null : null; },
-        hero(ship) { const e = ShipArt.entry(ship); return e ? ART_BASE + e.hero : null; },
-        turn(ship) { const e = ShipArt.entry(ship); return e && e.turn && e.frames ? { url: ART_BASE + e.turn, frames: e.frames, size: e.frameSize } : null; },
-        isStore(ship) { const e = ShipArt.entry(ship); return !!(e && e.source === 'store'); }
+        // owner 2026-12-07: the official store picture wherever the catalogue has one (the grey untextured renders read as grey boxes)
+        hero(ship) { const e = ShipArt.entry(ship); return e ? ART_BASE + (e.store || e.hero) : null; },
+        turn(ship) { const e = ShipArt.entry(ship); return e && !e.store && e.turn && e.frames ? { url: ART_BASE + e.turn, frames: e.frames, size: e.frameSize } : null; },
+        isStore(ship) { const e = ShipArt.entry(ship); return !!(e && (e.store || e.source === 'store')); }
     };
     window.ShipArt = ShipArt;
 

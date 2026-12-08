@@ -6,7 +6,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "PULSE"
+  "symbol": "PULSE",
+  "store": "Busan_Pulse_store.webp"
  },
  "Fimbul Airbike": {
   "hull": "Fimbul_Airbike",
@@ -14,7 +15,8 @@
   "turn": "Fimbul_Airbike_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_Airbike_store.webp"
  },
  "Fimbul ECOS Unibomba": {
   "hull": "Fimbul_Unibomba",
@@ -22,7 +24,8 @@
   "turn": "Fimbul_Unibomba_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_ECOS_Unibomba_store.webp"
  },
  "Ogrika Ruch": {
   "hull": null,
@@ -31,7 +34,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "OGKARU"
+  "symbol": "OGKARU",
+  "store": "Ogrika_Ruch_store.webp"
  },
  "Opal Jet": {
   "hull": "Opal_Jet",
@@ -39,7 +43,8 @@
   "turn": "Opal_Jet_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Opal_Jet_store.webp"
  },
  "Pearce X4": {
   "hull": "Pearce_X4",
@@ -47,7 +52,8 @@
   "turn": "Pearce_X4_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_X4_store.webp"
  },
  "VZUS solos": {
   "hull": "VZUS_Solos",
@@ -55,7 +61,8 @@
   "turn": "VZUS_Solos_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "VZUS_solos_store.webp"
  },
  "Calico Maxhog": {
   "hull": "Calico_Maxhog",
@@ -63,7 +70,8 @@
   "turn": "Calico_Maxhog_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_Maxhog_store.webp"
  },
  "Calico Scud": {
   "hull": "Calico_Scud",
@@ -71,7 +79,8 @@
   "turn": "Calico_Scud_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_Scud_store.webp"
  },
  "Fimbul Lowbie": {
   "hull": "Fimbul_Lowbie",
@@ -79,7 +88,8 @@
   "turn": "Fimbul_Lowbie_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_Lowbie_store.webp"
  },
  "Ogrika Niruch": {
   "hull": "Ogrika_Niruch",
@@ -87,7 +97,8 @@
   "turn": "Ogrika_Niruch_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Ogrika_Niruch_store.webp"
  },
  "Opal Jetjet": {
   "hull": "Opal_JetJet",
@@ -95,7 +106,8 @@
   "turn": "Opal_JetJet_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Opal_Jetjet_store.webp"
  },
  "Pearce X5": {
   "hull": "Pearce_X5",
@@ -103,7 +115,8 @@
   "turn": "Pearce_X5_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_X5_store.webp"
  },
  "Armstrong IMP Tip": {
   "hull": "Armstrong_IMPTip",
@@ -111,7 +124,8 @@
   "turn": "Armstrong_IMPTip_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Armstrong_IMP_Tip_store.webp"
  },
  "Busan Thrill of Life": {
   "hull": "Busan_ThrillOfLife",
@@ -119,7 +133,8 @@
   "turn": "Busan_ThrillOfLife_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Busan_Thrill_of_Life_store.webp"
  },
  "Calico Medtech": {
   "hull": "Calico_MedTech",
@@ -127,7 +142,8 @@
   "turn": "Calico_MedTech_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_Medtech_store.webp"
  },
  "Calico Shipit": {
   "hull": null,
@@ -136,7 +152,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "CALSHIP"
+  "symbol": "CALSHIP",
+  "store": "Calico_Shipit_store.webp"
  },
  "Fimbul BYOS Earp": {
   "hull": "Fimbul_Earp",
@@ -144,7 +161,8 @@
   "turn": "Fimbul_Earp_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_BYOS_Earp_store.webp"
  },
  "Ogrika Mik": {
   "hull": "Ogrika_Mik",
@@ -152,7 +170,8 @@
   "turn": "Ogrika_Mik_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Ogrika_Mik_store.webp"
  },
  "Opal Rayfam": {
   "hull": "Opal_Rayfam",
@@ -160,7 +179,8 @@
   "turn": "Opal_Rayfam_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Opal_Rayfam_store.webp"
  },
  "Pearce R6": {
   "hull": "Pearce_R6",
@@ -168,7 +188,8 @@
   "turn": "Pearce_R6_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_R6_store.webp"
  },
  "Pearce X6": {
   "hull": "Pearce_X6",
@@ -176,7 +197,8 @@
   "turn": "Pearce_X6_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_X6_store.webp"
  },
  "Rainbow Chi": {
   "hull": "Rainbow_Chi",
@@ -184,7 +206,8 @@
   "turn": "Rainbow_Chi_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Rainbow_Chi_store.webp"
  },
  "Tufa Feist": {
   "hull": "Tufa_Feist",
@@ -192,7 +215,8 @@
   "turn": "Tufa_Feist_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Tufa_Feist_store.webp"
  },
  "VZUS ambwe": {
   "hull": "VZUS_Ambwe",
@@ -200,7 +224,8 @@
   "turn": "VZUS_Ambwe_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "VZUS_ambwe_store.webp"
  },
  "Armstrong IMP Tap": {
   "hull": null,
@@ -209,7 +234,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "IMP2"
+  "symbol": "IMP2",
+  "store": "Armstrong_IMP_Tap_store.webp"
  },
  "Calico ATS Enforcer": {
   "hull": "Calico_Enforcer",
@@ -217,7 +243,8 @@
   "turn": "Calico_Enforcer_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_ATS_Enforcer_store.webp"
  },
  "Calico Compakt Hero": {
   "hull": "Calico_CompaktHero",
@@ -225,7 +252,8 @@
   "turn": "Calico_CompaktHero_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_Compakt_Hero_store.webp"
  },
  "Calico Evac": {
   "hull": "Calico_Evac",
@@ -233,7 +261,8 @@
   "turn": "Calico_Evac_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_Evac_store.webp"
  },
  "Fimbul BYOS Packlite": {
   "hull": "Fimbul_Packlite",
@@ -241,7 +270,8 @@
   "turn": "Fimbul_Packlite_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_BYOS_Packlite_store.webp"
  },
  "Fimbul BYOS Ranger": {
   "hull": null,
@@ -250,7 +280,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "FBLBRA"
+  "symbol": "FBLBRA",
+  "store": "Fimbul_BYOS_Ranger_store.webp"
  },
  "Fimbul Mamba EX": {
   "hull": "Fimbul_Mamba",
@@ -258,7 +289,8 @@
   "turn": "Fimbul_Mamba_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_Mamba_EX_store.webp"
  },
  "Fimbul Mamba": {
   "hull": "Fimbul_Mamba",
@@ -266,7 +298,8 @@
   "turn": "Fimbul_Mamba_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_Mamba_store.webp"
  },
  "Ogrika Tursic": {
   "hull": "Ogrika_Tursic",
@@ -274,7 +307,8 @@
   "turn": "Ogrika_Tursic_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Ogrika_Tursic_store.webp"
  },
  "Pearce F4": {
   "hull": "Pearce_F4",
@@ -282,7 +316,8 @@
   "turn": "Pearce_F4_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_F4_store.webp"
  },
  "Rainbow Om": {
   "hull": "Rainbow_Om",
@@ -290,7 +325,8 @@
   "turn": "Rainbow_Om_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Rainbow_Om_store.webp"
  },
  "VZUS opod": {
   "hull": "VZUS_Opod",
@@ -298,7 +334,8 @@
   "turn": "VZUS_Opod_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "VZUS_opod_store.webp"
  },
  "Fimbul BYOS Butch": {
   "hull": null,
@@ -307,7 +344,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "FBLBBU"
+  "symbol": "FBLBBU",
+  "store": "Fimbul_BYOS_Butch_store.webp"
  },
  "Fimbul ECOS Greenader": {
   "hull": "Fimbul_Greenader",
@@ -315,7 +353,8 @@
   "turn": "Fimbul_Greenader_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_ECOS_Greenader_store.webp"
  },
  "Ogrika Sunpaa": {
   "hull": "Ogrika_Sunpaa",
@@ -323,7 +362,8 @@
   "turn": "Ogrika_Sunpaa_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Ogrika_Sunpaa_store.webp"
  },
  "Ogrika Thripid": {
   "hull": "Ogrika_Thripid",
@@ -331,7 +371,8 @@
   "turn": "Ogrika_Thripid_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Ogrika_Thripid_store.webp"
  },
  "Opal Bitboat": {
   "hull": "Opal_Bitboat",
@@ -339,7 +380,8 @@
   "turn": "Opal_Bitboat_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Opal_Bitboat_store.webp"
  },
  "Pearce R8": {
   "hull": "Pearce_R8",
@@ -347,7 +389,8 @@
   "turn": "Pearce_R8_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_R8_store.webp"
  },
  "Rainbow Arc": {
   "hull": "Rainbow_Arc",
@@ -355,7 +398,8 @@
   "turn": "Rainbow_Arc_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Rainbow_Arc_store.webp"
  },
  "Armstrong IMP": {
   "hull": "Armstrong_Imp",
@@ -363,7 +407,8 @@
   "turn": "Armstrong_Imp_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Armstrong_IMP_store.webp"
  },
  "Busan Maiden Heart": {
   "hull": "Busan_MaidenHeart",
@@ -371,7 +416,8 @@
   "turn": "Busan_MaidenHeart_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Busan_Maiden_Heart_store.webp"
  },
  "Calico Guardian": {
   "hull": "Calico_Guardian",
@@ -379,7 +425,8 @@
   "turn": "Calico_Guardian_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Calico_Guardian_store.webp"
  },
  "Fimbul ECOS Bombarella": {
   "hull": "Fimbul_Bombarella",
@@ -387,7 +434,8 @@
   "turn": "Fimbul_Bombarella_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_ECOS_Bombarella_store.webp"
  },
  "Fimbul Sledbarge": {
   "hull": null,
@@ -396,7 +444,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "FBLSLE"
+  "symbol": "FBLSLE",
+  "store": "Fimbul_Sledbarge_store.webp"
  },
  "Ogrika Jod Asteris": {
   "hull": "Ogrika_JodAsteris",
@@ -404,7 +453,8 @@
   "turn": "Ogrika_JodAsteris_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Ogrika_Jod_Asteris_store.webp"
  },
  "Pearce C9": {
   "hull": "Pearce_C9",
@@ -412,7 +462,8 @@
   "turn": "Pearce_C9_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_C9_store.webp"
  },
  "Pearce D9": {
   "hull": "Pearce_D9",
@@ -420,7 +471,8 @@
   "turn": "Pearce_D9_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_D9_store.webp"
  },
  "VZUS ballad": {
   "hull": "VZUS_Ballad",
@@ -428,7 +480,8 @@
   "turn": "VZUS_Ballad_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "VZUS_ballad_store.webp"
  },
  "Fimbul BYOS Tankship": {
   "hull": "Fimbul_Tankship",
@@ -436,7 +489,8 @@
   "turn": "Fimbul_Tankship_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_BYOS_Tankship_store.webp"
  },
  "Fimbul ECOS Treearrow": {
   "hull": "Fimbul_Treearrow",
@@ -444,7 +498,8 @@
   "turn": "Fimbul_Treearrow_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_ECOS_Treearrow_store.webp"
  },
  "Pearce C11": {
   "hull": "Pearce_C11",
@@ -452,14 +507,69 @@
   "turn": "Pearce_C11_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_C11_store.webp"
  },
- "Starbase - Tier 0": null,
- "Starbase - Tier 1": null,
- "Starbase - Tier 2": null,
- "Starbase - Tier 3": null,
- "Starbase - Tier 4": null,
- "Starbase - Tier 5": null,
+ "Starbase - Tier 0": {
+  "hull": null,
+  "hero": "Starbase_store.webp",
+  "turn": null,
+  "frames": 0,
+  "frameSize": 0,
+  "source": "store",
+  "symbol": "OSTD1",
+  "store": "Starbase_store.webp"
+ },
+ "Starbase - Tier 1": {
+  "hull": null,
+  "hero": "Starbase_store.webp",
+  "turn": null,
+  "frames": 0,
+  "frameSize": 0,
+  "source": "store",
+  "symbol": "OSTD1",
+  "store": "Starbase_store.webp"
+ },
+ "Starbase - Tier 2": {
+  "hull": null,
+  "hero": "Starbase_store.webp",
+  "turn": null,
+  "frames": 0,
+  "frameSize": 0,
+  "source": "store",
+  "symbol": "OSTD1",
+  "store": "Starbase_store.webp"
+ },
+ "Starbase - Tier 3": {
+  "hull": null,
+  "hero": "Starbase_store.webp",
+  "turn": null,
+  "frames": 0,
+  "frameSize": 0,
+  "source": "store",
+  "symbol": "OSTD1",
+  "store": "Starbase_store.webp"
+ },
+ "Starbase - Tier 4": {
+  "hull": null,
+  "hero": "Starbase_store.webp",
+  "turn": null,
+  "frames": 0,
+  "frameSize": 0,
+  "source": "store",
+  "symbol": "OSTD1",
+  "store": "Starbase_store.webp"
+ },
+ "Starbase - Tier 5": {
+  "hull": null,
+  "hero": "Starbase_store.webp",
+  "turn": null,
+  "frames": 0,
+  "frameSize": 0,
+  "source": "store",
+  "symbol": "OSTD1",
+  "store": "Starbase_store.webp"
+ },
  "Busan The Last Stand mk. VIII": {
   "hull": null,
   "hero": "Busan_The_Last_Stand_mk_VIII_store.webp",
@@ -467,7 +577,8 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "STAND"
+  "symbol": "STAND",
+  "store": "Busan_The_Last_Stand_mk_VIII_store.webp"
  },
  "Fimbul BYOS Gallowspine": null,
  "Fimbul ECOS Superphoenix": {
@@ -476,7 +587,8 @@
   "turn": "Fimbul_Superphoenix_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Fimbul_ECOS_Superphoenix_store.webp"
  },
  "Pearce T1": {
   "hull": "Pearce_T1",
@@ -484,7 +596,8 @@
   "turn": "Pearce_T1_turn.webp",
   "frames": 12,
   "frameSize": 320,
-  "source": "render"
+  "source": "render",
+  "store": "Pearce_T1_store.webp"
  },
  "Rainbow Phi": {
   "hull": null,
@@ -493,6 +606,7 @@
   "frames": 0,
   "frameSize": 0,
   "source": "store",
-  "symbol": "PHI"
+  "symbol": "PHI",
+  "store": "Rainbow_Phi_store.webp"
  }
 }

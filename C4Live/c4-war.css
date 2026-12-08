@@ -1,0 +1,145 @@
+/* c4-war.css - the War Room of C4 Live (2026-12-07): a mode of the live map. The map's own scene draws the beacons
+   and holds the tags that float over them (.war-tags, inside the map); this layer adds the title bar and the enemy
+   dossier over the page and lets every click that is not on them through to the map. Colours: --me and --foe are the page's own (c4.css), so a piece on the table has the
+   colour the same player has on the map. */
+/* under the page's full views (claim stake 205, fleet view and inventory 206): a detail opened from the dossier covers it */
+.war { position: fixed; inset: 0; z-index: 203; outline: none; background: none; pointer-events: none; color: var(--text-secondary, #c6d2e6); font-family: 'Exo 2', sans-serif;
+    opacity: 0; transition: opacity 0.45s var(--expo, ease-out); --war-panel: min(400px, 36vw); }
+.war.open { opacity: 1; }
+.war[hidden] { display: none; }
+/* the figures that float over a beacon's head: placed by the scene every frame (transform), shown when there is room */
+.war-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; font-family: 'Exo 2', sans-serif; color: #c6d2e6; z-index: 2; }
+.war-tag { position: absolute; left: 0; top: 0; display: grid; gap: 1px; min-width: 96px; max-width: 250px; padding: 0.32rem 0.6rem 0.36rem; margin: 0; text-align: left; font: inherit; color: #dfe7f8; cursor: pointer;
+    background: linear-gradient(180deg, rgba(10, 14, 30, 0.86), rgba(5, 8, 18, 0.9)); border: 1px solid rgba(179, 136, 255, 0.45); border-left-width: 3px; border-radius: 4px 10px 10px 4px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 18px rgba(179, 136, 255, 0.12); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.25s, visibility 0.25s, border-color 0.2s, box-shadow 0.2s; will-change: transform; }
+.war-tag::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1px; height: var(--lead, 7px); background: currentColor; opacity: 0.45; }
+.war-tag.on { opacity: 1; visibility: visible; pointer-events: auto; }
+.war-tag.dim.on { opacity: 0.6; }
+.war-tag.top { z-index: 3; opacity: 1; border-color: #fff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7), 0 0 26px rgba(179, 136, 255, 0.4); }
+.war-tag-me { border-color: rgba(255, 92, 240, 0.5); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 18px rgba(255, 92, 240, 0.12); }
+.war-tag-foe { color: #cdb9ff; } .war-tag-me { color: #ffb3f6; }
+.war-tag .t-n { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.war-tag .t-s { font-size: 0.68rem; color: #9fb0d0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.war-tag .t-r { display: flex; gap: 0.75rem; margin-top: 2px; }
+.war-tag .t-k { display: grid; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.92rem; line-height: 1.05; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.war-tag .t-k i { font-style: normal; font-family: 'Exo 2', sans-serif; font-weight: 500; font-size: 0.54rem; letter-spacing: 0.12em; text-transform: uppercase; color: currentColor; opacity: 0.85; }
+.war-tag-foe .t-k i { color: #b79cff; } .war-tag-me .t-k i { color: #ff8df2; }
+.war-tag .t-st { margin-top: 2px; color: #c6d2e6; }
+.war-tag .t-gov { margin-top: 2px; white-space: normal; line-height: 1.3; color: #c6d2e6; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 3px; }
+.war-tag.big { min-width: 150px; }
+.war-where { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; color: #fff; padding: 0.3rem 0.7rem; border-radius: 8px; background: rgba(179, 136, 255, 0.2); border: 1px solid rgba(179, 136, 255, 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 9rem; }
+
+/* the title row sits over the dossier, not over the map: the page's own bar of figures keeps the top of the map */
+.war-top { position: absolute; right: 12px; top: 12px; width: var(--war-panel); box-sizing: border-box; display: flex; align-items: center; gap: 0.4rem; pointer-events: none; z-index: 1; padding: 0.45rem 0.6rem; }
+.war-hint { display: none; }
+.war-top > * { pointer-events: auto; }
+.war-title { margin-right: auto; }
+.war-title small { display: none !important; }
+.war-title small { display: block; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.62rem; letter-spacing: 0.22em; text-transform: uppercase; color: #8fa3c8; }
+.war-title h2 { margin: 0; white-space: nowrap; font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: 0.82rem; letter-spacing: 0.16em; text-transform: uppercase; color: #fff; }
+.war-hint { font-size: 0.72rem; color: #7f8fb0; padding: 0.3rem 0.6rem; border-radius: 8px; background: rgba(6, 10, 22, 0.55); pointer-events: none; }
+.war-btn { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 0.34rem 0.7rem; border-radius: 8px; border: 1px solid rgba(120, 200, 255, 0.28); background: rgba(6, 10, 22, 0.7); color: #c6d2e6; cursor: pointer; white-space: nowrap; transition: border-color 0.2s, color 0.2s, background 0.2s; }
+.war-btn:hover:not(:disabled) { border-color: rgba(179, 136, 255, 0.8); color: #fff; }
+.war-btn:disabled { opacity: 0.5; cursor: default; }
+.war-btn[aria-pressed="false"] { color: #7f8fb0; }
+.war-btn-q { border-color: rgba(255, 255, 255, 0.14); color: #8fa3c8; }
+.war-x { font-size: 1.1rem; line-height: 1; padding: 0.2rem 0.6rem 0.3rem; }
+
+.war-panel { pointer-events: auto; position: absolute; top: 12px; right: 12px; bottom: 12px; padding-top: 3.1rem; width: var(--war-panel); box-sizing: border-box; border-radius: 16px; background: rgba(6, 9, 20, 0.86); border: 1px solid rgba(179, 136, 255, 0.3); box-shadow: -24px 0 70px rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); overflow-y: auto; overscroll-behavior: contain; }
+.war-panel-body { padding: 0.9rem 1rem 1.2rem; }
+.war-lab { font-family: 'Orbitron', sans-serif; font-size: 0.56rem; letter-spacing: 0.16em; text-transform: uppercase; color: #8fa3c8; margin-right: 0.2rem; }
+.war-foes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.war-chip { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.78rem; letter-spacing: 0.04em; padding: 0.22rem 0.6rem; border-radius: 999px; border: 1px solid rgba(179, 136, 255, 0.35); background: rgba(179, 136, 255, 0.06); color: #cdb9ff; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.war-chip.on { background: rgba(179, 136, 255, 0.24); border-color: var(--foe, #b388ff); color: #fff; }
+.war-chip.war-add { border-style: dashed; color: #8fa3c8; background: none; }
+.war-none { font-size: 0.8rem; color: #7f8fb0; }
+.war-note { font-size: 0.82rem; line-height: 1.45; color: #9fb0d0; margin: 0.8rem 0 0; }
+
+.war-pick { margin-top: 0.6rem; padding: 0.6rem; border-radius: 10px; border: 1px solid rgba(120, 200, 255, 0.16); background: rgba(255, 255, 255, 0.02); }
+.war-pick label { display: block; }
+.war-msg { margin: 0 0 0.5rem; font-size: 0.8rem; color: #ffb3b3; }
+.war-pick label span { display: block; font-size: 0.7rem; color: #8fa3c8; margin-bottom: 0.3rem; }
+.war-q { width: 100%; box-sizing: border-box; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(120, 200, 255, 0.22); border-radius: 8px; color: #fff; padding: 0.38rem 0.6rem; font-family: 'Exo 2', sans-serif; font-size: 0.82rem; }
+.war-pick ul { list-style: none; margin: 0.45rem 0 0; padding: 0; }
+.war-pick li { display: flex; align-items: center; gap: 0.5rem; padding: 0.26rem 0; border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.war-pn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e6edfb; font-size: 0.84rem; }
+.war-pm { font-size: 0.72rem; color: #8fa3c8; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.war-head { margin-top: 0.95rem; display: grid; grid-template-columns: 1fr; gap: 0.15rem; }
+.war-head h3 { margin: 0; font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 1.02rem; letter-spacing: 0.04em; color: var(--foe, #b388ff); overflow-wrap: anywhere; }
+.war-sub { font-size: 0.76rem; color: #8fa3c8; }
+.war-acts { display: flex; gap: 0.4rem; margin-top: 0.35rem; }
+.war-legend { display: flex; gap: 0.9rem; margin: 0.8rem 0 0.1rem; font-size: 0.72rem; color: #8fa3c8; }
+.war-sw { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 3px; margin-right: 0.3rem; vertical-align: -1px; }
+.war-sw-foe { background: var(--foe, #b388ff); } .war-sw-me { background: var(--me, #ff5cf0); }
+
+.war-vs { margin-top: 0.65rem; }
+.war-vs-h { display: flex; align-items: baseline; justify-content: space-between; font-family: 'Orbitron', sans-serif; font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase; color: #dfe7f8; margin-bottom: 0.25rem; }
+.war-v { font-family: 'Rajdhani', sans-serif; font-style: normal; font-weight: 700; font-size: 0.7rem; letter-spacing: 0.08em; color: #8fa3c8; }
+.war-v-bad { color: #ff8f8f; } .war-v-good { color: #7dffc0; }
+.war-bar { position: relative; height: 1.35rem; border-radius: 5px; background: rgba(255, 255, 255, 0.04); overflow: hidden; margin-top: 3px; }
+.war-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; transition: width 0.7s var(--expo, ease-out); }
+.war-bar-foe i { background: linear-gradient(90deg, rgba(179, 136, 255, 0.35), rgba(179, 136, 255, 0.85)); }
+.war-bar-me i { background: linear-gradient(90deg, rgba(255, 92, 240, 0.3), rgba(255, 92, 240, 0.75)); }
+.war-bar b { position: relative; display: block; padding: 0 0.5rem; line-height: 1.35rem; font-size: 0.84rem; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); white-space: nowrap; }
+.war-bar small { font-weight: 400; font-size: 0.7rem; color: #cfd8ec; }
+
+.war-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem 0.9rem; margin: 0.95rem 0 0; }
+.war-facts div { min-width: 0; }
+.war-facts dt { font-size: 0.66rem; letter-spacing: 0.08em; text-transform: uppercase; color: #7f8fb0; }
+.war-facts dd { margin: 0; font-size: 0.95rem; color: #fff; font-variant-numeric: tabular-nums; }
+.war-facts small { font-size: 0.7rem; color: #8fa3c8; }
+.war-sizes { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.7rem; }
+.war-size { font-size: 0.7rem; color: #8fa3c8; padding: 0.12rem 0.45rem; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.1); }
+.war-size b { color: #fff; margin-right: 0.25rem; }
+
+.war-panel h4 { margin: 1.05rem 0 0.35rem; font-family: 'Orbitron', sans-serif; font-size: 0.6rem; letter-spacing: 0.16em; text-transform: uppercase; color: #8fa3c8; font-weight: 600; }
+.war-list { list-style: none; margin: 0; padding: 0; counter-reset: war; }
+.war-list li { counter-increment: war; }
+.war-list button { width: 100%; display: flex; align-items: center; gap: 0.6rem; text-align: left; background: none; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.06); padding: 0.34rem 0.2rem; color: inherit; cursor: pointer; font: inherit; border-radius: 6px; }
+.war-list button::before { content: counter(war); font-family: 'Orbitron', sans-serif; font-size: 0.6rem; color: #62739a; width: 0.9rem; }
+.war-list button:hover { background: rgba(179, 136, 255, 0.1); }
+.war-ln { flex: 1; min-width: 0; color: #e6edfb; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.war-ln small, .war-lv small { display: block; font-size: 0.7rem; color: #7f8fb0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.war-lv { text-align: right; color: #fff; font-size: 0.86rem; font-variant-numeric: tabular-nums; max-width: 45%; }
+
+.war-pickcard { margin-top: 1rem; padding: 0.55rem 0.7rem; border-radius: 10px; border: 1px solid rgba(179, 136, 255, 0.4); background: rgba(179, 136, 255, 0.07); }
+.war-pickcard.war-me { border-color: rgba(255, 92, 240, 0.4); background: rgba(255, 92, 240, 0.06); }
+.war-pickcard h4 { margin: 0 0 0.2rem; color: #fff; }
+.war-pickcard h4 small { color: #8fa3c8; letter-spacing: 0.04em; text-transform: none; font-family: 'Exo 2', sans-serif; }
+.war-pickcard p { margin: 0; font-size: 0.82rem; line-height: 1.4; }
+.war-pickcard .war-acts { margin: 0.45rem 0 0.2rem; }
+.war-pickcard h5, .war-panel h5 { margin: 0.6rem 0 0.15rem; font-family: 'Orbitron', sans-serif; font-weight: 600; font-size: 0.54rem; letter-spacing: 0.16em; text-transform: uppercase; color: #8fa3c8; }
+.war-pc-s { color: #c6d2e6; }
+.war-kv { list-style: none; margin: 0.3rem 0 0; padding: 0; }
+.war-kv li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.6rem; padding: 0.2rem 0; border-top: 1px solid rgba(255, 255, 255, 0.06); font-size: 0.8rem; }
+.war-kv li > span { color: #9fb0d0; min-width: 0; }
+.war-kv li > b { font-weight: 600; color: #fff; text-align: right; font-variant-numeric: tabular-nums; }
+.war-kv small { font-weight: 400; font-size: 0.7rem; color: #8fa3c8; }
+.war-kv em { font-style: normal; } .war-kv em.has { color: #7dffc0; }
+.war-meter > i { flex: 0 0 100%; height: 3px; margin-top: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.war-meter > i > u { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, rgba(179, 136, 255, 0.5), #b388ff); }
+.war-me .war-meter > i > u { background: linear-gradient(90deg, rgba(255, 92, 240, 0.5), #ff5cf0); }
+.war-foot { margin: 1.1rem 0 0; font-size: 0.7rem; line-height: 1.45; color: #62739a; }
+
+/* while the dossier is up the page's own right-hand panel and drawer step out (they are back when it closes); a
+   claim stake view opened from the dossier brings the panel it writes into back for as long as it is open */
+body.c4-war-on #c4Dock, body.c4-war-on #c4Drawer { visibility: hidden; pointer-events: none; }
+body.c4-war-on:has(#c4StakeView.open) #c4Dock { visibility: visible; pointer-events: auto; }
+body.c4-war-on:has(#c4StakeView.open) .war-panel, body.c4-war-on:has(#c4StakeView.open) .war-top { visibility: hidden; pointer-events: none; }
+
+/* the way in: a button under the map controls */
+.c4-warbox { padding: 0.5rem 0.6rem; }
+.c4-warbtn { width: 100%; font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid rgba(179, 136, 255, 0.5); background: linear-gradient(180deg, rgba(179, 136, 255, 0.2), rgba(179, 136, 255, 0.06)); color: #fff; cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s; }
+.c4-warbtn:hover { border-color: var(--foe, #b388ff); box-shadow: 0 0 18px rgba(179, 136, 255, 0.28); }
+
+/* phones: the dossier is a bottom sheet, the table keeps the top */
+@media (max-width: 760px) {
+    .war { --war-panel: 0px; }
+    .war-panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 46vh; }
+    .war-top { right: 14px; flex-wrap: wrap; }
+    .war-hint { display: none; }
+    .war-tag { max-width: 190px; }
+}
+@media (prefers-reduced-motion: reduce) { .war, .war-bar i, .war-tag { transition: none; } }

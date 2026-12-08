@@ -1,0 +1,62 @@
+{
+ "bed": {
+  "seconds": 30,
+  "channels": 2,
+  "peak": 0.6637,
+  "rms": 0.1592,
+  "loud": 0.34364,
+  "quietShare": 0.011,
+  "centroidHz": 203,
+  "bytes": 481114
+ },
+ "close": {
+  "seconds": 1.6,
+  "channels": 2,
+  "peak": 0.7817,
+  "rms": 0.17724,
+  "loud": 0.38949,
+  "quietShare": 0.239,
+  "centroidHz": 257,
+  "bytes": 26792
+ },
+ "open": {
+  "seconds": 2.48,
+  "channels": 2,
+  "peak": 1,
+  "rms": 0.18898,
+  "loud": 0.51341,
+  "quietShare": 0.113,
+  "centroidHz": 6782,
+  "bytes": 40585
+ },
+ "place": {
+  "seconds": 0.6,
+  "channels": 2,
+  "peak": 0.2873,
+  "rms": 0.01366,
+  "loud": 0.03346,
+  "quietShare": 0.892,
+  "centroidHz": 1136,
+  "bytes": 10492
+ },
+ "select": {
+  "seconds": 1.36,
+  "channels": 2,
+  "peak": 0.1065,
+  "rms": 0.0138,
+  "loud": 0.03963,
+  "quietShare": 0.456,
+  "centroidHz": 977,
+  "bytes": 23030
+ },
+ "sweep": {
+  "seconds": 1,
+  "channels": 2,
+  "peak": 0.9854,
+  "rms": 0.11229,
+  "loud": 0.30739,
+  "quietShare": 0.365,
+  "centroidHz": 1060,
+  "bytes": 17179
+ }
+}

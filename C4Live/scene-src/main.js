@@ -58,6 +58,7 @@ import {UnrealBloomPass} from 'three/examples/jsm/postprocessing/UnrealBloomPass
 import {OutputPass} from 'three/examples/jsm/postprocessing/OutputPass.js';
 import * as M from './model.js';
 import {createWorld, REL_GLSL, STAR_PX, BODY_PX, SB_PX, RING_PX} from './system.js';
+import {createWar, warScale} from './war.js';
 
 const LAYERS = ['systems', 'fleets', 'mining', 'routes', 'gates', 'combat', 'territory', 'labels'];
 const HOME = {x: 0.5, y: 0.5, dist: 128, polar: 0.72};
@@ -989,6 +990,7 @@ function stub(container, reason) {
   container.appendChild(msg);
   const noop = () => {};
   return {ok: false, reason, setData: () => false, setMine: () => 0, setFoes: () => 0, setFilter: noop, focusOwner: () => 0, focusPoint: noop, pulseEvent: noop,
+    setWar: () => 0, warSelect: noop, warFly: noop, warDebug: () => ({ok: false}),
     focusSystem: () => false, bodyScreen: () => null, setStatLayer: () => false, setStatResource: () => false, setInsets: () => ({left: 0, right: 0, top: 0, bottom: 0}),
     fleetScreen: () => null, fleetPixelSize: () => null, fleetCell: () => null,
     on: () => noop, setLayer: () => false, screenOf: () => null, getStats: () => ({ok: false, reason}), dispose: () => msg.remove()};
@@ -1290,6 +1292,9 @@ function mount(container, opts = {}) {
     && !avoid.some((a) => x0 < a.right && x1 > a.left && y0 < a.bottom && y1 > a.top);
   const ro = new ResizeObserver(resize);
   ro.observe(container);
+  // the War Room layer (war.js): beacons over the assets of the visitor and of marked enemies. Empty until setWar().
+  const war = createWar({scene, camera, renderer, container, reduced, size: () => [W, H], covered: (sx, sy) => covered(sx, sy), topInset: () => insets.top,
+    emitPick: (key) => emit('pick', {type: 'war', id: key})});
 
   // camera
   function placeCamera(tx, ty, dist, polar, theta) {
@@ -2149,15 +2154,18 @@ function mount(container, opts = {}) {
   };
   const onMove = (e) => { hoverPending = {x: e.clientX, y: e.clientY}; lastPointer.x = e.clientX; lastPointer.y = e.clientY; lastPointer.on = true; lastInteract = performance.now(); trackTouch(e); };
   const onCancel = (e) => trackTouch(e, true);
-  const onLeave = () => { hoverPending = null; lastPointer.on = false; if (hoverKey) { hoverKey = ''; canvas.style.cursor = ''; emit('hover', null); } };
+  const onLeave = () => { hoverPending = null; lastPointer.on = false; war.setHover(null); if (hoverKey) { hoverKey = ''; canvas.style.cursor = ''; emit('hover', null); } };
   const onDown = (e) => { downAt = {x: e.clientX, y: e.clientY, b: e.button}; lastInteract = performance.now(); trackTouch(e); };
   const onUp = (e) => {
     trackTouch(e, true);
     if (!downAt || downAt.b !== 0 || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) { downAt = null; return; }
     downAt = null;
+    // while the War Room layer is up, a beacon's head is picked before anything of the map under it
+    if (war.active()) { const wk = war.hit(e.clientX - rect.left, e.clientY - rect.top); if (wk) { emit('pick', {type: 'war', id: wk}); return; } }
     const p = pickAt(e.clientX, e.clientY);
     if (p) emit('pick', p.type === 'fleet' ? {type: p.type, id: p.id, ownerProfile: p.ownerProfile}
       : p.type === 'body' ? {type: 'body', id: p.id, sys: p.sys} : {type: p.type, id: p.id});
+    else if (war.active()) emit('pick', {type: 'war', id: null});
   };
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerleave', onLeave);
@@ -2167,6 +2175,10 @@ function mount(container, opts = {}) {
   function serviceHover() {
     if (!hoverPending) return;
     const {x, y} = hoverPending; hoverPending = null;
+    if (war.active()) {
+      const wk = war.hit(x - rect.left, y - rect.top); war.setHover(wk);
+      if (wk) { canvas.style.cursor = 'pointer'; world.setHover(null, null); if (hoverKey) emit('hover', null); hoverKey = ''; return; }
+    }
     const p = pickAt(x, y);
     const key = p ? p.type + ':' + p.id : '';
     canvas.style.cursor = p ? 'pointer' : '';
@@ -2227,6 +2239,7 @@ function mount(container, opts = {}) {
     if (statState.name && D && (moved || growing || statState.dirty || U.uGal.value !== galSeen || statLayer.style.display === 'none' && U.uGal.value > 0.05)) updateStats(dist);
     else if (!statState.name && statLayer.style.display !== 'none') statLayer.style.display = 'none';
     galSeen = U.uGal.value;
+    war.frame(performance.now(), dist);
     serviceHover();
     renderer.info.reset();
     composer.render(dt);
@@ -2306,6 +2319,11 @@ function mount(container, opts = {}) {
       if (fr) flyTo(fr.x, fr.y, Math.max(16, (fr.span * 1.35 + 4) / (2 * Math.tan(FOV * Math.PI / 360))), 0.62);
       return pts.length;
     },
+    // the War Room layer (war.js). setWar(beacons | null, {bases, colors}) -> how many are new; null clears the layer
+    setWar(list, opt) { return war.set(list, opt); },
+    warSelect(key) { war.select(key); },
+    warFly(x, y, dist, polar, dur) { if (Number.isFinite(x) && Number.isFinite(y) && dist > 0) flyTo(x, y, dist, Math.min(controls.maxPolarAngle, Math.max(0.05, Number.isFinite(polar) ? polar : 0.72)), dur); },
+    warDebug() { const d = camera.position.distanceTo(controls.target); return {...war.debug(), dist: d, scale: warScale(d), target: [controls.target.x, -controls.target.z], size: [W, H], flying: fly.on}; },
     focusPoint(x, y, zoom = 3) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       flyTo(x, y, HOME.dist / Math.max(0.5, zoom || 3), 0.62);
@@ -2632,6 +2650,7 @@ function mount(container, opts = {}) {
       canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerup', onUp); canvas.removeEventListener('pointercancel', onCancel);
       canvas.removeEventListener('webglcontextlost', onLost); canvas.removeEventListener('webglcontextrestored', onRestored);
       controls.dispose();
+      war.dispose();
       world.dispose();
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
       terrTex.dispose(); composer.dispose(); rt.dispose(); renderer.dispose();

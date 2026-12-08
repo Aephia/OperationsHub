@@ -231,7 +231,7 @@
     function loadArt() {
         if (V.artP || !FVX) return;
         var base = V.ctx.artBase || '';
-        V.artP = fetch(base + 'manifest.json', { cache: 'force-cache' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+        V.artP = fetch(base + 'manifest.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
             .then(function (m) { if (!V) return; if (!m) { V.artP = null; return; } V.art = FVX.artIndex(m); if (isOpen()) draw(false); });
     }
     function draw(animate) {

@@ -75,7 +75,10 @@
             var e = obj(m[name]);
             if (!e || !FILE_RE.test(str(e.hero))) return;
             var turn = FILE_RE.test(str(e.turn)) && fin(e.frames) && e.frames > 1 && e.frames <= 64 && e.frames === Math.floor(e.frames) ? { file: e.turn, frames: e.frames } : null;
-            out.push({ name: name, n: norm(name), hero: e.hero, turn: turn, store: e.source === 'store' });
+            // owner 2026-12-07: the official store picture wherever the catalogue has one (the grey untextured renders
+            // read as grey boxes); the turntable strip is a grey render too, so it goes with it
+            var st = FILE_RE.test(str(e.store)) ? e.store : null;
+            out.push({ name: name, n: norm(name), hero: st || e.hero, turn: st ? null : turn, store: !!st || e.source === 'store' });
         });
         out.sort(function (a, b) { return b.n.length - a.n.length || (a.n < b.n ? -1 : 1); });
         return out;
@@ -295,7 +298,7 @@
     function loadArt() {
         if (V.artP) return V.artP;
         var base = V.ctx.artBase || '';
-        V.artP = fetch(base + 'manifest.json', { cache: 'force-cache' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+        V.artP = fetch(base + 'manifest.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
             .then(function (m) {
                 if (!V) return;
                 if (!m) { V.artP = null; return; }   // not loaded: the next open tries again
