@@ -717,6 +717,10 @@ a.cd-which-cell b { color: var(--cyan); }
 .lg-bases { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .lg-base { border: 1px solid var(--line); border-radius: 10px; padding: 0.45rem 0.6rem 0.5rem; }
 .lg-base.tag { border-color: var(--c); }
+.lg-base.buy { border-style: dashed; border-color: var(--warn); }
+.lg-buy { margin: 0.25rem 0 0; padding: 0.15rem 0.45rem; display: inline-block; border: 1px solid var(--warn); border-radius: 5px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--warn); }
+.lg-buysum { margin: 0.5rem 0 0; padding: 0.35rem 0.6rem; border: 1px dashed var(--warn); border-radius: 8px; font-size: 0.82rem; color: var(--warn); } .lg-buysum b { color: #fff; } .lg-buysum small { color: var(--text-muted); }
+.lg-map .marks g.buy circle { fill: #04060d; stroke: var(--c); stroke-width: 1.4; stroke-dasharray: 2.2 1.6; } .lg-map .marks g.buy text { fill: var(--c); }
 .lg-base-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; }
 .lg-base-h i { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--c); color: #04060d; font: 700 0.6rem 'Orbitron', sans-serif; font-style: normal; display: inline-flex; align-items: center; justify-content: center; align-self: center; }
 .lg-base-h b { color: #fff; font-size: 0.98rem; }

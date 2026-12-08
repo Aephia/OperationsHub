@@ -833,8 +833,14 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   base's distance is to the nearest, and the row names which) and **Must use** (every raw that base carries is
   mined there in all three plans; only the rest is planned). Your asset systems are ranked by their mean distance
   to the bill's raws and the best placed one is marked. Two switches: mined with **ships** (any body, belts
-  included) or **claim stakes** (planets a Tier 1 extractor kit for the raw stands on), and where (your low-risk
-  zone / low + medium risk / anywhere). A base is a system with a starbase where the raw has one. Each plan has a
+  included) or **claim stakes** (planets a Tier 1 extractor kit for the raw stands on, a kit your faction may
+  run), and where (low-risk zone only / low + medium risk). **A location is inside the faction's space** (owner
+  rule 2026-12-08): your faction's when you measure from the CSS or your own assets, plus the faction's whose
+  space any other measure-from system lies in. A base that faction does not hold in the latest C4 Live read
+  (the chain's `systems[].f`), and a raw found only outside its space, still gets its location and its number on
+  the map, with a dashed mark and the line **buy on the Galactic Marketplace**; each plan counts those raws.
+  With no C4 Live read in the browser no base is marked "not held" and the tab says so. A base is a system
+  with a starbase where the raw has one. Each plan has a
   small map and a **Copy as text** button for a chat post. Distance is the map's, system to system; nothing on the
   tab is a yield or a travel time. Checks: `node Test/deck-logistics-check.js`.
 - **Loadouts tab:** one set of two to four **loadouts** (a hull + one of its 48 configurations - Tier One..Five,

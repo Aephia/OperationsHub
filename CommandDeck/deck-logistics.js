@@ -23,7 +23,8 @@
         B: { title: 'Plan B', name: 'Richest', color: '#7ee8a4', rule: 'Every raw at the base with its richest deposit. A tie goes to the nearer base.' },
         C: { title: 'Plan C', name: 'Fewest bases', color: '#ffb86b', rule: 'The fewest bases that carry every raw; among the smallest sets, the nearest one. Each raw then sits at the nearest of them.' }
     };
-    const ZONES = [['safe', 'My low-risk zone'], ['medium', 'Low + medium risk'], ['all', 'Anywhere']];
+    const ZONES = [['safe', 'Low-risk zone only'], ['medium', 'Low + medium risk']];
+    const MARKET = 'buy on the Galactic Marketplace';
     const METHODS = [['ships', 'Ships'], ['stakes', 'Claim stakes']];
     const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : (many || one + 's')}`;
     const au = d => num(d, d < 100 ? 1 : 0);
@@ -39,7 +40,7 @@
             this.must = uniq(arr(v.must).filter(sys));
             this.extra = uniq(arr(v.extra).filter(sys));
             this.method = v.method === 'stakes' ? 'stakes' : 'ships';
-            this.zone = ['safe', 'medium', 'all'].includes(v.zone) ? v.zone : 'medium';
+            this.zone = v.zone === 'safe' ? 'safe' : 'medium';             // 'all' (anywhere) went on 2026-12-08: a location is inside the faction's space
             this.q = ''; this.sysQ = ''; this.stale = true;
             this.c4 = { asked: false, ready: false, latest: null, why: '', mine: null };
             bindStrip(root); this.bind();
@@ -55,21 +56,41 @@
             const H = window.HubProfile, c = this.c4;
             if (!H || c.asked) return;
             c.asked = true;
-            if (!H.isSet(H.get())) { c.ready = true; c.mine = null; c.latest = null; this.sites = null; this.memo = null; if (this.visible()) this.render(); return; }
+            // the read is wanted with or without a profile (2026-12-08): it says which faction holds each system
+            const done = () => { c.ready = true; c.mine = c.latest && H.isSet(H.get()) ? H.assets(c.latest, H.get()) : null; this.sites = null; this.chain = null; this.memo = null; if (this.visible()) this.render(); };
+            if (c.latest) return done();                                 // a profile change: the same read, other assets
             c.ready = false;
-            H.loadC4('../').then(r => { c.latest = r.latest; c.why = r.why || ''; }, () => { c.why = 'The C4 Live data could not be read.'; })
-                .then(() => { c.ready = true; c.mine = c.latest ? H.assets(c.latest, H.get()) : null; this.sites = null; this.memo = null; if (this.visible()) this.render(); });
+            H.loadC4('../').then(r => { c.latest = r.latest; c.why = r.why || ''; }, () => { c.why = 'The C4 Live data could not be read.'; }).then(done);
         }
         // Map hub system key -> { stakes, fleets }. A chain system joins the hub's map by its number (the read's
         // systems[].id = the map's c4_numerical_id: all 945 agree on coordinates), never by name. A stake names its
         // system's address; a fleet has coordinates: the system within 0.6 of them, else it is in open space, not listed.
         // A fleet in warp or subwarp keeps the coordinates of where it LEFT (review 2026-12-08: 117 of 263 moving player
         // fleets had long arrived elsewhere): it is placed at its destination once its arrival time has passed, else not listed.
+        // the read's systems on the hub's map: byAddr (chain address -> hub system) and ctrl (hub key -> the faction
+        // that holds the system on chain: 'mud' | 'oni' | 'ustur' | 'unaligned'). null without a read.
+        chainSystems() {
+            if (this.chain) return this.chain;
+            const c = this.c4; if (!c.latest || !Array.isArray(c.latest.systems)) return null;
+            const byNum = new Map(); this.G.systems.forEach(s => { if (s.raw && s.raw.c4_numerical_id != null) byNum.set(+s.raw.c4_numerical_id, s); });
+            const byAddr = new Map(), ctrl = new Map();
+            c.latest.systems.forEach(s => { const hub = s && byNum.get(+s.id); if (!hub) return; if (typeof s.a === 'string') byAddr.set(s.a, hub); if (typeof s.f === 'string') ctrl.set(hub.key, s.f.toLowerCase()); });
+            return (this.chain = { byAddr, ctrl });
+        }
+        // The factions a location may belong to (owner rule 2026-12-08: "location must be within faction"): yours when
+        // you measure from the CSS or from a system your own assets sit in, and the faction whose space any other
+        // measure-from system lies in.
+        terr() {
+            const set = new Set(), sites = this.assetSites(), css = this.cssKey(), me = Store.s.faction;
+            this.from.forEach(k => { if (k === CSS || k === css) { set.add(me); return; } const s = this.G.byKey.get(k); if (!s) return; if (sites.has(k)) set.add(me); if (s.terr) set.add(s.terr); });
+            if (!set.size) set.add(me);
+            return set;
+        }
+        terrLabel() { return Array.from(this.terr()).map(f => FAC_LABEL[f] || f).join(' / '); }
         assetSites() {
             if (this.sites) return this.sites;
-            const out = new Map(), c = this.c4; if (!c.mine || !c.latest) return (this.sites = out);
-            const byNum = new Map(); this.G.systems.forEach(s => { if (s.raw && s.raw.c4_numerical_id != null) byNum.set(+s.raw.c4_numerical_id, s); });
-            const byAddr = new Map(); (Array.isArray(c.latest.systems) ? c.latest.systems : []).forEach(s => { const hub = s && byNum.get(+s.id); if (hub && typeof s.a === 'string') byAddr.set(s.a, hub); });
+            const out = new Map(), c = this.c4, ch = this.chainSystems(); if (!c.mine || !ch) return (this.sites = out);
+            const byAddr = ch.byAddr;
             const add = (hub, k) => { if (!hub) return; const r = out.get(hub.key) || out.set(hub.key, { stakes: 0, fleets: 0 }).get(hub.key); r[k]++; };
             c.mine.stakes.forEach(s => add(byAddr.get(s.sys), 'stakes'));
             c.mine.fleets.forEach(f => {
@@ -88,7 +109,9 @@
         cssKey() { const s = this.G.css(Store.s.faction); return s ? s.key : null; }
         origins() { const out = []; this.from.forEach(k => { const key = k === CSS ? this.cssKey() : k; if (key && !out.includes(key)) out.push(key); }); return out; }
         zoneOf(p) { const R = this.ctx.research; return R ? R.zoneClass(p, Store.s.faction) : 'medium'; }
-        allow() { const z = this.zone; return p => { const c = this.zoneOf(p); return z === 'all' ? true : z === 'safe' ? c === 'own' : c === 'own' || c === 'medium'; }; }
+        // a body counts when its system lies in the space of one of the factions of terr(); a low-risk zone must be one
+        // of theirs; 'safe' keeps low-risk zones only
+        allow() { const z = this.zone, T = this.terr(); return p => { const s = this.G.byKey.get(p.sysKey); if (!s || !T.has(s.terr)) return false; return p.zone.risk === 'low' ? T.has(p.zone.faction) : z !== 'safe'; }; }
         bill() {
             const x = this.ctx.empire.expand(this.items, new Set()), raws = [], other = [];
             x.leaves.forEach((need, name) => { const res = this.ctx.rm.byName.get(name); if (res && res.category === 'raw') raws.push({ name, id: window.CommandDeck.slug(name), need }); else other.push({ name, need }); });
@@ -97,9 +120,14 @@
         }
         compute() {
             // one plan per set of inputs: a re-render that changed none of them (a search box, the C4 read landing) reuses it
-            const key = JSON.stringify([this.items, this.method, this.zone, this.origins(), this.must, Store.s.faction]);
+            const T = this.terr(), ch = this.chainSystems();
+            const key = JSON.stringify([this.items, this.method, this.zone, this.origins(), this.must, Store.s.faction, Array.from(T), ch ? this.c4.latest.generatedAt || 1 : 0]);
             if (this.memo && this.memo.key === key) return this.memo.R;
-            const b = this.bill(), o = { method: this.method, allow: this.allow(), origins: this.origins(), tagged: this.must, faction: Store.s.faction, budgetMs: 250 };
+            const b = this.bill(), o = { method: this.method, allow: this.allow(), origins: this.origins(), tagged: this.must, faction: Store.s.faction, budgetMs: 250,
+                // a raw with no location in the faction's space: its location outside is shown, marked "buy"
+                fallback: p => { const s = this.G.byKey.get(p.sysKey); return !!s && !T.has(s.terr); },
+                // held by one of those factions in the latest C4 Live read? null when there is no read
+                held: k => (ch && ch.ctrl.has(k) ? T.has(ch.ctrl.get(k)) : null) };
             const R = { bill: b, o, res: this.model.plan(b.raws, o) };
             this.memo = { key, R }; return R;
         }
@@ -127,7 +155,7 @@
                 else if ((b = hit('[data-lg-sys]'))) { const k = b.dataset.lgSys; if (this.G.byKey.has(k) && !this.extra.includes(k) && this.extra.length < 60) this.extra.push(k); this.sysQ = ''; snd('select'); this.commit(); }
                 else if ((b = hit('[data-lg-drop]'))) { const k = b.dataset.lgDrop; [this.extra, this.from, this.must].forEach(l => this.toggle(l, k, false)); if (!this.from.length) this.from = [CSS]; snd('select'); this.commit(); }
                 else if ((b = hit('[data-lg-method]'))) { this.method = b.dataset.lgMethod === 'stakes' ? 'stakes' : 'ships'; snd('select'); this.commit(); }
-                else if ((b = hit('[data-lg-zone]'))) { if (['safe', 'medium', 'all'].includes(b.dataset.lgZone)) this.zone = b.dataset.lgZone; snd('select'); this.commit(); }
+                else if ((b = hit('[data-lg-zone]'))) { this.zone = b.dataset.lgZone === 'safe' ? 'safe' : 'medium'; snd('select'); this.commit(); }
                 else if ((b = hit('[data-lg-copy]'))) this.copy(b);
             });
         }
@@ -148,10 +176,13 @@
             const R = this.last, p = R.res.plans[key], P = PLAN[key], many = R.res.origins.length > 1;
             const head = `${P.title} - ${P.name.toLowerCase()} | ${this.items.map(it => { const r = this.ctx.rc.byId.get(it.id); return `${recipeLabel(r)} x${it.qty}`; }).join(', ')}`;
             const sub = `${plural(p.count, 'base')}, ${plural(R.res.raws.length, 'raw')} | ${this.method === 'stakes' ? 'claim stakes' : 'ships'} | measured from ${this.fromText()}${R.res.tagged.length ? ` | must use: ${R.res.tagged.map(k => this.sysLabel(k)).join(', ')}` : ''}`;
-            const lines = p.bases.filter(b => b.raws.length).map((b, i) => `${i + 1}. ${b.name} (starbase ${b.sb || 'none'}, ${au(b.d)} AU${many && b.origin ? ' from ' + this.sysLabel(b.origin) : ''}${b.tagged ? ', must use' : ''}): ${b.raws.map(r => `${r.name} x${num(r.richness)}`).join(', ')}`);
-            const miss = R.res.missing.length ? [`No base under these settings: ${R.res.missing.map(r => r.name).join(', ')}`] : [];
+            const lines = p.bases.filter(b => b.raws.length).map((b, i) => `${i + 1}. ${b.name} (starbase ${b.sb || 'none'}, ${au(b.d)} AU${many && b.origin ? ' from ' + this.sysLabel(b.origin) : ''}${b.tagged ? ', must use' : ''}${b.buy ? `, ${this.buyText(b).toUpperCase()}` : ''}): ${b.raws.map(r => `${r.name} x${num(r.richness)}`).join(', ')}`);
+            const miss = R.res.missing.length ? [`No location under these settings: ${R.res.missing.map(r => r.name).join(', ')}`] : [];
             return [head, sub].concat(lines, miss).join('\n');
         }
+
+        // why a base's raws are bought, not mined (owner rule 2026-12-08)
+        buyText(b) { return b.buy === 'outside' ? `outside ${this.terrLabel()} space: ${MARKET}` : `not held by ${this.terrLabel()}: ${MARKET}`; }
 
         // ------------------------------------------------------------------ render
         render() {
@@ -222,7 +253,7 @@
             const home = '<a href="../index.html#profile">the Operations Hub front page</a>', live = '<a href="../C4Live/index.html">C4 Live</a>';
             let note = '';
             if (!H) note = '';
-            else if (!c.ready) note = 'Looking for your C4 assets...';
+            else if (!c.ready) note = 'Reading C4 Live...';
             else if (!H.isSet(H.get())) note = `Set your wallet or profile on ${home} and the systems your claim stakes and fleets sit in are listed here, ranked for the bill.`;
             else if (!c.latest) note = `${esc(c.why)} Open ${live}.`;
             else if (!sites.size) note = `No claim stake or fleet of yours sits in a system in the latest C4 Live read.`;
@@ -232,6 +263,7 @@
                     <span class="lg-opt"><span>Where</span>${ZONES.map(([k, l]) => `<button type="button" class="chip${this.zone === k ? ' on' : ''}" data-lg-zone="${k}">${l}</button>`).join('')}</span>
                 </div>
                 <p class="rx-note">${this.method === 'stakes' ? 'Claim stakes: only planets a Tier 1 extractor kit for the raw stands on, and a kit your faction may run. Belts and raws with no kit drop out.' : 'Ships: any body that carries the raw, asteroid belts included.'} <b>Measure from</b>: distance is counted from the nearest ticked system. <b>Must use</b>: every raw that base carries is mined there in all three plans, and only the rest is planned.</p>
+                <p class="rx-note">Locations are inside <b>${esc(this.terrLabel())}</b> space: your faction's when you measure from the CSS or your own assets, and the faction's whose space any other system you measure from lies in. A base that faction does not hold in the latest C4 Live read, and a raw found only outside its space, still gets its location and number, marked <b>${MARKET}</b>.</p>
                 <table class="lg-places"><thead><tr><th>System</th><th></th><th class="n" title="The mean distance from this system to each raw's nearest base">Mean distance to the raws</th><th class="c">Measure from</th><th class="c">Must use</th><th></th></tr></thead><tbody>${rows}</tbody></table>
                 ${note ? `<p class="rx-note">${note}</p>` : ''}
                 <div class="cd-find lg-sysfind"><input type="search" class="sb-input" id="lgSysFind" placeholder="Add any system to this list…" autocomplete="off" spellcheck="false" value="${esc(this.sysQ)}"><div class="cd-results" id="lgSysResults" hidden></div></div>`;
@@ -239,17 +271,19 @@
         plansHTML(R) {
             const res = R.res;
             if (!R.bill.raws.length) return '<p class="lg-empty">These recipes expand to no raw in the data.</p>';
-            const hints = []; if (this.zone !== 'all') hints.push('"Anywhere"'); if (this.method === 'stakes') hints.push('"Ships" (a raw with no extractor kit, or on belts only)');
+            const hints = []; if (this.zone === 'safe') hints.push('"Low + medium risk"'); if (this.method === 'stakes') hints.push('"Ships" (a raw with no extractor kit, or on belts only)');
             const miss = res.missing.length ? `<p class="lg-miss">No base under these settings for <b>${res.missing.map(r => esc(r.name)).join(', ')}</b>. ${hints.length ? 'Try ' + hints.join(' or ') + '.' : 'No body in the data carries it.'}</p>` : '';
+            const ctrlNote = this.chainSystems() ? '' : `<p class="rx-note warn">Which faction holds a system comes from the C4 Live read, and this browser has none: no base is marked "not held". ${esc(this.c4.ready ? this.c4.why : 'Reading it...')} <a href="../C4Live/index.html">Open C4 Live</a></p>`;
             return `<div class="lg-head"><h3>Three plans <small>${plural(res.raws.length, 'raw')} · measured from ${esc(this.fromText())}</small></h3><button type="button" class="sb-btn ghost" data-lg-copy="all">Copy all three as text</button></div>
-                ${miss}<div class="lg-plans">${['A', 'B', 'C'].map(k => this.planHTML(k, R)).join('')}</div>`;
+                ${miss}${ctrlNote}<div class="lg-plans">${['A', 'B', 'C'].map(k => this.planHTML(k, R)).join('')}</div>`;
         }
         planHTML(key, R) {
             const p = R.res.plans[key], P = PLAN[key], many = R.res.origins.length > 1;
             const used = p.bases.filter(b => b.raws.length), idle = p.bases.filter(b => !b.raws.length);
             const zone = b => { const z = this.zoneOf(b.raws[0].body); return `<span class="cd-zone ${z}">${z === 'own' ? 'low risk' : z === 'enemy' ? 'low risk, ' + (FAC_LABEL[b.raws[0].body.zone.faction] || 'rival') + ' zone' : z + ' risk'}</span>`; };
-            const bases = used.map((b, i) => `<li class="lg-base${b.tagged ? ' tag' : ''}">
+            const bases = used.map((b, i) => `<li class="lg-base${b.tagged ? ' tag' : ''}${b.buy ? ' buy' : ''}">
                     <div class="lg-base-h"><i>${i + 1}</i><b>${esc(b.name)}</b><span>${b.sb ? 'starbase ' + b.sb : '<em class="warn">no starbase</em>'} · ${au(b.d)} AU${many && b.origin ? ' from ' + esc(this.sysLabel(b.origin)) : ''} · ${zone(b)}${b.tagged ? ' · <em class="tagm">must use</em>' : ''}</span></div>
+                    ${b.buy ? `<p class="lg-buy">${esc(this.buyText(b))}</p>` : ''}
                     <ul>${b.raws.map(r => `<li><b>${esc(r.name)}</b><span class="rk" title="The richest deposit of it in this system">×${num(r.richness)}</span><small>${esc(r.body.name)}${r.belt ? ' · belt' : ''}${r.bodies > 1 ? ` · ${r.bodies} bodies here` : ''}${r.noBase ? ' · no starbase system carries it' : ''}</small></li>`).join('')}</ul>
                 </li>`).join('');
             const idleNote = idle.length ? `<p class="rx-note">Must use, but nothing of this bill is there under these settings: ${idle.map(b => esc(b.name)).join(', ')}.</p>` : '';
@@ -258,6 +292,7 @@
                 <div class="lg-plan-h"><h4>${P.title} <span>${P.name}</span></h4><button type="button" class="sb-btn ghost" data-lg-copy="${key}">Copy as text</button></div>
                 <p class="lg-rule">${P.rule}</p>
                 <div class="lg-stats"><div><b>${num(p.count)}</b><span>base${p.count === 1 ? '' : 's'}</span></div><div><b>${au(p.dist)}</b><span>AU, bases summed</span></div><div><b>${au(p.far)}</b><span>AU, the farthest</span></div><div><b>×${num(p.rich)}</b><span>mean richness</span></div></div>
+                ${p.buy ? `<p class="lg-buysum"><b>${num(p.buy)}</b> of ${plural(R.res.raws.length, 'raw')}: ${MARKET} <small>(the bases with a dashed mark)</small></p>` : ''}
                 ${this.mapHTML(used, R.res.origins, P.color)}
                 <ol class="lg-bases">${bases}</ol>${idleNote}${proven}
             </section>`;
@@ -272,7 +307,7 @@
             if (!this.dots) this.dots = S.map(s => `<circle cx="${X(s.xy[0])}" cy="${Y(s.xy[1])}" r="0.9" fill="${FAC_COLOR[s.terr] || '#888'}"/>`).join('');
             const at = key => this.G.byKey.get(key).xy;
             const links = bases.map(b => { if (!b.origin || b.origin === b.sysKey) return ''; const a = at(b.sysKey), o = at(b.origin); return `<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(o[0])}" y2="${Y(o[1])}"/>`; }).join('');
-            const marks = bases.map((b, i) => { const a = at(b.sysKey); return `<g transform="translate(${X(a[0])} ${Y(a[1])})"><circle r="6.5"/><text y="2.6">${i + 1}</text></g>`; }).join('');
+            const marks = bases.map((b, i) => { const a = at(b.sysKey); return `<g${b.buy ? ' class="buy"' : ''} transform="translate(${X(a[0])} ${Y(a[1])})"><circle r="6.5"${b.buy ? ` stroke="${color}"` : ''}/><text y="2.6"${b.buy ? ` fill="${color}"` : ''}>${i + 1}</text></g>`; }).join('');
             const orig = origins.map(o => { const a = at(o); return `<path transform="translate(${X(a[0])} ${Y(a[1])})" d="M0 -5 L5 0 L0 5 L-5 0 Z"/>`; }).join('');
             return `<svg class="lg-map" viewBox="0 0 ${W} ${Hh.toFixed(0)}" role="img" aria-label="The plan's bases on the map"><g class="dots">${this.dots}</g><g class="links" stroke="${color}">${links}</g><g class="orig">${orig}</g><g class="marks" fill="${color}">${marks}</g></svg>`;
         }

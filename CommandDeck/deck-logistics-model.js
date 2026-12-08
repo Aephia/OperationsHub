@@ -15,6 +15,12 @@
 //            rest is planned. A tagged base skips the zone filter and the starbase rule (the player chose it)
 //   method   'ships' (any body, belts included) or 'stakes' (a planet a Tier 1 extractor kit for the raw stands on;
 //            with o.faction, a kit locked to another faction does not count - the Deck's own rule, deck-store.js)
+//   fallback o.fallback(planet): where a raw has NO location under the options, the bodies this accepts are used
+//            instead (any body, no zone filter) and the raw is marked outside: true. The page passes "outside the
+//            faction's space" (owner rule 2026-12-08: such a raw is bought on the Galactic Marketplace, and its
+//            location is still shown)
+//   held     o.held(sysKey) -> true / false / null (not known). A base with a raw marked outside has buy: 'outside';
+//            else a base held() says false for has buy: 'unheld'; else buy: null. plan.buy counts the raws at such bases
 // Distance is the map's (system to system, the same unit as Galaxy.dist). Nothing here is a yield or a travel time.
 (function () {
     'use strict';
@@ -74,11 +80,12 @@
             (raws || []).forEach(r => {
                 let c = this.candidates(r.id, opt);
                 const atTag = c.filter(x => x.tagged);
-                let noBase = false;
+                let noBase = false, outside = false;
+                if (!c.length && typeof o.fallback === 'function') { c = this.candidates(r.id, Object.assign({}, opt, { method: 'ships', allow: o.fallback, tagged: [] })); outside = c.length > 0; }
                 if (atTag.length) c = atTag;                                        // a tagged base carries it: mined there
                 else { const withBase = c.filter(x => x.sys.sb > 0); if (withBase.length) c = withBase; else noBase = c.length > 0; }
                 if (!c.length) { missing.push(r); return; }
-                rows.push({ raw: r, cands: c, pinned: atTag.length > 0, noBase });
+                rows.push({ raw: r, cands: c, pinned: atTag.length > 0, noBase, outside });
             });
             const closer = (a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d : b.richness - a.richness || a.sys.name.localeCompare(b.sys.name) || (a.sysKey < b.sysKey ? -1 : 1));
             const richer = (a, b) => (b.richness - a.richness || (Math.abs(a.d - b.d) > EPS ? a.d - b.d : 0) || a.sys.name.localeCompare(b.sys.name) || (a.sysKey < b.sysKey ? -1 : 1));
@@ -88,12 +95,13 @@
                 tagged.forEach(k => { const sys = this.G.byKey.get(k), n = this.near(k, origins); by.set(k, { sysKey: k, name: sys.name, sb: sys.sb, d: n.d, origin: n.origin, tagged: true, raws: [] }); });
                 picks.forEach(({ row, c }) => {
                     const b = by.get(c.sysKey) || by.set(c.sysKey, { sysKey: c.sysKey, name: c.sys.name, sb: c.sys.sb, d: c.d, origin: c.origin, tagged: false, raws: [] }).get(c.sysKey);
-                    b.raws.push({ name: row.raw.name, id: row.raw.id, need: row.raw.need, richness: c.richness, body: c.body, belt: c.body.cat === 3, bodies: c.bodies, noBase: row.noBase });
+                    b.raws.push({ name: row.raw.name, id: row.raw.id, need: row.raw.need, richness: c.richness, body: c.body, belt: c.body.cat === 3, bodies: c.bodies, noBase: row.noBase, outside: row.outside });
                 });
                 const bases = Array.from(by.values()).sort((a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d : a.name.localeCompare(b.name)));
                 bases.forEach(b => b.raws.sort((x, y) => x.name.localeCompare(y.name)));
+                bases.forEach(b => { b.buy = b.raws.some(x => x.outside) ? 'outside' : (b.raws.length && typeof o.held === 'function' && o.held(b.sysKey) === false ? 'unheld' : null); });
                 const used = bases.filter(b => b.raws.length), n = picks.length;
-                return Object.assign({ key, bases, count: used.length, dist: used.reduce((a, b) => a + b.d, 0), far: used.reduce((a, b) => Math.max(a, b.d), 0),
+                return Object.assign({ key, bases, buy: used.reduce((a, b) => a + (b.buy ? b.raws.length : 0), 0), count: used.length, dist: used.reduce((a, b) => a + b.d, 0), far: used.reduce((a, b) => Math.max(a, b.d), 0),
                     rich: n ? picks.reduce((a, p) => a + p.c.richness, 0) / n : 0, proven: true }, extra || {});
             };
             const A = build('A', pick(closer)), B = build('B', pick(richer));
