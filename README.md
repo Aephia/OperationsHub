@@ -839,7 +839,9 @@ configuration calculator. Four tabs, everything always visible, no Chart.js, no 
   mined there in all three plans; only the rest is planned). Your asset systems are ranked by their mean distance
   to the bill's raws and the best placed one is marked. Two switches: mined with **ships** (any body, belts
   included) or **claim stakes** (planets a Tier 1 extractor kit for the raw stands on, a kit your faction may
-  run), and where (low-risk zone only / low + medium risk). **A location is inside the faction's space** (owner
+  run), and where (low-risk zone only / low + medium risk). Under claim stakes a raw no stake can mine (no
+  extractor kit exists for it: Zinc Ore and the other ship-only raws) is planned for a ship in the same space and
+  its line says **no claim stake mines it: by ship**; it is not sent outside the faction's space. **A location is inside the faction's space** (owner
   rule 2026-12-08): your faction's when you measure from the CSS or your own assets, plus the faction's whose
   space any other measure-from system lies in. A base that faction does not hold in the latest C4 Live read
   (the chain's `systems[].f`), and a raw found only outside its space, still gets its location and its number on

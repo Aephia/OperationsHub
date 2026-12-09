@@ -15,6 +15,11 @@
 //            rest is planned. A tagged base skips the zone filter and the starbase rule (the player chose it)
 //   method   'ships' (any body, belts included) or 'stakes' (a planet a Tier 1 extractor kit for the raw stands on;
 //            with o.faction, a kit locked to another faction does not count - the Deck's own rule, deck-store.js)
+//   byShip   o.byShip (the page passes true): under 'stakes', a raw NO stake can mine under the options (no extractor
+//            kit exists for it - Zinc, Tritium... - or the kit is another faction's) is planned by SHIP under the same
+//            options, and the raw is marked byShip: true. Without it such a raw fell to the fallback below and was
+//            sent to a rival's space while the faction's own space had it (owner report 2026-12-08: Ground Plate's
+//            Zinc Ore at Prisma for Ustur)
 //   fallback o.fallback(planet): where a raw has NO location under the options, the bodies this accepts are used
 //            instead (any body, no zone filter) and the raw is marked outside: true. The page passes "outside the
 //            faction's space" (owner rule 2026-12-08: such a raw is bought on the Galactic Marketplace, and its
@@ -82,7 +87,9 @@
             const opt = Object.assign({}, o, { tagged, origins });
             const rows = [], missing = [];
             (raws || []).forEach(r => {
-                let c = this.candidates(r.id, opt);
+                let c = this.candidates(r.id, opt), byShip = false;
+                // no stake can mine it under the options (no kit: Zinc; a kit locked to a rival): the same space, by ship
+                if (!c.length && o.byShip && o.method === 'stakes') { c = this.candidates(r.id, Object.assign({}, opt, { method: 'ships' })); byShip = c.length > 0; }
                 const atTag = c.filter(x => x.tagged);
                 let noBase = false, outside = false;
                 if (!c.length && typeof o.fallback === 'function') { c = this.candidates(r.id, Object.assign({}, opt, { method: 'ships', allow: o.fallback, tagged: [] })); outside = c.length > 0; }
@@ -93,7 +100,7 @@
                     if (!outside && typeof o.held === 'function') { const mine = c.filter(x => o.held(x.sysKey) !== false); if (mine.length) c = mine; }
                 }
                 if (!c.length) { missing.push(r); return; }
-                rows.push({ raw: r, cands: c, pinned: atTag.length > 0, noBase, outside });
+                rows.push({ raw: r, cands: c, pinned: atTag.length > 0, noBase, outside, byShip });
             });
             const closer = (a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d : b.richness - a.richness || a.sys.name.localeCompare(b.sys.name) || (a.sysKey < b.sysKey ? -1 : 1));
             const richer = (a, b) => (b.richness - a.richness || (Math.abs(a.d - b.d) > EPS ? a.d - b.d : 0) || a.sys.name.localeCompare(b.sys.name) || (a.sysKey < b.sysKey ? -1 : 1));
@@ -103,7 +110,7 @@
                 tagged.forEach(k => { const sys = this.G.byKey.get(k), n = this.near(k, origins); by.set(k, { sysKey: k, name: sys.name, sb: sys.sb, d: n.d, origin: n.origin, tagged: true, raws: [] }); });
                 picks.forEach(({ row, c }) => {
                     const b = by.get(c.sysKey) || by.set(c.sysKey, { sysKey: c.sysKey, name: c.sys.name, sb: c.sys.sb, d: c.d, origin: c.origin, tagged: false, raws: [] }).get(c.sysKey);
-                    b.raws.push({ name: row.raw.name, id: row.raw.id, need: row.raw.need, richness: c.richness, body: c.body, belt: c.body.cat === 3, bodies: c.bodies, noBase: row.noBase, outside: row.outside });
+                    b.raws.push({ name: row.raw.name, id: row.raw.id, need: row.raw.need, richness: c.richness, body: c.body, belt: c.body.cat === 3, bodies: c.bodies, noBase: row.noBase, outside: row.outside, byShip: row.byShip });
                 });
                 const bases = Array.from(by.values()).sort((a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d : a.name.localeCompare(b.name)));
                 bases.forEach(b => b.raws.sort((x, y) => x.name.localeCompare(y.name)));

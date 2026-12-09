@@ -124,6 +124,8 @@
             const key = JSON.stringify([this.items, this.method, this.zone, this.origins(), this.must, Store.s.faction, Array.from(T), ch ? this.c4.latest.generatedAt || 1 : 0]);
             if (this.memo && this.memo.key === key) return this.memo.R;
             const b = this.bill(), o = { method: this.method, allow: this.allow(), origins: this.origins(), tagged: this.must, faction: Store.s.faction, budgetMs: 250,
+                // under claim stakes, a raw no stake can mine (no kit: Zinc) is planned by ship in the same space
+                byShip: true,
                 // a raw with no location in the faction's space: its location outside is shown, marked "buy"
                 fallback: p => { const s = this.G.byKey.get(p.sysKey); return !!s && !T.has(s.terr); },
                 // held by one of those factions in the latest C4 Live read? null when there is no read
@@ -176,7 +178,7 @@
             const R = this.last, p = R.res.plans[key], P = PLAN[key], many = R.res.origins.length > 1;
             const head = `${P.title} - ${P.name.toLowerCase()} | ${this.items.map(it => { const r = this.ctx.rc.byId.get(it.id); return `${recipeLabel(r)} x${it.qty}`; }).join(', ')}`;
             const sub = `${plural(p.count, 'base')}, ${plural(R.res.raws.length, 'raw')} | ${this.method === 'stakes' ? 'claim stakes' : 'ships'} | measured from ${this.fromText()}${R.res.tagged.length ? ` | must use: ${R.res.tagged.map(k => this.sysLabel(k)).join(', ')}` : ''}`;
-            const lines = p.bases.filter(b => b.raws.length).map((b, i) => `${i + 1}. ${b.name} (starbase ${b.sb || 'none'}, ${au(b.d)} AU${many && b.origin ? ' from ' + this.sysLabel(b.origin) : ''}${b.tagged ? ', must use' : ''}${b.buy ? `, ${this.buyText(b).toUpperCase()}` : ''}): ${b.raws.map(r => `${r.name} x${num(r.richness)}`).join(', ')}`);
+            const lines = p.bases.filter(b => b.raws.length).map((b, i) => `${i + 1}. ${b.name} (starbase ${b.sb || 'none'}, ${au(b.d)} AU${many && b.origin ? ' from ' + this.sysLabel(b.origin) : ''}${b.tagged ? ', must use' : ''}${b.buy ? `, ${this.buyText(b).toUpperCase()}` : ''}): ${b.raws.map(r => `${r.name} x${num(r.richness)}${r.byShip ? ' (by ship)' : ''}`).join(', ')}`);
             const miss = R.res.missing.length ? [`No location under these settings: ${R.res.missing.map(r => r.name).join(', ')}`] : [];
             return [head, sub].concat(lines, miss).join('\n');
         }
@@ -284,7 +286,7 @@
             const bases = used.map((b, i) => `<li class="lg-base${b.tagged ? ' tag' : ''}${b.buy ? ' buy' : ''}">
                     <div class="lg-base-h"><i>${i + 1}</i><b>${esc(b.name)}</b><span>${b.sb ? 'starbase ' + b.sb : '<em class="warn">no starbase</em>'} · ${au(b.d)} AU${many && b.origin ? ' from ' + esc(this.sysLabel(b.origin)) : ''} · ${zone(b)}${b.tagged ? ' · <em class="tagm">must use</em>' : ''}</span></div>
                     ${b.buy ? `<p class="lg-buy">${esc(this.buyText(b))}</p>` : ''}
-                    <ul>${b.raws.map(r => `<li><b>${esc(r.name)}</b><span class="rk" title="The richest deposit of it in this system">×${num(r.richness)}</span><small>${esc(r.body.name)}${r.belt ? ' · belt' : ''}${r.bodies > 1 ? ` · ${r.bodies} bodies here` : ''}${r.noBase ? ' · no starbase system carries it' : ''}</small></li>`).join('')}</ul>
+                    <ul>${b.raws.map(r => `<li><b>${esc(r.name)}</b><span class="rk" title="The richest deposit of it in this system">×${num(r.richness)}</span><small>${esc(r.body.name)}${r.belt ? ' · belt' : ''}${r.bodies > 1 ? ` · ${r.bodies} bodies here` : ''}${r.noBase ? ' · no starbase system carries it' : ''}${r.byShip ? ' · <b class="lg-byship" title="No claim stake can mine this raw under these settings (no extractor kit for it), so it is planned for a mining ship">no claim stake mines it: by ship</b>' : ''}</small></li>`).join('')}</ul>
                 </li>`).join('');
             const idleNote = idle.length ? `<p class="rx-note">Must use, but nothing of this bill is there under these settings: ${idle.map(b => esc(b.name)).join(', ')}.</p>` : '';
             const proven = key === 'C' && !p.proven ? '<p class="rx-note warn">The search for a smaller set stopped at its limit: this is the smallest set found, not a proven minimum.</p>' : '';

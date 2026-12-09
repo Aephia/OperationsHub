@@ -114,6 +114,10 @@ const FACTIONS = ['mud', 'oni', 'ustur'];
 const zoneAllow = f => p => !(p.zone.risk === 'low' && p.zone.faction !== f);   // a rival's low-risk zone is refused
 
 const NAMES = {
+    byShip: '[8] byShip: under stakes a raw no stake can mine sits at one of my ship locations (plan A: the nearest), marked byShip',
+    byShipSame: '[8] byShip: a raw a stake can mine is not marked, and plans A and B place it exactly as without the option',
+    byShipOff: '[8] byShip: without the option such a raw is missing; with it, a raw with no ship location either is still missing',
+    byShipCtl: '[8] control: Zinc Ore has no stake location and has ship locations, for every faction',
     bills: '[0] the bills are real: every named recipe found, Power Regulation Module, a bill of 20+ raws, a single-raw bill, 8 or more in all',
     depo: '[0] every raw of every bill has a deposit somewhere in se.planets (the slug join works)',
     missing: '[1] missing = exactly the raws with no candidate, and none of them is in a plan',
@@ -413,6 +417,26 @@ function run(L, quiet) {
         notes.push('faction kits: ' + locked.length + ' raws have a faction-tagged Tier 1 kit; (raw, faction, bill) cases narrowed by o.faction: ' + narrowed + ', emptied: ' + emptied + ', owner-placed controls: ' + ownerPlaced);
     });
 
+    // [8] o.byShip (2026-12-08): under stakes a raw no stake can mine is planned by ship under the same options
+    FACTIONS.forEach(f => {
+        // budgetMs: plan C's minimum is not what is checked here (93 raws would search to the node limit on every run)
+        const o = { method: 'stakes', origins: [css[f]], allow: zoneAllow(f), faction: f, budgetMs: 40 }, ships = Object.assign({}, o, { method: 'ships' });
+        const off = L.plan(ALL_RAWS, o), on = L.plan(ALL_RAWS, Object.assign({ byShip: true }, o));
+        const at = (res, k, id) => { let hit = null; res.plans[k].bases.forEach(b => b.raws.forEach(r => { if (r.id === id) hit = { b, r }; })); return hit; };
+        let moved = 0;
+        ALL_RAWS.forEach(r => {
+            const st = myCands(r.id, o).list, sh = myCands(r.id, ships).list, label = f + ' / ' + r.name;
+            if (st.length) { 'ABC'.split('').forEach(k => { const a = at(on, k, r.id), b = at(off, k, r.id); t(NAMES.byShipSame, !!a && !!b && a.r.byShip === false && (k === 'C' || (a.b.sysKey === b.b.sysKey && a.r.body === b.r.body)), label + ' plan ' + k); }); return; }
+            t(NAMES.byShipOff, off.missing.some(m => m.id === r.id), label + ': without the option it should be missing');
+            if (!sh.length) { t(NAMES.byShipOff, on.missing.some(m => m.id === r.id), label + ': no ship location either, should be missing'); return; }
+            moved++;
+            const dMin = Math.min(...sh.map(c => c.d)), a = at(on, 'A', r.id);
+            t(NAMES.byShip, !!a && a.r.byShip === true && close(a.b.d, dMin) && sh.some(c => c.key === a.b.sysKey), () => label + ': plan A at ' + (a && a.b.name) + ' d ' + (a && a.b.d) + ', expected my nearest ship location at ' + dMin);
+            'BC'.split('').forEach(k => { const x = at(on, k, r.id); t(NAMES.byShip, !!x && x.r.byShip === true && sh.some(c => c.key === x.b.sysKey), label + ' plan ' + k); });
+        });
+        t(NAMES.byShipCtl, moved > 0 && ALL_RAWS.some(r => r.id === 'zinc-ore' && !myCands(r.id, o).list.length && myCands(r.id, ships).list.length), f + ': raws planned by ship ' + moved);
+    });
+
     t(NAMES.beltCtl, beltSeen > 0, 'no ships plan ever chose a belt: the no-belt check under stakes would be blind');
     t(NAMES.Cproven, unproven === 0, unproven + ' plan(s) C came back unproven');
     notes.push('plan() calls verified: ' + plansRun + ', belt placements seen under ships: ' + beltSeen);
@@ -432,6 +456,9 @@ base.notes.forEach(x => console.log('  note  ' + x));
 let failed = base.fails.length;
 console.log('mutants');
 const MUTANTS = [
+    ['byShip ignored (a kit-less raw under stakes not planned by ship)', "if (!c.length && o.byShip && o.method === 'stakes') {", "if (false) {"],
+    ['byShip never marked', "byShip = c.length > 0; }", "byShip = false; }"],
+    ['byShip applied without the option', "if (!c.length && o.byShip && o.method === 'stakes') {", "if (!c.length && o.method === 'stakes') {"],
     ['plan A picks the farthest base', "const closer = (a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d :", "const closer = (a, b) => (Math.abs(a.d - b.d) > EPS ? b.d - a.d :"],
     ['plan A ignores richness on a distance tie', "const closer = (a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d : b.richness - a.richness ||", "const closer = (a, b) => (Math.abs(a.d - b.d) > EPS ? a.d - b.d : a.richness - b.richness ||"],
     ['plan B picks the poorest base', "const richer = (a, b) => (b.richness - a.richness ||", "const richer = (a, b) => (a.richness - b.richness ||"],
