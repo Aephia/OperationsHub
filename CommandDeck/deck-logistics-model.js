@@ -19,7 +19,11 @@
 //            instead (any body, no zone filter) and the raw is marked outside: true. The page passes "outside the
 //            faction's space" (owner rule 2026-12-08: such a raw is bought on the Galactic Marketplace, and its
 //            location is still shown)
-//   held     o.held(sysKey) -> true / false / null (not known). A base with a raw marked outside has buy: 'outside';
+//   held     o.held(sysKey) -> true / false / null (not known). HELD BASES COME FIRST (owner rule 2026-12-08: "always
+//            prioritize conquered starbases first, then if not available recommend other faction"): a raw that any
+//            base not known to be unheld carries is planned among those bases only, in all three plans; only a raw
+//            none of them carries goes to an unheld base, and only a raw the space lacks goes outside (fallback).
+//            A base with a raw marked outside has buy: 'outside';
 //            else a base held() says false for has buy: 'unheld'; else buy: null. plan.buy counts the raws at such bases
 // Distance is the map's (system to system, the same unit as Galaxy.dist). Nothing here is a yield or a travel time.
 (function () {
@@ -83,7 +87,11 @@
                 let noBase = false, outside = false;
                 if (!c.length && typeof o.fallback === 'function') { c = this.candidates(r.id, Object.assign({}, opt, { method: 'ships', allow: o.fallback, tagged: [] })); outside = c.length > 0; }
                 if (atTag.length) c = atTag;                                        // a tagged base carries it: mined there
-                else { const withBase = c.filter(x => x.sys.sb > 0); if (withBase.length) c = withBase; else noBase = c.length > 0; }
+                else {
+                    const withBase = c.filter(x => x.sys.sb > 0); if (withBase.length) c = withBase; else noBase = c.length > 0;
+                    // held bases first: among them only, when any carries the raw
+                    if (!outside && typeof o.held === 'function') { const mine = c.filter(x => o.held(x.sysKey) !== false); if (mine.length) c = mine; }
+                }
                 if (!c.length) { missing.push(r); return; }
                 rows.push({ raw: r, cands: c, pinned: atTag.length > 0, noBase, outside });
             });
