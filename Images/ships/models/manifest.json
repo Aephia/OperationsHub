@@ -2,84 +2,84 @@
  "Fimbul Airbike": {
   "file": "fimbul-airbike.glb",
   "tris": 13132,
-  "bytes": 357052,
+  "bytes": 317304,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/Classic/Airbike/XXS_FBL_Airbike_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
    [
-    0.39286,
-    -0.20443,
-    1.57442
+    0.39291,
+    -0.20445,
+    1.57462
    ],
    [
-    -0.39286,
-    -0.20443,
-    1.57442
+    -0.39291,
+    -0.20445,
+    1.57462
    ]
   ]
  },
  "Fimbul ECOS Unibomba": {
   "file": "fimbul-ecos-unibomba.glb",
   "tris": 13288,
-  "bytes": 374156,
+  "bytes": 327572,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/ECOS/Unibomba/XXS_FBL_Unibomba_LowRes.fbx"
  },
  "Opal Jet": {
   "file": "opal-jet.glb",
   "tris": 10506,
-  "bytes": 338084,
+  "bytes": 308060,
   "source": "RawAssets/ShipsModels/Opal/Opal/Jet/XXS_OPL_Jet_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
    [
     0.0,
-    -1.48731,
-    7.67002
+    -1.48767,
+    7.67186
    ]
   ]
  },
  "Pearce X4": {
   "file": "pearce-x4.glb",
   "tris": 8153,
-  "bytes": 322096,
+  "bytes": 278996,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/X4/XSM_PRC_X4_Light_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
    [
-    0.50738,
-    -0.03709,
-    0.71953
+    0.50748,
+    -0.0371,
+    0.71968
    ],
    [
-    -0.50738,
-    -0.03709,
-    0.71953
+    -0.50748,
+    -0.0371,
+    0.71968
    ]
   ]
  },
  "VZUS solos": {
   "file": "vzus-solos.glb",
   "tris": 10395,
-  "bytes": 345852,
+  "bytes": 300604,
   "source": "RawAssets/ShipsModels/VZUS/VZUS/Solos/XXS_VUS_Solos_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
    [
-    -0.17399,
-    0.09099,
-    2.77977
+    -0.17401,
+    0.091,
+    2.78013
    ],
    [
-    0.17299,
-    0.09099,
-    2.77977
+    0.17301,
+    0.091,
+    2.78013
    ]
   ]
  },
  "Calico Scud": {
   "file": "calico-scud.glb",
   "tris": 21072,
-  "bytes": 408712,
+  "bytes": 639136,
   "source": "RawAssets/ShipsModels/Calico/Calico/Scud/XSM_CLC_Scud_LowRes.fbx",
   "mounts": [
    [
@@ -92,20 +92,20 @@
  "Fimbul Lowbie": {
   "file": "fimbul-lowbie.glb",
   "tris": 20241,
-  "bytes": 335848,
+  "bytes": 475388,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/Classic/Lowbie/XSM_FBL_Lowbie_LowRes.fbx",
   "sternHint": "-z"
  },
  "Ogrika Niruch": {
   "file": "ogrika-niruch.glb",
   "tris": 19967,
-  "bytes": 304996,
+  "bytes": 427908,
   "source": "RawAssets/ShipsModels/Ogrika/Ogrika/Niruch/XS_Niruch_LowRes.fbx"
  },
  "Opal Jetjet": {
   "file": "opal-jetjet.glb",
   "tris": 8722,
-  "bytes": 286788,
+  "bytes": 365016,
   "source": "RawAssets/ShipsModels/Opal/Opal/JetJet/XSM_OPL_JetJet_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -124,7 +124,7 @@
  "Pearce X5": {
   "file": "pearce-x5.glb",
   "tris": 23594,
-  "bytes": 468160,
+  "bytes": 682996,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/X5/XSM_PRC_X5_LowRes.fbx",
   "mounts": [
    [
@@ -152,14 +152,14 @@
  "Armstrong IMP Tip": {
   "file": "armstrong-imp-tip.glb",
   "tris": 25015,
-  "bytes": 687180,
+  "bytes": 1047580,
   "source": "RawAssets/ShipsModels/Armstrong/Armstrong/IMP Tip/ARM_IMP_TIP_LowRes.fbx",
   "sternHint": "-x"
  },
  "Busan Thrill of Life": {
   "file": "busan-thrill-of-life.glb",
   "tris": 24892,
-  "bytes": 510364,
+  "bytes": 763348,
   "source": "RawAssets/ShipsModels/Busan/Busan/ThrillOfLife/SML_BSN_ThrillOfLife_LowRes.fbx",
   "mounts": [
    [
@@ -177,7 +177,7 @@
  "Calico Medtech": {
   "file": "calico-medtech.glb",
   "tris": 21358,
-  "bytes": 405532,
+  "bytes": 621124,
   "source": "RawAssets/ShipsModels/Calico/Calico/MedTech/SML_CLC_MedTech_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -191,7 +191,7 @@
  "Ogrika Mik": {
   "file": "ogrika-mik.glb",
   "tris": 19025,
-  "bytes": 336356,
+  "bytes": 482816,
   "source": "RawAssets/ShipsModels/Ogrika/Ogrika/Mik/SML_OKA_Mik_LowRes.fbx",
   "mounts": [
    [
@@ -204,7 +204,7 @@
  "Opal Rayfam": {
   "file": "opal-rayfam.glb",
   "tris": 15708,
-  "bytes": 258368,
+  "bytes": 373132,
   "source": "RawAssets/ShipsModels/Opal/Opal/Rayfam/SML_OPL_Rayfam_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -223,20 +223,20 @@
  "Pearce X6": {
   "file": "pearce-x6.glb",
   "tris": 27598,
-  "bytes": 457148,
+  "bytes": 655360,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/X6/SML_PRC_X6_LowRes.fbx"
  },
  "Rainbow Chi": {
   "file": "rainbow-chi.glb",
   "tris": 1498,
-  "bytes": 49168,
+  "bytes": 62312,
   "source": "RawAssets/ShipsModels/Rainbow/Rainbow/Chi/SML_RBW_Chi_LowRes.fbx",
   "sternHint": "-z"
  },
  "Tufa Feist": {
   "file": "tufa-feist.glb",
   "tris": 17264,
-  "bytes": 282904,
+  "bytes": 401844,
   "source": "RawAssets/ShipsModels/Tufa/Tufa/Feist/SML_TFA_Feist_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -260,13 +260,13 @@
  "VZUS ambwe": {
   "file": "vzus-ambwe.glb",
   "tris": 11631,
-  "bytes": 250620,
+  "bytes": 380416,
   "source": "RawAssets/ShipsModels/VZUS/VZUS/Ambwe/SML_VUS_Ambwe_LowRes.fbx"
  },
  "Calico ATS Enforcer": {
   "file": "calico-ats-enforcer.glb",
   "tris": 24863,
-  "bytes": 491468,
+  "bytes": 752732,
   "source": "RawAssets/ShipsModels/Calico/Calico/Enforcer/MED_CLC_Enforcer_LowRes.fbx",
   "mounts": [
    [
@@ -289,7 +289,7 @@
  "Calico Compakt Hero": {
   "file": "calico-compakt-hero.glb",
   "tris": 19988,
-  "bytes": 387396,
+  "bytes": 606928,
   "source": "RawAssets/ShipsModels/Calico/Calico/CompaktHero/MED_CLC_CompaktHero_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -308,7 +308,7 @@
  "Calico Evac": {
   "file": "calico-evac.glb",
   "tris": 32274,
-  "bytes": 622832,
+  "bytes": 950316,
   "source": "RawAssets/ShipsModels/Calico/Calico/Evac/MED_CLC_Evac_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -327,7 +327,7 @@
  "Fimbul BYOS Packlite": {
   "file": "fimbul-byos-packlite.glb",
   "tris": 21721,
-  "bytes": 390052,
+  "bytes": 568748,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/BYOS/Packlite/MED_FBL_Packlite_LowRes.fbx",
   "mounts": [
    [
@@ -345,7 +345,7 @@
  "Fimbul Mamba EX": {
   "file": "fimbul-mamba-ex.glb",
   "tris": 27622,
-  "bytes": 545268,
+  "bytes": 809564,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/Classic/Mamba/MED_FBL_Mamba_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -364,7 +364,7 @@
  "Fimbul Mamba": {
   "file": "fimbul-mamba-ex.glb",
   "tris": 27622,
-  "bytes": 545268,
+  "bytes": 809564,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/Classic/Mamba/MED_FBL_Mamba_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -383,7 +383,7 @@
  "Ogrika Tursic": {
   "file": "ogrika-tursic.glb",
   "tris": 21825,
-  "bytes": 406704,
+  "bytes": 599940,
   "source": "RawAssets/ShipsModels/Ogrika/Ogrika/Tursic/MED_OKA_Tursic_LowRes.fbx",
   "mounts": [
    [
@@ -396,26 +396,26 @@
  "Pearce F4": {
   "file": "pearce-f4.glb",
   "tris": 10756,
-  "bytes": 385924,
+  "bytes": 343896,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/F4/MED_PRC_F4_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
    [
-    8.23499,
-    -2.4395,
-    11.78249
+    8.23467,
+    -2.4394,
+    11.78203
    ],
    [
-    -8.28099,
-    -2.4395,
-    11.78249
+    -8.28067,
+    -2.4394,
+    11.78203
    ]
   ]
  },
  "Rainbow Om": {
   "file": "rainbow-om.glb",
   "tris": 5592,
-  "bytes": 210424,
+  "bytes": 274948,
   "source": "RawAssets/ShipsModels/Rainbow/Rainbow/Om/MED_RBW_Om_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -429,7 +429,7 @@
  "VZUS opod": {
   "file": "vzus-opod.glb",
   "tris": 18143,
-  "bytes": 373868,
+  "bytes": 549024,
   "source": "RawAssets/ShipsModels/VZUS/VZUS/Opod/MED_VUS_Opod_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -443,7 +443,7 @@
  "Fimbul ECOS Greenader": {
   "file": "fimbul-ecos-greenader.glb",
   "tris": 25570,
-  "bytes": 462420,
+  "bytes": 682408,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/ECOS/Greenader/LRG_FBL_Greenader_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -467,7 +467,7 @@
  "Ogrika Sunpaa": {
   "file": "ogrika-sunpaa.glb",
   "tris": 25732,
-  "bytes": 406380,
+  "bytes": 586644,
   "source": "RawAssets/ShipsModels/Ogrika/Ogrika/Sunpaa/LRG_OKA_Sunpaa_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -481,7 +481,7 @@
  "Ogrika Thripid": {
   "file": "ogrika-thripid.glb",
   "tris": 22137,
-  "bytes": 389076,
+  "bytes": 561972,
   "source": "RawAssets/ShipsModels/Ogrika/Ogrika/Thripid/LRG_OKA_Thripid_LowRes.fbx",
   "mounts": [
    [
@@ -499,21 +499,21 @@
  "Opal Bitboat": {
   "file": "opal-bitboat.glb",
   "tris": 12320,
-  "bytes": 318088,
+  "bytes": 293488,
   "source": "RawAssets/ShipsModels/Opal/Opal/Bitboat/LRG_OPL_Bitboat_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
    [
     0.0,
-    0.918,
-    60.0
+    0.91801,
+    60.0008
    ]
   ]
  },
  "Pearce R8": {
   "file": "pearce-r8.glb",
   "tris": 20083,
-  "bytes": 401636,
+  "bytes": 598492,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/R8/LRG_PRC_R8_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -532,7 +532,7 @@
  "Rainbow Arc": {
   "file": "rainbow-arc.glb",
   "tris": 4380,
-  "bytes": 224524,
+  "bytes": 290360,
   "source": "RawAssets/ShipsModels/Rainbow/Rainbow/Arc/LRG_ RBW_Arc_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -546,7 +546,7 @@
  "Armstrong IMP": {
   "file": "armstrong-imp.glb",
   "tris": 43739,
-  "bytes": 1142012,
+  "bytes": 1726124,
   "source": "RawAssets/ShipsModels/Armstrong/Armstrong/Imp/CAP_ARM_Imp_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -575,7 +575,7 @@
  "Busan Maiden Heart": {
   "file": "busan-maiden-heart.glb",
   "tris": 26122,
-  "bytes": 553756,
+  "bytes": 871432,
   "source": "RawAssets/ShipsModels/Busan/Busan/MaidenHeart/CAP_BSN_MaidenHeart_LowRes.fbx",
   "mounts": [
    [
@@ -623,7 +623,7 @@
  "Calico Guardian": {
   "file": "calico-guardian.glb",
   "tris": 21864,
-  "bytes": 425156,
+  "bytes": 641052,
   "source": "RawAssets/ShipsModels/Calico/Calico/Guardian/CAP_CLC_Guardian_LowRes.fbx",
   "mounts": [
    [
@@ -656,13 +656,13 @@
  "Ogrika Jod Asteris": {
   "file": "ogrika-jod-asteris.glb",
   "tris": 25617,
-  "bytes": 437848,
+  "bytes": 628056,
   "source": "RawAssets/ShipsModels/Ogrika/Ogrika/Jod Asteris/CAP_OKA_JodAsteris_LowRes.fbx"
  },
  "Pearce C9": {
   "file": "pearce-c9.glb",
   "tris": 38726,
-  "bytes": 893172,
+  "bytes": 1339096,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/C9/CAP_PRC_C9_LowRes.fbx",
   "mounts": [
    [
@@ -695,7 +695,7 @@
  "Pearce D9": {
   "file": "pearce-d9.glb",
   "tris": 43292,
-  "bytes": 1103344,
+  "bytes": 1667480,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/D9/CAP_PRC_D9_LowRes.fbx",
   "mounts": [
    [
@@ -723,7 +723,7 @@
  "VZUS ballad": {
   "file": "vzus-ballad.glb",
   "tris": 23499,
-  "bytes": 475624,
+  "bytes": 701048,
   "source": "RawAssets/ShipsModels/VZUS/VZUS/Ballad/CAP_VUS_Ballad_LowRes.fbx",
   "sternHint": "-z",
   "mounts": [
@@ -747,7 +747,7 @@
  "Fimbul BYOS Tankship": {
   "file": "fimbul-byos-tankship.glb",
   "tris": 35715,
-  "bytes": 643384,
+  "bytes": 944900,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/BYOS/Tankship/CDR_FBL_Tankship_LowRes.fbx",
   "mounts": [
    [
@@ -785,13 +785,13 @@
  "Fimbul ECOS Treearrow": {
   "file": "fimbul-ecos-treearrow.glb",
   "tris": 18670,
-  "bytes": 313884,
+  "bytes": 465780,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/ECOS/Treearrow/CMD_FBL_Treearrow_LowRes.fbx"
  },
  "Pearce C11": {
   "file": "pearce-c11.glb",
   "tris": 40618,
-  "bytes": 897704,
+  "bytes": 1385912,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/C11/CAP_PRC_C11_LowRes.fbx",
   "mounts": [
    [
@@ -829,13 +829,13 @@
  "Fimbul ECOS Superphoenix": {
   "file": "fimbul-ecos-superphoenix.glb",
   "tris": 21925,
-  "bytes": 402024,
+  "bytes": 357508,
   "source": "RawAssets/ShipsModels/Fimbul/Fimbul/ECOS/Superphoenix/TTN_Superphoenix_LowRes.fbx"
  },
  "Pearce T1": {
   "file": "pearce-t1.glb",
   "tris": 23446,
-  "bytes": 651284,
+  "bytes": 989992,
   "source": "RawAssets/ShipsModels/Pearce/Pearce/T1/TTN_T1_LowRes.fbx"
  }
 }

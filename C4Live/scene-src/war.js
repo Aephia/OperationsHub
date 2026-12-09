@@ -80,6 +80,9 @@ export function createWar(env) {
     const c = SIDE[side] || SIDE.foe, a = dim ? 0.38 : 1;
     return (mats[k] = {
       hull: new THREE.MeshStandardMaterial({transparent: true, color: dim ? 0x3c4350 : 0x6c7686, metalness: 0.86, roughness: 0.38, envMapIntensity: dim ? 0.5 : 1.0, emissive: c, emissiveIntensity: dim ? 0.01 : 0.02}),
+      // a hull whose model carries its paint (COLOR_0: the Battle Arena's livery, linear) shows it, at the game
+      // material's metallic 0.8 and roughness 0.34; the grey `hull` stays for a model without paint (2026-12-08)
+      paint: new THREE.MeshStandardMaterial({transparent: true, vertexColors: true, color: dim ? 0x808890 : 0xffffff, metalness: 0.8, roughness: 0.34, envMapIntensity: dim ? 0.5 : 1.0, emissive: c, emissiveIntensity: dim ? 0.01 : 0.02}),
       glass: new THREE.MeshStandardMaterial({transparent: true, color: 0x0a1020, metalness: 0.4, roughness: 0.08, envMapIntensity: 1.6, emissive: c, emissiveIntensity: dim ? 0.15 : 0.5}),
       pad: new THREE.MeshBasicMaterial({color: c, transparent: true, opacity: 0.75 * a, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide}),
       ghost: new THREE.MeshBasicMaterial({color: c.clone().multiplyScalar(1.5), wireframe: true, transparent: true, opacity: 0.9 * a, depthWrite: false, toneMapped: false}),
@@ -109,7 +112,11 @@ export function createWar(env) {
         g.setAttribute('position', flt(src.getAttribute('position'))); if (src.getAttribute('normal')) g.setAttribute('normal', flt(src.getAttribute('normal'))); if (src.index) g.setIndex(src.index.clone());
         g.applyMatrix4(o.matrixWorld); g.translate(-ctr.x, -ctr.y, -ctr.z); g.scale(1 / span, 1 / span, 1 / span);
         if (!g.getAttribute('normal')) g.computeVertexNormals(); else g.normalizeNormals();
-        parts.push({g, role: /glass|window|canopy/i.test(nm) ? 'glass' : 'hull'});
+        const glass = /glass|window|canopy/i.test(nm), col = src.getAttribute('color');
+        // the paint: getX of a normalised attribute hands back 0..1; three leaves COLOR_0 linear, as the file has it
+        if (col && !glass) g.setAttribute('color', flt(col));
+        if (col && !glass) stats.painted = (stats.painted || 0) + 1;
+        parts.push({g, role: glass ? 'glass' : col ? 'paint' : 'hull'});
       });
       top.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
       if (!parts.length) throw new Error('no mesh');
@@ -269,7 +276,7 @@ export function createWar(env) {
     for (const p of models.values()) p.then((m) => m.parts.forEach((x) => x.g.dispose())).catch(() => {});
     for (const m of [tiles, pictures]) for (const p of m.values()) p.then((t) => t.dispose()).catch(() => {});
     for (const t of Object.values(frameTexs)) t.dispose();
-    for (const m of Object.values(mats)) for (const k of ['hull', 'glass', 'pad', 'ghost']) m[k].dispose();
+    for (const m of Object.values(mats)) for (const k of ['hull', 'paint', 'glass', 'pad', 'ghost']) m[k].dispose();
     if (built) { scene.environment = prevEnv; envRT.dispose(); scene.remove(root); scene.remove(lights); tags.remove(); for (const g of [stemGeo, ringGeo, padGeo, ghostGeo]) g.dispose(); }
   }
   const debug = () => ({ok: true, built, active: order.length > 0, selected, hover, ...stats,

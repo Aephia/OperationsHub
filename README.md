@@ -669,7 +669,12 @@ On hulls with known gun positions the weapons seat on the real guns and ride tha
 
 **Deck plan** (the fourth view button): no source model has an interior, so this is an illustrative layout and the bay says so on screen. `teardown-src/deck.js` takes real slices of the hull (a cell counts if hull is there at floor and ceiling height) and keeps the roomiest levels as decks: 1 up to size class 2, up to 2 to class 5, up to 3 from class 6. A hull with no sealed slice uses cells with hull above and below instead (labelled simplified), and one with no run of floor at all says it has no plan. Real: the outline, gun markers at the guns' true positions, and each room's number, which reads exactly as the readout. Close to real: the bridge sits as near the canopy's main cluster of glass as the floor reaches (the bow of the floor without glass), and engineering at the stern end of the lowest floor, which on some hulls is well forward of the true stern. Rough: rooms use one scale per hull and keep their place across loadouts, so a room grows with its own stat (square root, so a 16x stat does not swallow the deck) and floor nobody claims is Stores; two different rooms are only roughly comparable, because columns are coarse. Invented: which room sits next to which, plus rooms with no stat behind them such as Mess or Life support. Small hulls leave some stats out: fuel and ammo need class 2, crew class 3.
 
-Models: `Tools/landing/pack_hull_models.py` exports geometry-only GLBs from the Battle Arena's source files
+Paint (2026-12-08): each GLB also carries the hull's livery as `COLOR_0` (linear, 16-bit) - the source file's own
+corner colour attribute, the same paint the Battle Arena shows. Five hulls the game tints instead of painting
+(Lowbie, IMP Tip, Treearrow, Superphoenix, Unibomba: `TINT` in the packer) are painted by its material's rule: deck
+colour where the surface faces up, hull colour elsewhere. The C4 Live War Room draws that paint
+(`C4Live/scene-src/war.js`, material `paint`); the teardown viewer here still colours hulls its own way.
+Models: `Tools/landing/pack_hull_models.py` exports GLBs (geometry + paint) from the Battle Arena's source files
 to `Images/ships/models/` with `manifest.json` keyed by ship name; run `pack_hull_mounts.py --build` after it, because a rebuilt entry loses its mounts. The viewer source is `ShipExplorer/teardown-src/`;
 rebuild the committed bundle with `node ShipExplorer/teardown-src/build.mjs` (it uses the teardown skill's locked
 three.js install). Checks: `node Test/ship-teardown-check.js`, `node Test/ship-teardown-drive.js` (real browser), `python Tools/landing/pack_hull_mounts.py --check`.

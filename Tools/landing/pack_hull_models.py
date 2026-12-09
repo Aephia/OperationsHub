@@ -1,5 +1,8 @@
 #!/usr/bin/env python
-# pack_hull_models.py - per-ship geometry-only GLBs for the Ship Explorer teardown viewer.
+# pack_hull_models.py - per-ship GLBs (geometry + the hull's paint as COLOR_0) for the Ship Explorer teardown viewer
+# and the C4 Live War Room. The paint (2026-12-08, owner: "the same paint job we have in the ue5 game") is the
+# source file's own corner colour attribute, the one the Battle Arena carries into Unreal; the hulls the game tints
+# instead (TINT below) are painted by the same rule its material uses.
 #   python -I pack_hull_models.py --table              print record -> source for every ship record
 #   python -I pack_hull_models.py --build [--only "Calico Guardian"]   export via Blender, quantise if needed, write manifest
 #   python -I pack_hull_models.py --check              acceptance script (+ negative controls)
@@ -87,6 +90,20 @@ TABLE = {
 }
 for _i in range(6):
     TABLE['Starbase - Tier %d' % _i] = (None, 'starbase: no hull model by design')
+
+
+# Hulls the Battle Arena does NOT paint from the source's vertex colours: it sets three tint colours on the hull
+# material (MI_HullPBR_<ship>, VertexPaint 0). hull / deck are those linear values and sharp its DeckSharpness, as
+# recorded when they were set (2026-10-13); the export paints deck where the surface faces up, hull elsewhere.
+# The material's third colour (accent) falls on these hulls by a mask their UVs make arbitrary: it is not carried.
+# sharp 4 = no value was recorded for that hull.
+TINT = {
+    'Fimbul Lowbie': {'hull': [0.17, 0.016, 0.02], 'deck': [0.595, 0.581, 0.457], 'sharp': 4},
+    'Armstrong IMP Tip': {'hull': [0.03, 0.035, 0.05], 'deck': [0.60, 0.17, 0.08], 'sharp': 1},
+    'Fimbul ECOS Treearrow': {'hull': [0.05, 0.16, 0.09], 'deck': [0.08, 0.16, 0.30], 'sharp': 8},
+    'Fimbul ECOS Superphoenix': {'hull': [0.15, 0.14, 0.04], 'deck': [0.08, 0.16, 0.30], 'sharp': 8},
+    'Fimbul ECOS Unibomba': {'hull': [0.07, 0.11, 0.07], 'deck': [0.09, 0.15, 0.08], 'sharp': 4},
+}
 
 
 def records():
@@ -248,7 +265,8 @@ def glb_bbox_and_tris(path):
 # ---------------------------------------------------------------- quantisation post-step (own code, no deps)
 def quantise(src, dst):
     """positions -> int16 (non-normalised, in units of `step` via ONE uniform scale on a wrapper root node;
-    mesh nodes stay identity), normals -> int8 normalised. Indices kept. KHR_mesh_quantization declared."""
+    mesh nodes stay identity), normals -> int8 normalised, COLOR_0 -> uint16 normalised RGBA (linear paint is dark:
+    8 bits would band it). Indices kept. KHR_mesh_quantization declared."""
     js, binb = read_glb(src)
     # global bbox of positions
     allp = []
@@ -302,6 +320,19 @@ def quantise(src, dst):
                 accs.append({'bufferView': len(views) - 1, 'componentType': 5120, 'normalized': True,
                              'count': len(nr), 'type': 'VEC3'})
                 attrs['NORMAL'] = len(accs) - 1
+            if 'COLOR_0' in pr['attributes']:
+                cl, ca = accessor(js, binb, pr['attributes']['COLOR_0'])
+                div = {5123: 65535.0, 5121: 255.0}.get(ca['componentType'], 1.0) if ca.get('normalized') else 1.0
+                rawc = b''
+                for v in cl:
+                    rgba = [c / div for c in v] + ([1.0] if len(v) == 3 else [])
+                    rawc += struct.pack('<HHHH', *[max(0, min(65535, int(round(c * 65535)))) for c in rgba])
+                while len(newbin) % 4:
+                    newbin.append(0)
+                views.append({'buffer': 0, 'byteOffset': len(newbin), 'byteLength': len(rawc), 'byteStride': 8, 'target': 34962})
+                newbin.extend(rawc)
+                accs.append({'bufferView': len(views) - 1, 'componentType': 5123, 'normalized': True, 'count': len(cl), 'type': 'VEC4'})
+                attrs['COLOR_0'] = len(accs) - 1
             idx, _ = accessor(js, binb, pr['indices'])
             ctype = 5123 if len(q) < 65536 else 5125
             fmt = '<H' if ctype == 5123 else '<I'
@@ -358,8 +389,8 @@ def stern_hint(path, names):
     return ('+x' if rx > 0 else '-x') if abs(rx) >= abs(rz) else ('+z' if rz > 0 else '-z')
 
 
-def run_blender(src, out, rep):
-    cmd = [BLENDER, '-b', '-P', EXPORT, '--', src, out, rep]
+def run_blender(src, out, rep, tint=None):
+    cmd = [BLENDER, '-b', '-P', EXPORT, '--', src, out, rep, 'paint:' + json.dumps(tint) if tint else 'paint']
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
     return r.returncode, r.stdout.decode('utf-8', 'replace')
 
@@ -404,7 +435,7 @@ def cmd_build(only):
         raw = os.path.join(tmpd, fn)
         rep = os.path.join(tmpd, slug(name) + '.json')
         try:
-            rc, log = run_blender(os.path.join(SRC, p), raw, rep)
+            rc, log = run_blender(os.path.join(SRC, p), raw, rep, TINT.get(name))
         except subprocess.TimeoutExpired:
             print('FAIL (timeout)', name)
             failed.append(name)
@@ -484,8 +515,13 @@ def check_glb(path, key, ent, recs, expect_names=None):
     for m in js.get('meshes', []):
         for pr in m['primitives']:
             for a in pr['attributes']:
-                if a.startswith('TEXCOORD') or a.startswith('TANGENT') or a.startswith('JOINTS') or a.startswith('WEIGHTS') or a.startswith('COLOR'):
+                if a.startswith('TEXCOORD') or a.startswith('TANGENT') or a.startswith('JOINTS') or a.startswith('WEIGHTS') or (a.startswith('COLOR') and a != 'COLOR_0'):
                     errs.append('attribute ' + a)
+            # the paint: every primitive carries COLOR_0, one colour per vertex
+            if 'COLOR_0' not in pr['attributes']:
+                errs.append('no COLOR_0 (paint)')
+            elif 'POSITION' in pr['attributes'] and js['accessors'][pr['attributes']['COLOR_0']]['count'] != js['accessors'][pr['attributes']['POSITION']]['count']:
+                errs.append('COLOR_0 count differs from POSITION')
             if 'POSITION' not in pr['attributes']:
                 errs.append('no POSITION')
             if 'indices' in pr:
@@ -528,6 +564,22 @@ def cmd_check():
             fails += 1
             print('FAIL', key, errs)
     print('checked', len(man), 'entries, failures', fails)
+    # presence is not paint (review 2026-12-08): a file whose every vertex has ONE colour carries only the export's
+    # grey fallback - its source has no livery. Listed, not failed: Ogrika Niruch and Pearce T1 are known.
+    flat = []
+    for key, ent in sorted(man.items()):
+        try:
+            js, binb = read_glb(os.path.join(OUT, ent['file']))
+            seen = set()
+            for m in js.get('meshes', []):
+                for pr in m['primitives']:
+                    if 'COLOR_0' in pr['attributes']:
+                        seen.update(c[:3] for c in accessor(js, binb, pr['attributes']['COLOR_0'])[0])
+            if len(seen) <= 1:
+                flat.append(key)
+        except Exception:
+            pass
+    print('WARN one flat colour, no livery in the source:', ', '.join(flat) if flat else 'none')
     if sizes:
         s = sorted(sizes)
         print('total MB %.2f median KB %.0f largest KB %.0f' % (sum(s) / 1e6, s[len(s) // 2] / 1e3, s[-1] / 1e3))
@@ -554,7 +606,14 @@ def cmd_check():
     write_glb(neg3, js, binb)
     ne3 = check_glb(neg3, pos, None, recs)
     print('NEGATIVE CONTROL TEXCOORD injected:', 'FAILED AS REQUIRED %s' % ne3 if ne3 else 'DID NOT FAIL (BAD)')
-    ok = (fails == 0 and not pe and ne and ne2 and ne3)
+    # negative 4: the paint removed from one primitive
+    js, binb = read_glb(guard)
+    del js['meshes'][0]['primitives'][0]['attributes']['COLOR_0']
+    neg4 = os.path.join(SCRATCH, 'neg_nopaint.glb')
+    write_glb(neg4, js, binb)
+    ne4 = check_glb(neg4, pos, None, recs)
+    print('NEGATIVE CONTROL paint removed:', 'FAILED AS REQUIRED %s' % ne4 if ne4 else 'DID NOT FAIL (BAD)')
+    ok = (fails == 0 and not pe and ne and ne2 and ne3 and ne4)
     print('CHECK', 'PASS' if ok else 'FAIL')
     return 0 if ok else 1
 
