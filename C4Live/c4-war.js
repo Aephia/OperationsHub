@@ -309,7 +309,7 @@
     function hullsLoad() {
         if (V.hullsAsked) return V.hullsAsked;
         V.hullsAsked = fetch(MODEL_BASE + 'manifest.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-            .then(m => { const out = []; for (const k of Object.keys(m || {})) { const f = m[k] && m[k].file; if (typeof f === 'string' && /^[a-z0-9-]+\.glb$/.test(f)) out.push([k, f]); } V.hulls = out.sort((a, b) => b[0].length - a[0].length); })
+            .then(m => { const out = []; for (const k of Object.keys(m || {})) { const f = m[k] && m[k].file; if (typeof f === 'string' && /^[a-z0-9-]+\.glb$/.test(f)) out.push([k, { model: f, shipSize: m[k].shipSize }]); } V.hulls = out.sort((a, b) => b[0].length - a[0].length); })
             .catch(() => { V.hulls = []; });
         const arts = fetch(IMAGE_BASE + 'manifest.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
             .then(m => { const out = []; for (const k of Object.keys(m || {})) { const f = m[k] && (m[k].store || m[k].hero); if (typeof f === 'string' && /^[A-Za-z0-9_-]+\.webp$/.test(f)) out.push([k, f]); } V.arts = out.sort((a, b) => b[0].length - a[0].length); })
@@ -324,9 +324,9 @@
     // a fleet is shown as its flagship: the hull in 3D, or, when that ship has no model, its picture in a box (owner
     // 2026-12-07). Only a flagship with neither falls back to another hull of the fleet, then to the wire marker.
     function fleetLook(f) {
-        const m = hullOf(f.flag); if (m) return { model: m };
+        const m = hullOf(f.flag); if (m) return m;
         const a = artOf(f.flag); if (a) return { image: a };
-        const o = fleetModel(f); return o ? { model: o } : {};
+        return fleetModel(f) || {};
     }
     function fleetModel(f) {
         const m = hullOf(f.flag); if (m) return m;

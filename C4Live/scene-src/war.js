@@ -10,9 +10,16 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-const RISE_MS = 900, SHIP_LEN = 4.9, STAKE_H = 4.8, BOX_H = 2.3, STEM_BASE = 6.0, STEM_LIFT = 4.6;
+const PAD_RADIUS = 0.7, MIN_SHIP_LEN = 2 * PAD_RADIUS, MAX_SHIP_LEN = 5;
+const MIN_SHIP_SIZE = 10, MAX_SHIP_SIZE = 520, MIN_SHIP_PX = 6;
+const RISE_MS = 900, BOX_H = 2.3, STEM_BASE = 6.0, STEM_LIFT = 4.6;
 const NEAR_DIST = 3;   // closer than this the map is inside a system and draws the real fleets itself: the beacons step out
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const shipRatio = size => clamp((size - MIN_SHIP_SIZE) / (MAX_SHIP_SIZE - MIN_SHIP_SIZE), 0, 1);
+const shipLength = ratio => MIN_SHIP_LEN + (MAX_SHIP_LEN - MIN_SHIP_LEN) * ratio;
+const COMMANDER_SIZE = 225; // Fimbul BYOS Tankship, median Commander in the catalogue
+// Stake tiles are 640 x 771 with 19 transparent pixels along each side.
+const TILE_WIDTH = 602;
 const easeOut = (t) => 1 - (1 - t) ** 3;
 // beacons grow as the camera comes in and shrink as it leaves, like the map itself; the gentle exponent only keeps them
 // findable from far out (ten times closer = about five times larger on screen)
@@ -149,17 +156,25 @@ export function createWar(env) {
     const ringU = {uC: {value: M.c}, uT, uA: {value: M.a}, uSel: {value: 0}, uPh: {value: (i * 0.23) % 1}};
     const ring = new THREE.Mesh(ringGeo, new THREE.ShaderMaterial({vertexShader: UV_VS, fragmentShader: RING_FS, uniforms: ringU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending}));
     ring.scale.setScalar(3.2); ring.position.y = 0.02; ring.renderOrder = 139; g.add(ring);
-    const pad = new THREE.Mesh(padGeo, M.pad); pad.scale.setScalar(0.7); pad.renderOrder = 140; g.add(pad);
+    const pad = new THREE.Mesh(padGeo, M.pad); pad.scale.setScalar(PAD_RADIUS); pad.renderOrder = 140; g.add(pad);
     const head = new THREE.Group(); g.add(head);
     const o = {key: b.key, b, g, stem, ring, ringU, pad, head, H, top: H + 1.2, t0: still ? now - RISE_MS : now + Math.min(1500, i * 45), spin: (i * 1.7) % 6.283, ready: false, tag: null, tagHtml: '', tw: 0, th: 0, sx: 0, sy: 0, sr: 0, hx: null, hy: null, wx: b.x, wz: -b.y, vis: false, shown: false, kind: b.kind, up: 0};
     const mine = () => beacons.get(b.key) === o;
     if (b.kind === 'stake') {
       const sm = new THREE.SpriteMaterial({transparent: true, depthWrite: false, depthTest: false, opacity: 0, color: b.dim ? 0x8088a0 : 0xffffff});
-      const sp = new THREE.Sprite(sm), hgt = STAKE_H * (0.8 + 0.25 * clamp(b.size || 0, 0, 1)); sp.scale.set(hgt * 0.83, hgt, 1); sp.center.set(0.5, 0.2); sp.position.y = 0.15; sp.renderOrder = 142; head.add(sp);
-      o.top = H + hgt * 0.82; o.sprite = sp;
+      // Both grouped and individual stakes supply size as tier / 5.
+      const progress = clamp(((b.size || 0) * 5 - 1) / 4, 0, 1);
+      o.L = shipLength(progress * shipRatio(COMMANDER_SIZE));
+      const sp = new THREE.Sprite(sm);
+      sp.center.set(0.5, 0.2); sp.position.y = 0.15; sp.renderOrder = 142; head.add(sp);
+      o.sprite = sp;
       if (b.tile) loadTex(tiles, bases.tile, b.tile, 'tilesReady').then((t) => { if (!mine()) return; sm.map = t; sm.needsUpdate = true; o.ready = true; }).catch(() => {});
     } else {
-      const L = SHIP_LEN * (0.85 + 0.5 * clamp(b.size || 0, 0, 1)), pivot = new THREE.Group(); head.add(pivot); o.pivot = pivot; o.L = L;
+      // Scale the longest dimension by the individual hull's catalogue size.
+      // Older manifests have only the flagship class supplied by the fleet.
+      const ratio = Number.isFinite(b.shipSize) && b.shipSize > 0
+        ? shipRatio(b.shipSize) : 0.12 + 0.88 * clamp(b.size || 0, 0, 1);
+      const L = shipLength(ratio), pivot = new THREE.Group(); head.add(pivot); o.pivot = pivot; o.L = L;
       const ghost = new THREE.Mesh(ghostGeo, M.ghost); ghost.scale.setScalar(L * 0.4); ghost.position.y = L * 0.3; ghost.renderOrder = 141; pivot.add(ghost); o.ghost = ghost;
       o.top = H + L * 0.5;
       if (b.model) loadModel(b.model).then((m) => {
@@ -168,7 +183,7 @@ export function createWar(env) {
         for (const p of m.parts) { const me = new THREE.Mesh(p.g, M[p.role]); me.renderOrder = 141; hull.add(me); }
         if (m.long === 'x') hull.rotation.y = Math.PI / 2;
         hull.scale.setScalar(L); hull.position.y = m.h * L * 0.5 + 0.55; hull.rotation.z = 0.05;
-        pivot.remove(ghost); pivot.add(hull); o.hull = hull; o.ready = true; o.top = H + m.h * L + 1.0; o.tModel = performance.now();
+        pivot.remove(ghost); pivot.add(hull); o.hull = hull; o.heightRatio = m.h; o.ready = true; o.top = H + m.h * L + 1.0; o.tModel = performance.now();
       }).catch(() => {});
       else if (b.image) loadTex(pictures, bases.image, b.image, 'picturesReady').then((t) => {
         if (!mine()) return;
@@ -189,7 +204,7 @@ export function createWar(env) {
     o.stem.material.dispose(); o.ring.material.dispose(); o.g.traverse((q) => { if (q.isSprite) q.material.dispose(); });
     if (o.tag) o.tag.remove();
   }
-  const sig = (b) => [b.side, b.kind, b.model || '', b.image || '', b.tile || '', b.dim ? 1 : 0, (b.lift || 0).toFixed(2), (b.size || 0).toFixed(2), b.big ? 1 : 0].join('|');
+  const sig = (b) => [b.side, b.kind, b.model || '', b.shipSize, b.image || '', b.tile || '', b.dim ? 1 : 0, (b.lift || 0).toFixed(2), (b.size || 0).toFixed(2), b.big ? 1 : 0].join('|');
   // list = the beacons that should stand (null or [] clears the layer) -> how many are new
   function set(list, opt) {
     if (disposed) return 0;
@@ -235,16 +250,38 @@ export function createWar(env) {
       const ax = (o.lx / S + rx / rl * o.ox) * k0, az = (-o.ly / S + rz / rl * o.ox) * k0, ay = o.H * k0;
       const len = Math.hypot(ax, ay, az) || 0.001; o.stem.scale.set(1, len, 1); o.stem.quaternion.setFromUnitVectors(yAxis, v3.set(ax / len, ay / len, az / len));
       o.pad.position.set(ax, ay, az); o.head.position.set(ax, ay, az); o.wx = o.g.position.x + ax * S; o.wz = o.g.position.z + az * S;
-      const k = easeOut(clamp((t - 0.45) / 0.55, 0, 1)); o.head.scale.setScalar(Math.max(0.001, k)); o.pad.scale.setScalar(0.7 * Math.max(0.001, k));
+      const k = easeOut(clamp((t - 0.45) / 0.55, 0, 1)); o.head.scale.setScalar(Math.max(0.001, k)); o.pad.scale.setScalar(PAD_RADIUS * Math.max(0.001, k));
       const sel = o.key === selected || o.key === hover;
       o.ringU.uSel.value = sel ? 1 : 0; o.ring.scale.setScalar(sel ? 4.0 : 3.2);
       if (o.pivot) { o.pivot.rotation.y = o.spin + (still ? 0 : now * 0.00028); o.pivot.position.y = still ? 0 : Math.sin(now * 0.0011 + o.spin) * 0.07; if (o.ghost && o.ghost.parent) o.ghost.rotation.y = now * 0.001; }
       if (o.sprite) o.sprite.material.opacity = (o.b.dim ? 0.55 : 1) * (o.ready ? k : 0);
-      if (o.hull && o.tModel) { const a = clamp((now - o.tModel) / 500, 0, 1); o.hull.scale.setScalar(o.L * (0.6 + 0.4 * easeOut(a))); if (a >= 1) o.tModel = 0; }
-      const p = project(o.wx, o.top * S * k0, o.wz, W, H), hd = project(o.wx, (o.H + (o.top - o.H) * 0.5) * S, o.wz, W, H);
+      let centerY = (o.H + o.top) * 0.5;
+      if (o.hull || o.sprite) {
+        // Use the same minimum screen size for ships and stakes at galaxy scale.
+        const depth = -v3.set(o.wx, ay * S, o.wz).applyMatrix4(camera.matrixWorldInverse).z;
+        const pxPerUnit = H * camera.projectionMatrix.elements[5] * S / (2 * Math.max(depth, 0.01));
+        const length = Math.min(MAX_SHIP_LEN, Math.max(o.L, MIN_SHIP_PX / pxPerUnit));
+        let span = length;
+        if (o.sprite) {
+          const height = span * 771 / TILE_WIDTH;
+          o.sprite.scale.set(span * 640 / TILE_WIDTH, height, 1);
+          centerY = ay + k * (0.15 + height * 0.3);
+          o.top = o.H + 0.15 + height * 0.8;
+        } else {
+          const a = o.tModel ? clamp((now - o.tModel) / 500, 0, 1) : 1;
+          if (a >= 1) o.tModel = 0;
+          span = MIN_SHIP_LEN + (length - MIN_SHIP_LEN) * (0.6 + 0.4 * easeOut(a));
+          o.hull.scale.setScalar(span);
+          o.hull.position.y = 0.55 + o.heightRatio * span * 0.5;
+          centerY = ay + k * (o.hull.position.y + o.pivot.position.y);
+          o.top = o.H + o.heightRatio * span + 1;
+        }
+        o.spanPx = span * pxPerUnit * k;
+      }
+      const p = project(o.wx, o.top * S * k0, o.wz, W, H), hd = project(o.wx, centerY * S, o.wz, W, H);
       o.vis = !!p && t > 0.6 && p[0] > 4 && p[0] < W - 4 && p[1] > 0 && p[1] < H + 60 && !env.covered(p[0], Math.min(p[1], H - 2));
       if (p) { o.sx = p[0]; o.sy = p[1]; }
-      if (hd) { o.hx = hd[0]; o.hy = hd[1]; o.sr = Math.max(22, Math.abs(p ? p[1] - hd[1] : 0) * 1.35); } else o.hx = null;
+      if (hd) { o.hx = hd[0]; o.hy = hd[1]; o.sr = (o.hull || o.sprite) ? Math.max(13, o.spanPx * 0.55) : Math.max(22, Math.abs(p ? p[1] - hd[1] : 0) * 1.35); } else o.hx = null;
     }
     // tags: which have room (the chosen and the hovered always, then the heaviest first); one with no room right over
     // its head may stand one or two rows higher
@@ -280,6 +317,6 @@ export function createWar(env) {
     if (built) { scene.environment = prevEnv; envRT.dispose(); scene.remove(root); scene.remove(lights); tags.remove(); for (const g of [stemGeo, ringGeo, padGeo, ghostGeo]) g.dispose(); }
   }
   const debug = () => ({ok: true, built, active: order.length > 0, selected, hover, ...stats,
-    beacons: order.map((o) => ({key: o.key, side: o.b.side, kind: o.kind, model: o.b.model || null, image: o.b.image || null, box: !!o.box, ready: o.ready, shown: o.shown, vis: o.vis, tw: o.tw, x: Math.round(o.hx || 0), y: Math.round(o.hy || 0), tx: Math.round(o.sx), ty: Math.round(o.sy), r: Math.round(o.sr)}))});
+    beacons: order.map((o) => ({key: o.key, side: o.b.side, kind: o.kind, model: o.b.model || null, length: o.L, hullSpan: o.hull && o.hull.scale.x * o.head.scale.x, padSpan: 2 * o.pad.scale.x, spanPx: o.spanPx, image: o.b.image || null, box: !!o.box, ready: o.ready, shown: o.shown, vis: o.vis, tw: o.tw, x: Math.round(o.hx || 0), y: Math.round(o.hy || 0), tx: Math.round(o.sx), ty: Math.round(o.sy), r: Math.round(o.sr)}))});
   return {set, frame, hit, setHover, select: (k) => { selected = k && beacons.has(k) ? k : null; tagClock = 0; }, active: () => order.length > 0, debug, dispose};
 }

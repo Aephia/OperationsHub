@@ -286,12 +286,12 @@ const server = http.createServer((q, r) => {
   await close();
 
   // E. a hull with no model keeps its art and works
-  await open('Rainbow Phi'); await sleep(800);
+  await open('Fimbul BYOS Gallowspine'); await sleep(800);
   const noModel = await page.evaluate(() => ({stage: !!document.querySelector('.td-stage'), art: !!document.querySelector('.ship-modal-visual img, .ship-modal-visual .turntable, .ship-modal-noart')}));
   check('E no-model hull: no stage, art present', !noModel.stage && noModel.art, noModel);
   check('E the art hint says nothing about 3D', !/3D/.test(await page.textContent('.ship-modal-visual')));
   await page.click('[data-cfg-name="Kinetic Damage Min"]');
-  check('E no-model hull: buttons drive the fit list', (await page.textContent('.fit-list')).includes('51'));
+  check('E no-model hull: buttons drive the fit list', (await page.textContent('.fit-list')).includes('29'));
   await close();
 
   // G. a starbase has nothing to configure and raises nothing
@@ -321,9 +321,26 @@ const server = http.createServer((q, r) => {
     await open(name);
     try { await live(); } catch (e) { bad.push(name + ': not live'); await close(); continue; }
     d = await dbg();
+    const painted = await page.evaluate(() => {
+      const t = window.shipExplorer._teardown;
+      const meshes = [...t.pieces, ...t.parts].map(p => p.group.children.find(o => o.material === (p.solid || t.partMats.solid)));
+      return meshes.every(o => o && o.material.vertexColors && o.geometry.attributes.color?.count === o.geometry.attributes.position.count)
+        && meshes.some(o => {
+          const colors = o.geometry.attributes.color.array;
+          return colors.some((v, j) => Math.abs(v - colors[j % 3]) > 0.001);
+        });
+    });
+    if (!painted) bad.push(name + ': missing hull paint');
     if (d.pieces !== 28) bad.push(`${name}: ${d.pieces} pieces`);
-    // hulls with no engine evidence are the ones the fallback decides: the length must end up along X
-    if (d.orient.source !== 'engines') { noEvidence++; if (d.spanX < d.spanZ * 0.75) bad.push(`${name}: ${d.orient.source} left it broadside, X ${d.spanX.toFixed(2)} Z ${d.spanZ.toFixed(2)}`); }
+    // The Pulse has swept wings spanning 9 units across a 5.58-unit fuselage.
+    // Its aft engine faces glTF -Z. Inferring the stern from the long axis turns it sideways.
+    if (name === 'Busan Pulse') {
+      if (d.orient.source !== 'hint' || d.orient.axis !== 'z' || d.orient.sign !== -1 ||
+          Math.abs(d.spanX - 5.58) > .05 || Math.abs(d.spanZ - 9) > .05) bad.push(name + ': wings or stern misaligned');
+    } else if (d.orient.source !== 'engines') {
+      noEvidence++;
+      if (d.spanX < d.spanZ * 0.75) bad.push(`${name}: ${d.orient.source} left it broadside, X ${d.spanX.toFixed(2)} Z ${d.spanZ.toFixed(2)}`);
+    }
     if (d.engineX !== null && d.orient.source === 'engines') { viaEngine++; if (d.engineX >= 0) bad.push(`${name}: engines at x=${d.engineX.toFixed(2)} (${d.orient.axis})`); }
     const wantMounts = (manifest[name].mounts || []).length;
     if (d.mounts !== wantMounts) bad.push(`${name}: ${d.mounts} mounts, manifest ${wantMounts}`);

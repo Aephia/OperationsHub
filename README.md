@@ -673,17 +673,26 @@ fitted against the same configuration without the group, as a share of the base 
 layout, and the loadout still drives the readout. The panels are a 1600x900 design scaled to the window with their edges on its edges, so spare width or height goes to the ship; nothing scrolls from 1280x600 up. At 1100 px wide or less, or where the scaled panels would be too small
 to read, the bay stacks and scrolls instead.
 
-On hulls with known gun positions the weapons seat on the real guns and ride that hull piece as it opens, and the Weapons card's leader reaches each gun; more weapons than guns gather beside them. `Tools/landing/pack_hull_mounts.py` fits the Battle Arena's muzzle picks onto our GLBs and stores `mounts` in the manifest only if they land on the mesh and the ship turned end for end fits clearly worse (36 of 47 hulls; the rest keep a weapons rack above the ship; on hulls with no visible guns a pick is the game's nose hardpoint). `teardown-src/works.js` adds the machinery revealed by opening the hull: ribs, a few short pipe runs that cross a gap here and there as stretching hoses, tanks, pumps, valves, turbines, junction boxes. It is built from each hull's own cross-sections and seeded by the hull, and it is illustration: no number on screen reads from it.
+On hulls with known gun positions the weapons seat on the real guns and ride that hull piece as it opens, and the Weapons card's leader reaches each gun; more weapons than guns gather beside them. `Tools/landing/pack_hull_mounts.py` fits the Battle Arena's muzzle picks onto our GLBs and stores `mounts` in the manifest only if they land on the mesh and the ship turned end for end fits clearly worse (36 of 60 hulls; the rest keep a weapons rack above the ship; on hulls with no visible guns a pick is the game's nose hardpoint). `teardown-src/works.js` adds the machinery revealed by opening the hull: ribs, a few short pipe runs that cross a gap here and there as stretching hoses, tanks, pumps, valves, turbines, junction boxes. It is built from each hull's own cross-sections and seeded by the hull, and it is illustration: no number on screen reads from it.
 
 **Deck plan** (the fourth view button): no source model has an interior, so this is an illustrative layout and the bay says so on screen. `teardown-src/deck.js` takes real slices of the hull (a cell counts if hull is there at floor and ceiling height) and keeps the roomiest levels as decks: 1 up to size class 2, up to 2 to class 5, up to 3 from class 6. A hull with no sealed slice uses cells with hull above and below instead (labelled simplified), and one with no run of floor at all says it has no plan. Real: the outline, gun markers at the guns' true positions, and each room's number, which reads exactly as the readout. Close to real: the bridge sits as near the canopy's main cluster of glass as the floor reaches (the bow of the floor without glass), and engineering at the stern end of the lowest floor, which on some hulls is well forward of the true stern. Rough: rooms use one scale per hull and keep their place across loadouts, so a room grows with its own stat (square root, so a 16x stat does not swallow the deck) and floor nobody claims is Stores; two different rooms are only roughly comparable, because columns are coarse. Invented: which room sits next to which, plus rooms with no stat behind them such as Mess or Life support. Small hulls leave some stats out: fuel and ammo need class 2, crew class 3.
 
 Paint (2026-12-08): each GLB also carries the hull's livery as `COLOR_0` (linear, 16-bit) - the source file's own
-corner colour attribute, the same paint the Battle Arena shows. Five hulls the game tints instead of painting
-(Lowbie, IMP Tip, Treearrow, Superphoenix, Unibomba: `TINT` in the packer) are painted by its material's rule: deck
-colour where the surface faces up, hull colour elsewhere. The C4 Live War Room draws that paint
-(`C4Live/scene-src/war.js`, material `paint`); the teardown viewer here still colours hulls its own way.
-Models: `Tools/landing/pack_hull_models.py` exports GLBs (geometry + paint) from the Battle Arena's source files
-to `Images/ships/models/` with `manifest.json` keyed by ship name; run `pack_hull_mounts.py --build` after it, because a rebuilt entry loses its mounts. The viewer source is `ShipExplorer/teardown-src/`;
+corner colour attribute, the same paint the Battle Arena shows. Six hulls the game tints instead of painting
+(Lowbie, IMP Tip, Niruch, Treearrow, Superphoenix, Unibomba: `TINT` in the packer, re-read from the game's material
+files 2026-12-14) are painted by its material's rule: deck colour where the surface faces up, hull colour elsewhere.
+Pearce T1 carries the game's projected paint, read from the Battle Arena's `SM_Pearce_T1_VP.fbx` (`PAINT_FROM`). The C4 Live War Room and Ship Explorer use the same vertex colours. The teardown keeps them on the sectioned hull and detached parts.
+
+The shared manifest in `Images/ships/models/` covers 60 ship records. Gallowspine keeps its existing fallback.
+The 13 reviewed Blender scenes are local sources in the Battle Arena checkout under
+`RawAssets/ShipsModels/HubStudies/v3/`. The site only needs the GLBs and manifest.
+`Tools/landing/blender_export_study.py` converts the fixtures, pipes, paint and decal coverage into a single texture-free mesh per ship.
+The web materials approximate the Blender finishes. Small lettering can lose detail and lights use painted colours.
+Run `python Tools/landing/pack_hull_models.py --build --only "Rainbow Phi"` to rebuild a single ship.
+The packer also refreshes the mount data. Validate with `python Tools/landing/pack_hull_models.py --check`
+and `node Test/c4-war-hulls.js` for a browser check of 15 flagships and all five claim stake tiers.
+
+The viewer source is `ShipExplorer/teardown-src/`;
 rebuild the committed bundle with `node ShipExplorer/teardown-src/build.mjs` (it uses the teardown skill's locked
 three.js install). Checks: `node Test/ship-teardown-check.js`, `node Test/ship-teardown-drive.js` (real browser), `python Tools/landing/pack_hull_mounts.py --check`.
 

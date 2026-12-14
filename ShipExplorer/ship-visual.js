@@ -477,14 +477,14 @@
         ready: null,
         load() {
             // a failed read is not cached: one blip must not switch 3D off until the page reloads
-            if (!this.ready) this.ready = fetch(MODEL_BASE + 'manifest.json').then(r => { if (!r.ok) throw new Error('manifest ' + r.status); return r.json(); }).then(m => { this.manifest = m || {}; return this.manifest; }).catch(() => { this.ready = null; return {}; });
+            if (!this.ready) this.ready = fetch(MODEL_BASE + 'manifest.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('manifest ' + r.status); return r.json(); }).then(m => { this.manifest = m || {}; return this.manifest; }).catch(() => { this.ready = null; return {}; });
             return this.ready;
         },
         script() {
             if (window.ShipTeardown) return Promise.resolve(window.ShipTeardown);
             if (!this._script) this._script = new Promise((resolve, reject) => {
                 const s = document.createElement('script');
-                s.src = 'teardown/ship-teardown.js?v=20261101c';
+                s.src = 'teardown/ship-teardown.js?v=20261214';
                 s.onload = () => (window.ShipTeardown ? resolve(window.ShipTeardown) : reject(new Error('teardown bundle loaded without its API')));
                 s.onerror = () => { s.remove(); this._script = null; reject(new Error('teardown bundle failed to load')); };
                 document.head.appendChild(s);

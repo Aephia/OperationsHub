@@ -13,8 +13,80 @@ src, out, rep = argv[0], argv[1], argv[2]
 # 'paint:{"hull": [r,g,b], "deck": [r,g,b], "sharp": n}' paints by rule instead, for the hulls the game tints because
 # their source has no usable livery: deck colour where the surface faces up, hull colour elsewhere, blended by
 # max(normal.up, 0) ^ sharp - the game material's deck mask (M_HullPBR DeckSharpness). Colours are linear.
+# 'paint:{"from": "<path to a game *_VP.fbx>"}' carries the game's own projected paint instead (2026-12-14, Pearce T1,
+# whose source has no livery and which the game paints with a projection rather than a tint): the VP file is the same
+# hull re-exported with the paint packed in UV channels (UV2 = (R, 1-G), UV3 = (B, 0), linear). Each hub corner takes
+# the paint of the matching VP corner: same-named part with identical vertices -> by index (exact); else the nearest VP
+# vertex. The distance of every corner to its source is reported, and the export refuses past 5 % of the hull length.
 PAINT = len(argv) > 3 and argv[3].startswith('paint')
 TINT = json.loads(argv[3][6:]) if PAINT and len(argv[3]) > 6 else None
+FROM = TINT.get('from') if TINT else None
+
+
+def read_vp(path):
+    """Import the VP FBX alone and return {part name: {pos, nrm, loopv, rgb}} as plain lists (world space)."""
+    bpy.ops.wm.read_homefile(use_empty=True)
+    bpy.ops.import_scene.fbx(filepath=path)
+    bpy.context.view_layer.update()
+    res = {}
+    for o in bpy.data.objects:
+        if o.type != 'MESH':
+            continue
+        me = o.data
+        if 'UV2' not in me.uv_layers or 'UV3' not in me.uv_layers:
+            continue
+        rg, b = me.uv_layers['UV2'], me.uv_layers['UV3']
+        res[o.name] = {
+            'pos': [tuple(o.matrix_world @ v.co) for v in me.vertices],
+            'loopv': [lp.vertex_index for lp in me.loops],
+            'nrm': [tuple(n.vector) for n in me.corner_normals],
+            'rgb': [(rg.data[i].uv[0], 1.0 - rg.data[i].uv[1], b.data[i].uv[0]) for i in range(len(me.loops))],
+        }
+    return res
+
+
+VP = read_vp(FROM) if FROM else None
+VP_DIST = []   # per hub corner: distance to the nearest VP vertex (an independent measure, whatever the mode)
+
+
+def paint_from_vp(name, me, ca):
+    """Fill ca (CORNER, float) from VP; return a per-part report."""
+    from mathutils.kdtree import KDTree
+    src = VP.get(name)
+    allv = [(pn, i) for pn, p in VP.items() for i in range(len(p['pos']))]
+    kd = KDTree(len(allv))
+    for k, (pn, i) in enumerate(allv):
+        kd.insert(Vector(VP[pn]['pos'][i]), k)
+    kd.balance()
+    # corners of each VP vertex, for the nearest mode
+    corners = {}
+    for pn, p in VP.items():
+        for li, vi in enumerate(p['loopv']):
+            corners.setdefault((pn, vi), []).append(li)
+    ident = False
+    if src and len(src['pos']) == len(me.vertices) and len(src['loopv']) == len(me.loops):
+        dev = max((Vector(src['pos'][v.index]) - v.co).length for v in me.vertices)
+        same_topo = all(lp.vertex_index == src['loopv'][lp.index] for lp in me.loops)
+        ident = same_topo and dev < 1e-3
+    nrm = me.corner_normals
+    n_near = 0
+    dmax = 0.0
+    for lp in me.loops:
+        co = me.vertices[lp.vertex_index].co
+        _, k, d = kd.find(co)
+        VP_DIST.append(d)
+        if ident:
+            rgb = src['rgb'][lp.index]
+        else:
+            pn, vi = allv[k]
+            cl = corners[(pn, vi)]
+            q = VP[pn]
+            best = max(cl, key=lambda li: Vector(q['nrm'][li]).dot(nrm[lp.index].vector))
+            rgb = q['rgb'][best]
+            n_near += 1
+        ca.data[lp.index].color = (rgb[0], rgb[1], rgb[2], 1.0)
+    return {'part': name, 'mode': 'index' if ident else 'nearest', 'corners': len(me.loops), 'nearest_mode_corners': n_near,
+            'vp_part_found': bool(src)}
 
 
 def drop(n):
@@ -65,7 +137,13 @@ for o in parts:
     for ca in list(me.color_attributes):
         if ca.name != keep:
             me.color_attributes.remove(ca)
-    if PAINT and TINT and not is_vfx(o.name):
+    if PAINT and VP is not None and not is_vfx(o.name):
+        for ca in list(me.color_attributes):
+            me.color_attributes.remove(ca)
+        ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
+        mp = paint_from_vp(o.name, me, ca)
+        report.setdefault('paint_from', []).append(mp)
+    elif PAINT and TINT and 'hull' in TINT and not is_vfx(o.name):
         for ca in list(me.color_attributes):
             me.color_attributes.remove(ca)
         ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
@@ -114,6 +192,21 @@ for nm, no, me in new_objs:
 report['bbox_dims_blender_zup'] = [mx.x - mn.x, mx.y - mn.y, mx.z - mn.z]
 report['centre_shift'] = [ctr.x, ctr.y, ctr.z]
 
+if FROM:
+    length = max(report['bbox_dims_blender_zup'])
+    mean_d = sum(VP_DIST) / len(VP_DIST) if VP_DIST else float('inf')
+    max_d = max(VP_DIST) if VP_DIST else float('inf')
+    report['paint_match'] = {'hull_length': length, 'mean_dist': mean_d, 'max_dist': max_d,
+                             'mean_frac': mean_d / length, 'max_frac': max_d / length,
+                             'corners': len(VP_DIST)}
+    print('PAINT_MATCH mean %.6f max %.6f of hull length %.3f' % (mean_d / length, max_d / length, length))
+    if max_d > 0.05 * length or not VP_DIST:
+        with open(rep, 'w', encoding='utf-8') as f:
+            json.dump(report, f, indent=1)
+        if out != '-' and os.path.exists(out):
+            os.remove(out)
+        print('PAINT_REFUSED: nearest paint source is over 5 percent of the hull length away')
+        sys.exit(3)
 if out != '-':
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_yup=True, export_apply=False,
                               export_materials='NONE', export_texcoords=False, export_normals=True,

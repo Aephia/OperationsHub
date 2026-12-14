@@ -64,6 +64,18 @@ function bakeGeometry(mesh, inverseRoot) {
     for (let i = 0; i < pos.count; i++) { n[i * 3] = nor.getX(i); n[i * 3 + 1] = nor.getY(i); n[i * 3 + 2] = nor.getZ(i); }
     g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
   }
+  // Decode normalized COLOR_0 before expanding the index. All pieces need the
+  // same attribute layout for mergeGeometries, including unpainted legacy parts.
+  const paint = src.getAttribute('color'), rgb = new Float32Array(pos.count * 3);
+  const fallback = new THREE.Color('#4a5258');
+  for (let i = 0; i < pos.count; i++) {
+    if (paint) {
+      rgb[3 * i] = paint.getX(i);
+      rgb[3 * i + 1] = paint.getY(i);
+      rgb[3 * i + 2] = paint.getZ(i);
+    } else fallback.toArray(rgb, 3 * i);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
   if (src.index) g.setIndex(Array.from(src.index.array));
   g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverseRoot, mesh.matrixWorld));
   if (!nor) g.computeVertexNormals();
@@ -365,6 +377,7 @@ class Teardown {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', geo.getAttribute('position'));
       if (geo.getAttribute('normal')) g.setAttribute('normal', geo.getAttribute('normal'));
+      if (geo.hasAttribute('color')) g.setAttribute('color', geo.getAttribute('color'));
       g.setIndex(list);
       g.boundingSphere = sphere.clone();
       return g;
@@ -377,7 +390,7 @@ class Teardown {
       if (i < STATIONS - 1) planes.push(hi);
       const yp = new THREE.Plane(new THREE.Vector3(0, l ? 1 : -1, 0), 0);
       planes.push(zp, yp);
-      const solid = new THREE.MeshStandardMaterial({color: '#4a5258', metalness: 0.72, roughness: 0.5, envMapIntensity: 0.38, clippingPlanes: planes, transparent: true});
+      const solid = new THREE.MeshStandardMaterial({vertexColors: true, metalness: 0.65, roughness: 0.4, envMapIntensity: 0.72, clippingPlanes: planes, transparent: true});
       const cap = new THREE.MeshBasicMaterial({color: '#0f2430', side: THREE.BackSide, clippingPlanes: planes, transparent: true});
       cap.onBeforeCompile = capDetail;
       const xr = fresnelMat(planes);
@@ -400,7 +413,7 @@ class Teardown {
     }
     // real parts fly off whole, on their own delay and direction
     const hc = b.getCenter(new THREE.Vector3());
-    const pSolid = new THREE.MeshStandardMaterial({color: '#59626a', metalness: 0.72, roughness: 0.48, envMapIntensity: 0.4, transparent: true});
+    const pSolid = new THREE.MeshStandardMaterial({vertexColors: true, metalness: 0.65, roughness: 0.4, envMapIntensity: 0.72, transparent: true});
     const pXr = fresnelMat([]);
     this.partMats = {solid: pSolid, xr: pXr};
     partCand.forEach((p, n) => {

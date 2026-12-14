@@ -13,7 +13,10 @@ import os, sys, re, json, struct, subprocess, shutil, tempfile, math, argparse
 HUB = r'C:\Users\khawa\Desktop\OperationsHub'
 SRC = r'C:\Users\khawa\Desktop\StarAtlasBattleArena\RawAssets\ShipsModels'
 BLENDER = os.environ.get('PACK_BLENDER') or r'C:\Program Files\Blender Foundation\Blender 5.2\blender.exe'
-SCRATCH = r'C:\Users\khawa\AppData\Local\Temp\claude\team-2026-11-01\builder-hullmodels'
+# work folder for the build's raw exports and --check's negative-control files: under the system temp dir and made here
+# (it was one agent's 2026-11-01 scratch folder, and --check failed once that folder was cleaned)
+SCRATCH = os.path.join(tempfile.gettempdir(), 'hub-pack-hull-models')
+os.makedirs(SCRATCH, exist_ok=True)
 # PACK_OUT / PACK_TMP / PACK_BLENDER let tests run against a scratch copy with a faulty exporter
 OUT = os.environ.get('PACK_OUT') or os.path.join(HUB, 'Images', 'ships', 'models')
 DATA = os.path.join(HUB, 'Data', 'ships-data.json')
@@ -26,14 +29,14 @@ F = 'Fimbul/Fimbul/'
 # match by exact normalised name EXCEPT these deliberate aliases: Calico ATS Enforcer -> Enforcer, Fimbul Mamba EX ->
 # Mamba (shared with Fimbul Mamba), Pearce X4 -> the Light variant (same geometry as Dark), Armstrong IMP -> Imp.
 TABLE = {
-    'Busan Pulse': (None, 'no Pulse model in ShipsModels'),
+    'Busan Pulse': 'HubStudies/v3/Pulse.blend',
     'Fimbul Airbike': F + 'Classic/Airbike/XXS_FBL_Airbike_LowRes.fbx',
     'Fimbul ECOS Unibomba': F + 'ECOS/Unibomba/XXS_FBL_Unibomba_LowRes.fbx',
-    'Ogrika Ruch': (None, 'no Ruch model (Niruch is a different hull)'),
+    'Ogrika Ruch': 'HubStudies/v3/Ruch.blend',
     'Opal Jet': 'Opal/Opal/Jet/XXS_OPL_Jet_LowRes.fbx',
     'Pearce X4': 'Pearce/Pearce/X4/XSM_PRC_X4_Light_LowRes.fbx',
     'VZUS solos': 'VZUS/VZUS/Solos/XXS_VUS_Solos_LowRes.fbx',
-    'Calico Maxhog': (None, 'NM_/SM_XS_Maxhog ambiguous; NM is a wheeled buggy, SM is ~0 MB; contact sheet disagrees with the hero'),
+    'Calico Maxhog': 'HubStudies/v3/Maxhog.blend',
     'Calico Scud': 'Calico/Calico/Scud/XSM_CLC_Scud_LowRes.fbx',
     'Fimbul Lowbie': F + 'Classic/Lowbie/XSM_FBL_Lowbie_LowRes.fbx',
     'Ogrika Niruch': 'Ogrika/Ogrika/Niruch/XS_Niruch_LowRes.fbx',
@@ -42,28 +45,28 @@ TABLE = {
     'Armstrong IMP Tip': 'Armstrong/Armstrong/IMP Tip/ARM_IMP_TIP_LowRes.fbx',
     'Busan Thrill of Life': 'Busan/Busan/ThrillOfLife/SML_BSN_ThrillOfLife_LowRes.fbx',
     'Calico Medtech': 'Calico/Calico/MedTech/SML_CLC_MedTech_LowRes.fbx',
-    'Calico Shipit': (None, 'no Shipit model'),
-    'Fimbul BYOS Earp': (None, 'only a HighRes source exists and it exports as scattered loose parts, not a hull'),
+    'Calico Shipit': 'HubStudies/v3/Shipit.blend',
+    'Fimbul BYOS Earp': 'HubStudies/v3/Earp.blend',
     'Ogrika Mik': 'Ogrika/Ogrika/Mik/SML_OKA_Mik_LowRes.fbx',
     'Opal Rayfam': 'Opal/Opal/Rayfam/SML_OPL_Rayfam_LowRes.fbx',
-    'Pearce R6': (None, 'XSM_PRC_R6_LowRes.fbx exports the same geometry as X6; silhouette disagrees with the R6 hero'),
+    'Pearce R6': 'HubStudies/v3/R6.blend',
     'Pearce X6': 'Pearce/Pearce/X6/SML_PRC_X6_LowRes.fbx',
     'Rainbow Chi': 'Rainbow/Rainbow/Chi/SML_RBW_Chi_LowRes.fbx',
     'Tufa Feist': 'Tufa/Tufa/Feist/SML_TFA_Feist_LowRes.fbx',
     'VZUS ambwe': 'VZUS/VZUS/Ambwe/SML_VUS_Ambwe_LowRes.fbx',
-    'Armstrong IMP Tap': (None, 'only ARM_IMP_TAP_Sage.fbx: an unfinished kitbash (~75 parts named Cube/Cylinder/NASA_Saturn...), no render to verify against'),
+    'Armstrong IMP Tap': 'HubStudies/v3/IMP Tap.blend',
     'Calico ATS Enforcer': 'Calico/Calico/Enforcer/MED_CLC_Enforcer_LowRes.fbx',
     'Calico Compakt Hero': 'Calico/Calico/CompaktHero/MED_CLC_CompaktHero_LowRes.fbx',
     'Calico Evac': 'Calico/Calico/Evac/MED_CLC_Evac_LowRes.fbx',
     'Fimbul BYOS Packlite': F + 'BYOS/Packlite/MED_FBL_Packlite_LowRes.fbx',
-    'Fimbul BYOS Ranger': (None, 'no Ranger model'),
+    'Fimbul BYOS Ranger': 'HubStudies/v3/Ranger.blend',
     'Fimbul Mamba EX': F + 'Classic/Mamba/MED_FBL_Mamba_LowRes.fbx',
     'Fimbul Mamba': F + 'Classic/Mamba/MED_FBL_Mamba_LowRes.fbx',
     'Ogrika Tursic': 'Ogrika/Ogrika/Tursic/MED_OKA_Tursic_LowRes.fbx',
     'Pearce F4': 'Pearce/Pearce/F4/MED_PRC_F4_LowRes.fbx',
     'Rainbow Om': 'Rainbow/Rainbow/Om/MED_RBW_Om_LowRes.fbx',
     'VZUS opod': 'VZUS/VZUS/Opod/MED_VUS_Opod_LowRes.fbx',
-    'Fimbul BYOS Butch': (None, 'no Butch model'),
+    'Fimbul BYOS Butch': 'HubStudies/v3/Butch.blend',
     'Fimbul ECOS Greenader': F + 'ECOS/Greenader/LRG_FBL_Greenader_LowRes.fbx',
     'Ogrika Sunpaa': 'Ogrika/Ogrika/Sunpaa/LRG_OKA_Sunpaa_LowRes.fbx',
     'Ogrika Thripid': 'Ogrika/Ogrika/Thripid/LRG_OKA_Thripid_LowRes.fbx',
@@ -73,8 +76,8 @@ TABLE = {
     'Armstrong IMP': 'Armstrong/Armstrong/Imp/CAP_ARM_Imp_LowRes.fbx',
     'Busan Maiden Heart': 'Busan/Busan/MaidenHeart/CAP_BSN_MaidenHeart_LowRes.fbx',
     'Calico Guardian': 'Calico/Calico/Guardian/CAP_CLC_Guardian_LowRes.fbx',
-    'Fimbul ECOS Bombarella': (None, 'only a HighRes source exists and it exports as scattered loose parts, not a hull'),
-    'Fimbul Sledbarge': (None, 'no Sledbarge model'),
+    'Fimbul ECOS Bombarella': 'HubStudies/v3/Bombarella.blend',
+    'Fimbul Sledbarge': 'HubStudies/v3/Sledbarge.blend',
     'Ogrika Jod Asteris': 'Ogrika/Ogrika/Jod Asteris/CAP_OKA_JodAsteris_LowRes.fbx',
     'Pearce C9': 'Pearce/Pearce/C9/CAP_PRC_C9_LowRes.fbx',
     'Pearce D9': 'Pearce/Pearce/D9/CAP_PRC_D9_LowRes.fbx',
@@ -82,11 +85,11 @@ TABLE = {
     'Fimbul BYOS Tankship': F + 'BYOS/Tankship/CDR_FBL_Tankship_LowRes.fbx',
     'Fimbul ECOS Treearrow': F + 'ECOS/Treearrow/CMD_FBL_Treearrow_LowRes.fbx',
     'Pearce C11': 'Pearce/Pearce/C11/CAP_PRC_C11_LowRes.fbx',
-    'Busan The Last Stand mk. VIII': (None, 'no Last Stand model'),
+    'Busan The Last Stand mk. VIII': 'HubStudies/v3/Last Stand.blend',
     'Fimbul BYOS Gallowspine': (None, 'no Gallowspine model'),
     'Fimbul ECOS Superphoenix': F + 'ECOS/Superphoenix/TTN_Superphoenix_LowRes.fbx',
     'Pearce T1': 'Pearce/Pearce/T1/TTN_T1_LowRes.fbx',
-    'Rainbow Phi': (None, 'no Phi model'),
+    'Rainbow Phi': 'HubStudies/v3/Phi.blend',
 }
 for _i in range(6):
     TABLE['Starbase - Tier %d' % _i] = (None, 'starbase: no hull model by design')
@@ -97,12 +100,26 @@ for _i in range(6):
 # recorded when they were set (2026-10-13); the export paints deck where the surface faces up, hull elsewhere.
 # The material's third colour (accent) falls on these hulls by a mask their UVs make arbitrary: it is not carried.
 # sharp 4 = no value was recorded for that hull.
+# 2026-12-14: Ogrika Niruch, Treearrow and Unibomba were re-read from the game's own MI_HullPBR_<ship>.uasset files
+# (the game re-saved Treearrow and Unibomba on 2026-10-13 after the values here were copied, so those two moved;
+# Niruch is new: gold hull, its source FBX has no livery; its DeckSharpness could not be read, so sharp 4). Lowbie,
+# IMP Tip and Superphoenix were re-read the same day and already equal the game. No sharp value was changed.
 TINT = {
     'Fimbul Lowbie': {'hull': [0.17, 0.016, 0.02], 'deck': [0.595, 0.581, 0.457], 'sharp': 4},
     'Armstrong IMP Tip': {'hull': [0.03, 0.035, 0.05], 'deck': [0.60, 0.17, 0.08], 'sharp': 1},
-    'Fimbul ECOS Treearrow': {'hull': [0.05, 0.16, 0.09], 'deck': [0.08, 0.16, 0.30], 'sharp': 8},
+    'Fimbul ECOS Treearrow': {'hull': [0.035, 0.11, 0.06], 'deck': [0.06, 0.13, 0.26], 'sharp': 8},
     'Fimbul ECOS Superphoenix': {'hull': [0.15, 0.14, 0.04], 'deck': [0.08, 0.16, 0.30], 'sharp': 8},
-    'Fimbul ECOS Unibomba': {'hull': [0.07, 0.11, 0.07], 'deck': [0.09, 0.15, 0.08], 'sharp': 4},
+    'Fimbul ECOS Unibomba': {'hull': [0.05, 0.14, 0.05], 'deck': [0.06, 0.16, 0.05], 'sharp': 4},
+    'Ogrika Niruch': {'hull': [0.35, 0.25, 0.09], 'deck': [0.55, 0.50, 0.33], 'sharp': 4},
+}
+
+# Hulls whose source FBX has no livery and which the game does not tint either: it paints them with a projection of
+# the official art and exports that paint in the UV channels of <Battle Arena>/RawAssets/Export/<family>/SM_*_VP.fbx
+# (same hull, same part names; UV2 = (R, 1-G), UV3 = (B, 0), linear). The exporter carries it onto our hull corner by
+# corner and refuses if the paint source is over 5 % of the hull length from a corner (blender_export_hull.py).
+ARENA = r'C:\Users\khawa\Desktop\StarAtlasBattleArena'
+PAINT_FROM = {
+    'Pearce T1': {'from': ARENA + r'\RawAssets\Export\Pearce\SM_Pearce_T1_VP.fbx'},
 }
 
 
@@ -309,7 +326,7 @@ def quantise(src, dst):
             attrs = {'POSITION': pa}
             if 'NORMAL' in pr['attributes']:
                 nr, _ = accessor(js, binb, pr['attributes']['NORMAL'])
-                rawn = b''
+                rawn = bytearray()
                 for v in nr:
                     l = math.sqrt(sum(c * c for c in v)) or 1.0
                     rawn += struct.pack('<bbb', *[max(-127, min(127, int(round(c / l * 127)))) for c in v]) + b'\x00'
@@ -323,7 +340,7 @@ def quantise(src, dst):
             if 'COLOR_0' in pr['attributes']:
                 cl, ca = accessor(js, binb, pr['attributes']['COLOR_0'])
                 div = {5123: 65535.0, 5121: 255.0}.get(ca['componentType'], 1.0) if ca.get('normalized') else 1.0
-                rawc = b''
+                rawc = bytearray()
                 for v in cl:
                     rgba = [c / div for c in v] + ([1.0] if len(v) == 3 else [])
                     rawc += struct.pack('<HHHH', *[max(0, min(65535, int(round(c * 65535)))) for c in rgba])
@@ -390,7 +407,9 @@ def stern_hint(path, names):
 
 
 def run_blender(src, out, rep, tint=None):
-    cmd = [BLENDER, '-b', '-P', EXPORT, '--', src, out, rep, 'paint:' + json.dumps(tint) if tint else 'paint']
+    # --python-exit-code: an exporter that raises or refuses (a paint source too far away) must fail the build, not exit 0
+    exporter = os.path.join(HUB, 'Tools', 'landing', 'blender_export_study.py') if src.endswith('.blend') else EXPORT
+    cmd = [BLENDER, '-b', '--factory-startup', '--disable-autoexec', '--python-exit-code', '3', '-P', exporter, '--', src, out, rep, 'paint:' + json.dumps(tint) if tint else 'paint']
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
     return r.returncode, r.stdout.decode('utf-8', 'replace')
 
@@ -435,7 +454,7 @@ def cmd_build(only):
         raw = os.path.join(tmpd, fn)
         rep = os.path.join(tmpd, slug(name) + '.json')
         try:
-            rc, log = run_blender(os.path.join(SRC, p), raw, rep, TINT.get(name))
+            rc, log = run_blender(os.path.join(SRC, p), raw, rep, TINT.get(name) or PAINT_FROM.get(name))
         except subprocess.TimeoutExpired:
             print('FAIL (timeout)', name)
             failed.append(name)
@@ -447,6 +466,8 @@ def cmd_build(only):
         st = glb_stats(raw)
         hint = stern_hint(raw, st['names']) if 'mesh_vfx_engine_flares' not in st['names'] else None
         hint = {'Armstrong IMP Tip': '-x'}.get(name, hint)  # no engine meshes, square footprint: axis from its mirror test, sign checked by eye
+        if p.startswith('HubStudies/'):
+            hint = '-z'  # studio bows face Blender -Y, glTF +Z
         final = os.path.join(OUT, fn)
         size = os.path.getsize(raw)
         quant = False
@@ -477,6 +498,11 @@ def cmd_build(only):
         print('OK %-30s tris %6d bytes %8d quant=%s hint=%s' % (name, tris, size, quant, hint))
     for k in [k for k in manifest if k not in recs]:  # key no longer a ship record
         del manifest[k]
+    # The War Room needs the catalogue size without downloading all ship configurations.
+    with open(DATA, encoding='utf-8') as f:
+        for ship in json.load(f)['ships']:
+            if ship['name'] in manifest:
+                manifest[ship['name']]['shipSize'] = ship['shipSize']
     atomic_json(MANIFEST, manifest)
     if not only:  # drop GLBs no manifest entry points at (a failed hull's old entry still points at its old GLB)
         keep = {e['file'] for e in manifest.values()}
@@ -565,7 +591,9 @@ def cmd_check():
             print('FAIL', key, errs)
     print('checked', len(man), 'entries, failures', fails)
     # presence is not paint (review 2026-12-08): a file whose every vertex has ONE colour carries only the export's
-    # grey fallback - its source has no livery. Listed, not failed: Ogrika Niruch and Pearce T1 are known.
+    # grey fallback - its source has no livery. Listed, not failed. Since 2026-12-14 the list is empty: Ogrika Niruch is
+    # tinted (TINT) and Pearce T1 carries the game's projected paint (PAINT_FROM); a hull that shows up here again
+    # has lost its paint.
     flat = []
     for key, ent in sorted(man.items()):
         try:
