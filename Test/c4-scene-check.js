@@ -465,6 +465,11 @@ async function browserDrive(chromium, latest, bodies) {
     if (process.env.ONLY_T44) { await task44(browser, port, latest, JSON.parse(fs.readFileSync(path.join(ROOT, 'Data/c4-live/events.json'), 'utf8')), bodies); return; } // the task #44 block alone
     if (process.env.ONLY_T38) { await task38(browser, port, latest, JSON.parse(fs.readFileSync(path.join(ROOT, 'Data/c4-live/events.json'), 'utf8')), bodies); return; } // the task #38 block alone
     if (process.env.ONLY_T32) { await task32(browser, port, latest, JSON.parse(fs.readFileSync(path.join(ROOT, 'Data/c4-live/events.json'), 'utf8')), bodies); return; } // quick iteration on the task #32 block
+    // MAIN_PARTS=sys,p404,tilt,wheel,zoom,deeplink,titan,tasks runs only those blocks of this main drive (the galaxy page
+    // before them always runs); unset = every block. ONLY_T32 / ONLY_T38 (+ T38_PARTS) reach the frame budget, #37 and #36.
+    const MAIN_KEYS = ['sys', 'p404', 'tilt', 'wheel', 'zoom', 'deeplink', 'titan', 'tasks'];
+    for (const k of (process.env.MAIN_PARTS || '').split(',').filter(Boolean)) if (!MAIN_KEYS.includes(k)) throw new Error(`MAIN_PARTS: unknown block '${k}' (known: ${MAIN_KEYS.join(', ')})`);
+    const mainPart = (k) => !process.env.MAIN_PARTS || process.env.MAIN_PARTS.split(',').includes(k);
     const page = await browser.newPage({viewport: {width: 1600, height: 900}});
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -791,7 +796,7 @@ async function browserDrive(chromium, latest, bodies) {
     page3.on('requestfailed', (r) => console.log('INFO  request failed (page3): ' + r.url() + ' ' + (r.failure() && r.failure().errorText)));
     page3.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     planetReqs.length = 0;
-    try { // a throw here (e.g. a bundle without the system view) is reported as a FAIL, not a crash
+    if (mainPart('sys')) try { // a throw here (e.g. a bundle without the system view) is reported as a FAIL, not a crash
     await page3.goto(`http://127.0.0.1:${port}/C4Live/scene-src/dev.html`);
     await page3.waitForFunction(() => window.scene && window.scene.getStats().frames > 30 && window.bodies, null, {timeout: 30000});
     await sleep(3000);
@@ -999,19 +1004,24 @@ async function browserDrive(chromium, latest, bodies) {
     const outZ = await page3.waitForFunction(() => window.scene.getStats().systemView === null, null, {timeout: 10000}).then(() => true, () => false);
     check('zooming back out closes the view (systemView null)', outZ && (await page3.evaluate(() => window.sysEvents[window.sysEvents.length - 1])) === null);
     // a system with claim stakes
-    const errutar = bodies.find((b) => b.n === 'Errutar');
-    await page3.evaluate((a) => window.scene.focusSystem(a), errutar.sys);
-    await waitView(errutar.sys);
+    // category 1 (2026-12-13): the subject was Errutar, which holds no stake since the 2026-11-21 reset; the system with the
+    // most stakes (by body, ties by address) is picked from latest.json at run time - assertion unchanged
+    const bodySys = new Map(bodies.map((b) => [b.a, b.sys])), stakeN = new Map();
+    for (const s of latest.stakes || []) { const sy = bodySys.get(s.body); if (sy) stakeN.set(sy, (stakeN.get(sy) || 0) + 1); }
+    const stakeSysA = [...stakeN].sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1)).map((e) => e[0])[0];
+    if (!stakeSysA) check('claim stakes: latest.json holds at least one stake on a body of bodies.json (subject for the next check)', false);
+    await page3.evaluate((a) => window.scene.focusSystem(a), stakeSysA);
+    await waitView(stakeSysA);
     const svE = await page3.evaluate(() => window.scene.getStats().systemView);
-    const wantStakes = (latest.stakes || []).filter((s) => bodies.some((b) => b.a === s.body && b.sys === errutar.sys)).length;
-    check('claim stakes drawn on their planets (count = stakes whose body is in the system)', svE && svE.stakes === wantStakes && wantStakes > 0, {drawn: svE && svE.stakes, wantStakes});
+    const wantStakes = (latest.stakes || []).filter((s) => bodies.some((b) => b.a === s.body && b.sys === stakeSysA)).length;
+    check(`claim stakes drawn on their planets (count = stakes whose body is in the system; ${svE && svE.name})`, svE && svE.stakes === wantStakes && wantStakes > 0, {drawn: svE && svE.stakes, wantStakes});
     await page3.screenshot({path: path.join(shots, 'c4-system-errutar.png')});
     } catch (e) { check('system view drive completed without throwing', false, String(e && e.message || e).slice(0, 160)); }
     await page3.close();
 
     // A planet render that fails to load keeps the type-colour placeholder sphere: the body still draws (reviewer P3).
     // Fresh page (empty texture cache); the server 404s the render of one Evernat planet.
-    {
+    if (mainPart('p404')) {
       const M2 = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(ROOT, 'C4Live/scene-src/model.js'), 'utf8')));
       const evSys = latest.systems.find((s) => s.n === 'Evernat');
       const evBodies = bodies.filter((b) => b.sys === evSys.a && b.k === 'planet');
@@ -1063,7 +1073,7 @@ async function browserDrive(chromium, latest, bodies) {
     // projecting >= 3 px is drawn (pixels change with the fleets layer) and pickable; a FAR one at 0.25-0.7 px (under
     // v10's HULL_PX.collapse 0.75) is neither drawn nor pickable. v10: the camera distance is searched (hulls are world
     // scale x WORLD.K), the first of a fixed list of distances over Serene that yields both, isolated by 14 px.
-    try {
+    if (mainPart('tilt')) try {
       const page9 = await browser.newPage({viewport: {width: 1600, height: 900}});
       await page9.goto(`http://127.0.0.1:${port}/C4Live/scene-src/dev.html?reduced=1&nobodies=1`);
       await page9.waitForFunction(() => window.scene && window.scene.getStats().frames > 10 && window.scene.getStats().ships && window.scene.getStats().ships.atlas, null, {timeout: 30000});
@@ -1123,7 +1133,7 @@ async function browserDrive(chromium, latest, bodies) {
 
     // ---------------- wheel zooms toward the cursor (task #23): from the home view, with the pointer held over Serene
     // and NO focusPoint / pan, wheeling in must bring Serene to dominate the view (v10: 80 steps - systems are world-scale)
-    try {
+    if (mainPart('wheel')) try {
       const page8 = await browser.newPage({viewport: {width: 1600, height: 900}});
       await page8.goto(`http://127.0.0.1:${port}/C4Live/scene-src/dev.html`);
       await page8.waitForFunction(() => window.scene && window.scene.getStats().frames > 30 && window.bodies, null, {timeout: 30000});
@@ -1177,11 +1187,15 @@ async function browserDrive(chromium, latest, bodies) {
     // still > 5.5 units off at dist 11 and entry fell back to the system nearest the TARGET.
     // v10: a system is ~0.032 x its pre-v10 size, so it dominates the view ~3.4 log units deeper: 70 notches, not 30
     const zoomRuns = [{name: 'Ka-Ulan', pre: 0, dy: -100, n: 70, gap: 120}, {name: "Ki'Arei", pre: 0, dy: -100, n: 70, gap: 120},
-      {name: 'Ka-Ulan', pre: 5, dy: -240, n: 40, gap: 150}, {name: 'Belpraakun', pre: 4, dy: -240, n: 40, gap: 150}];
-    for (const {name, pre, dy, n, gap} of zoomRuns) {
+      {name: 'Ka-Ulan', pre: 5, dy: -240, n: 40, gap: 150}, {name: null, pick: 'left', pre: 4, dy: -240, n: 40, gap: 150}];
+    // category 1 (2026-12-13): the 4th run aimed at Belpraakun, whose pixel now lies under the docked left panel; it picks
+    // at run time (after the centre notches) the LEFTMOST system on the uncovered map that has bodies and no other system
+    // within 40 px on screen - the "aimed system near the left edge" case; assertions unchanged
+    for (const {name: name0, pick, pre, dy, n, gap} of mainPart('zoom') ? zoomRuns : []) {
+      let name = name0 || 'left-edge pick', sys = null;
       try {
-        const sys = latest.systems.find((s) => s.n === name);
-        if (!sys) { check(`zoom-to-cursor off-centre: ${name} exists in latest.json`, false); continue; }
+        sys = pick ? null : latest.systems.find((s) => s.n === name);
+        if (!sys && !pick) { check(`zoom-to-cursor off-centre: ${name} exists in latest.json`, false); continue; }
         const pz = await realPage('');
         await sleep(6000); // intro fly + the page's idle bodies preload
         // the "centre notches" go to the centre of the UNCOVERED map (task #32/#33: the page docks its panels over a
@@ -1194,9 +1208,21 @@ async function browserDrive(chromium, latest, bodies) {
           return !p.covered && p.clientX > 30 && p.clientY > 30 && p.clientX < innerWidth - 30 && p.clientY < innerHeight - 30 && !!e && e.tagName === 'CANVAS'; }, sys);
         for (let k = 0; k < pre; k++) {
           await pz.mouse.move(mc[0], mc[1]); await pz.mouse.wheel(0, -100); await sleep(700);
-          if (!(await inMap())) { await pz.mouse.wheel(0, 100); await sleep(900); break; }
+          if (sys && !(await inMap())) { await pz.mouse.wheel(0, 100); await sleep(900); break; }
         }
         if (pre) await sleep(1500);
+        if (pick) { // the run-time subject (see the category 1 note above)
+          const withBodies = new Set(bodies.map((b) => b.sys));
+          const cand = await pz.evaluate((ss) => {
+            const on = ss.map((s) => { const p = window.__scene.screenOf(s.x, s.y), e = document.elementFromPoint(p.clientX, p.clientY);
+              return {s, x: p.clientX, y: p.clientY, ok: !p.covered && p.clientX > 30 && p.clientY > 30 && p.clientX < innerWidth - 30 && p.clientY < innerHeight - 30 && !!e && e.tagName === 'CANVAS'}; });
+            return on.filter((o) => o.ok && on.every((q) => q === o || Math.hypot(q.x - o.x, q.y - o.y) > 40)).map((o) => ({a: o.s.a, x: o.x}));
+          }, latest.systems.filter((s) => Number.isFinite(s.x) && Number.isFinite(s.y) && withBodies.has(s.a)).map((s) => ({a: s.a, x: s.x, y: s.y})));
+          const best = cand.sort((p, q) => p.x - q.x)[0];
+          sys = best && latest.systems.find((s) => s.a === best.a);
+          if (!sys) { check('zoom-to-cursor off-centre (left-edge pick): an isolated system with bodies lies on the uncovered map', false, cand.length); await pz.close(); continue; }
+          name = sys.n;
+        }
         const s0 = await pz.evaluate((s) => window.__scene.screenOf(s.x, s.y), sys);
         const cx = Math.round(s0.clientX), cy = Math.round(s0.clientY);
         const offCentre = Math.hypot(cx - mc[0], cy - mc[1]);
@@ -1224,7 +1250,7 @@ async function browserDrive(chromium, latest, bodies) {
     // the rock's drawn disc. The system panel covers the rock's upper half at this framing, so only grid points the canvas
     // actually receives (elementFromPoint) count. The drawn rock measured >= 22 px in radius (3x shot, panel hidden), so a
     // 10 px grid within 20 px of its centre is all on the rock: most of those points must give the rock's tip.
-    try {
+    if (mainPart('deeplink')) try {
       const ev = latest.systems.find((s) => s.n === 'Evernat');
       const mi = ev && bodies.find((b) => b.n === 'Miiruvuki' && b.sys === ev.a);
       const pm = await realPage(`?system=${ev.a}`);
@@ -1289,7 +1315,7 @@ async function browserDrive(chromium, latest, bodies) {
     } catch (e) { check('Miiruvuki deep-link sweep drive completed without throwing', false, String(e && e.message || e).slice(0, 160)); }
 
     // ---------------- ship silhouettes (task #22)
-    try {
+    if (mainPart('titan')) try {
       const atlas = JSON.parse(fs.readFileSync(path.join(ROOT, 'Images/ships/silhouettes/atlas.json'), 'utf8'));
       // the resolve rule re-implemented here from atlas.json's own text, not through model.js
       const expectCell = (flag, size) => {
@@ -1344,13 +1370,19 @@ async function browserDrive(chromium, latest, bodies) {
       const page7 = await browser.newPage({viewport: {width: 1600, height: 900}});
       await page7.goto(`http://127.0.0.1:${port}/C4Live/scene-src/dev.html?reduced=1&nobodies=1`);
       await page7.waitForFunction(() => window.scene && window.scene.getStats().frames > 10 && window.scene.getStats().ships && window.scene.getStats().ships.atlas, null, {timeout: 30000});
+      // category 1 (2026-12-13): since the 2026-11-21 reset no titan is idle/docked (2 titans, both in subwarp), so the
+      // subject is an isolated stationary ship of the LARGEST size class present (titan, else commander, else capital);
+      // both size assertions below use that class's own world length
       const titan = await page7.evaluate((K) => {
         const pos = window.latest.fleets.map((f) => { const p = window.scene.fleetScreen(f.a); return {f, x: p.x, y: p.y}; });
-        const t = pos.filter((o) => o.f.flagSize === 'titan' && ['idle', 'docked', 'respawn'].includes(o.f.s.kind))
-          .find((o) => pos.every((q) => q === o || Math.hypot(q.x - o.x, q.y - o.y) > 1.2 * K));
-        return t ? {a: t.f.a, n: t.f.n, flag: t.f.flag, x: t.x, y: t.y} : null;
+        for (const cls of ['titan', 'commander', 'capital']) {
+          const t = pos.filter((o) => o.f.flagSize === cls && ['idle', 'docked', 'respawn'].includes(o.f.s.kind))
+            .find((o) => pos.every((q) => q === o || Math.hypot(q.x - o.x, q.y - o.y) > 1.2 * K));
+          if (t) return {a: t.f.a, n: t.f.n, flag: t.f.flag, cls, x: t.x, y: t.y};
+        }
+        return null;
       }, K);
-      check('found an isolated titan to measure world-proportional size with', !!titan, titan && titan.n);
+      check(`found an isolated titan (or the largest class present: ${titan && titan.cls}) to measure world-proportional size with`, !!titan, titan && titan.n);
       if (titan) {
         await page7.evaluate(() => { document.getElementById('bar').style.display = 'none'; for (const l of window.C4Scene.layers) window.scene.setLayer(l, l === 'fleets'); });
         const energyAt = async (zoom) => {
@@ -1383,14 +1415,14 @@ async function browserDrive(chromium, latest, bodies) {
           return {e: on.reduce((s, v, i) => s + Math.max(0, v - off[i]), 0), ext};
         };
         const r40 = await energyAt(HOME_DIST / (10 * K)), r80 = await energyAt(HOME_DIST / (20 * K)), e40 = r40.e, e80 = r80.e; // both well above the fade band
-        check('world-proportional hulls: halving the camera distance (20 K -> 10 K) makes a titan ~4x the area (ratio 2.6-6.5)', e80 > 0 && e40 / e80 >= 2.6 && e40 / e80 <= 6.5,
+        check(`world-proportional hulls: halving the camera distance (20 K -> 10 K) makes a ${titan.cls} ~4x the area (ratio 2.6-6.5)`, e80 > 0 && e40 / e80 >= 2.6 && e40 / e80 <= 6.5,
           {e40: Math.round(e40), e80: Math.round(e80), ratio: +(e40 / Math.max(1, e80)).toFixed(2), ship: titan.flag});
         // absolute world scale: at camera 40 the titan's hull length on screen = its world length projected
         // (0.06 x 1.75 x 2 units x ~29.3 px/unit x 0.92 fill ~ 5.7 px); a zoom-compensated glyph is several times longer
         const MM2 = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(ROOT, 'C4Live/scene-src/model.js'), 'utf8')));
         const pxPerUnit40 = 900 / (2 * 10 * K * Math.tan(42 * Math.PI / 360));
-        const expectLen = MM2.SHIP_BASE.galaxy * MM2.sizeScale('titan') * 2 * pxPerUnit40 * 0.92;
-        check(`world-scale hulls: a titan at camera 10 K is ~${expectLen.toFixed(1)} px long on screen (measured within 0.5x-1.8x)`, r40.ext >= expectLen * 0.5 && r40.ext <= expectLen * 1.8,
+        const expectLen = MM2.SHIP_BASE.galaxy * MM2.sizeScale(titan.cls) * 2 * pxPerUnit40 * 0.92;
+        check(`world-scale hulls: a ${titan.cls} at camera 10 K is ~${expectLen.toFixed(1)} px long on screen (measured within 0.5x-1.8x)`, r40.ext >= expectLen * 0.5 && r40.ext <= expectLen * 1.8,
           {measuredPx: +r40.ext.toFixed(1), expectedPx: +expectLen.toFixed(1)});
       }
       await page7.close();
@@ -1398,7 +1430,9 @@ async function browserDrive(chromium, latest, bodies) {
       // heading: an elongated subwarp silhouette 1 s after departure (trail ~0 long), only the fleets layer on
       const MT = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(ROOT, 'C4Live/scene-src/model.js'), 'utf8')));
       const LONG = new Set(['pearce-t1', 'opal-jet', 'fimbul-byos-tankship', 'ogrika-sunpaa', 'pearce-x4', 'fimbul-byos-packlite', 'rainbow-om', 'rainbow-chi', 'ogrika-thripid'].map((s) => atlas.entries[s]));
-      const lane = latest.fleets.filter((f) => f.s.kind === 'subwarp' && f.s.from && f.s.to && f.s.arrives - f.s.departs > 200 && LONG.has(expectCell(f.flag, f.flagSize))
+      // category 1 (2026-12-13): only a transit still in flight at the snapshot - the scene draws one that arrived 2+ min
+      // before it static at s.to (main.js "settledBy"), so the pinned t0 put the old pick ("Big Guns") off screen
+      const lane = latest.fleets.filter((f) => f.s.kind === 'subwarp' && f.s.from && f.s.to && f.s.arrives > latest.generatedAt && f.s.arrives - f.s.departs > 200 && LONG.has(expectCell(f.flag, f.flagSize))
         && Math.hypot(f.s.to[0] - f.s.from[0], f.s.to[1] - f.s.from[1]) > 0.3)
         // no OTHER transit's trail within 0.4 of this fleet at the pinned time (departs + 1): with world-scale hulls a
         // neighbour's trail crossing the hull merged into the measured blob
@@ -1465,6 +1499,7 @@ async function browserDrive(chromium, latest, bodies) {
 
     // ---------------- task #32 (owner 2026-11-07): mining without circling, miners only near their rock, cursor-gated
     // system entry, in-map stat layers, insets. Each acceptance has a control; OLD_BUNDLE=<pre-#32 bundle> fails them.
+    if (mainPart('tasks')) { // MAIN_PARTS without 'tasks' skips every task block below
     await task32(browser, port, latest, JSON.parse(fs.readFileSync(path.join(ROOT, 'Data/c4-live/events.json'), 'utf8')), bodies);
     // task #38 (scene v3 fix round: owner bars, P1 gate, #36 framing fit, avoid rects, review P3s)
     await task38(browser, port, latest, JSON.parse(fs.readFileSync(path.join(ROOT, 'Data/c4-live/events.json'), 'utf8')), bodies);
@@ -1487,6 +1522,7 @@ async function browserDrive(chromium, latest, bodies) {
     await taskRes(browser, port, latest, bodies);
 
     await gatesDrive(browser, port, latest, shots, errors);
+    } // mainPart('tasks')
 
     // dispose cleans up
     const disp = await page.evaluate(() => { window.scene.dispose(); return document.querySelectorAll('#map canvas').length; });
@@ -1724,12 +1760,17 @@ async function task32(browser, port, latest, events, bodies) {
     await sleep(3000);
     await pg.evaluate(() => window.scene.setStatLayer('mining'));
     await sleep(2200);
-    const home = await pg.evaluate(() => window.scene.getStats());
+    // category 3 (2026-12-13): getStats().fps / cpuMs cover the LAST SECOND only, and one read flipped 54 / 60 fps between
+    // runs on the same bundle; the limits stay (55 fps, 8 ms) but each is the MEDIAN of 5 one-second windows
+    const med5 = async () => { const r = []; for (let k = 0; k < 5; k++) { if (k) await sleep(1100); r.push(await pg.evaluate(() => window.scene.getStats())); }
+      const md = (key) => r.map((s) => s[key]).sort((a, b) => a - b)[2];
+      return {fps: md('fps'), cpuMs: md('cpuMs'), drawCalls: r[4].drawCalls, fpsAll: r.map((s) => s.fps), cpuAll: r.map((s) => s.cpuMs)}; };
+    const home = await med5();
     await pg.evaluate((a) => window.scene.focusSystem(a), serene.a);
     await pg.waitForFunction((a) => { const v = window.scene.getStats().systemView; return v && v.sys === a && v.fade > 0.99; }, serene.a, {timeout: 15000});
     await sleep(2200);
-    const sys = await pg.evaluate(() => window.scene.getStats());
-    console.log(`INFO  frame budget: home + stat layer ${home.fps} fps, ${home.cpuMs} ms JS/frame, ${home.drawCalls} draws; Serene view ${sys.fps} fps, ${sys.cpuMs} ms JS/frame, ${sys.drawCalls} draws`);
+    const sys = await med5();
+    console.log(`INFO  frame budget: home + stat layer ${home.fps} fps, ${home.cpuMs} ms JS/frame, ${home.drawCalls} draws; Serene view ${sys.fps} fps, ${sys.cpuMs} ms JS/frame, ${sys.drawCalls} draws (medians of 5 windows: home fps ${home.fpsAll} ms ${home.cpuAll}; Serene fps ${sys.fpsAll} ms ${sys.cpuAll})`);
     check('frame budget: >= 55 fps and < 8 ms JS per frame at home (stat layer on) and in the Serene view', home.fps >= 55 && sys.fps >= 55 && home.cpuMs < 8 && sys.cpuMs < 8, {home: [home.fps, home.cpuMs], serene: [sys.fps, sys.cpuMs]});
     await pg.close();
   } catch (e) { check('task #32 frame-budget drive completed without throwing', false, String(e && e.message || e).slice(0, 200)); }
@@ -1773,9 +1814,21 @@ async function task38(browser, port, latest, events, bodies) {
     const worst = Math.max(...roots.map((r) => r.d));
     check(`#37 every mining column (${roots.length}) rises from its system glyph: base vs the glyph centre < 1 px`, roots.length === miningSys.size && worst < 1, {worst: +worst.toFixed(3)});
     // the combat columns too (v2 stood them on the event centroid), at mid zoom where 0.25 units would be many px
-    const xi = sysN('Xictarn');
+    // category 1 (2026-12-13): the subject was Xictarn, and the loop below stopped at the FIRST column statColumnScreen
+    // could not project (null = behind the camera) - on the current data that is column 0 (Nagar), so it read 0 columns.
+    // Now: the combat column with the most other combat columns within 6 map units is the subject (picked at home from
+    // the scene's own columns), and the loop walks every column (getStats().statLayer.columns), skipping unprojectable ones
+    await pg.evaluate(() => window.scene.setStatLayer('combat')); await frames(pg, 4);
+    const xi = await pg.evaluate(() => { const cs = []; const nC = window.scene.getStats().statLayer.columns;
+      for (let i = 0; i < nC; i++) { const c = window.scene.statColumnScreen(i); if (c && c.sys) cs.push(c); }
+      const nb = (c) => cs.filter((q) => q !== c && Math.hypot(q.x - c.x, q.y - c.y) < 6).length;
+      const best = cs.map((c) => ({c, k: nb(c)})).sort((p, q) => q.k - p.k || (p.c.sys < q.c.sys ? -1 : 1))[0];
+      const s = best && window.latest.systems.find((q) => q.a === best.c.sys);
+      return s ? {x: s.x, y: s.y, n: s.n, near: best.k} : null; });
+    if (!xi) check('#37 the combat layer has at least one column on a system (subject for the next check)', false);
     await pg.evaluate((s) => { window.scene.focusPoint(s.x, s.y, 128 / 14); window.scene.setStatLayer('combat'); }, xi); await frames(pg, 4);
-    const croots = await pg.evaluate(() => { const out = []; for (let i = 0; ; i++) { const c = window.scene.statColumnScreen(i); if (!c) break; if (!c.sys) continue;
+    console.log(`INFO  #37 combat subject: ${xi.n} (${xi.near} other combat columns within 6 units)`);
+    const croots = await pg.evaluate(() => { const out = []; const nC = window.scene.getStats().statLayer.columns; for (let i = 0; i < nC; i++) { const c = window.scene.statColumnScreen(i); if (!c || !c.sys) continue;
       const s = window.latest.systems.find((q) => q.a === c.sys), m = window.scene.screenOf(s.x, s.y, 0);
       if (m.visible) out.push({n: s.n, d: Math.hypot(c.base.clientX - m.clientX, c.base.clientY - m.clientY)}); } return out; });
     check(`#37 combat columns on screen at mid zoom (${croots.length}) rise from their system glyph (< 1 px)`, croots.length >= 2 && croots.every((r) => r.d < 1), croots.slice(0, 4).map((r) => [r.n, +r.d.toFixed(2)]));
@@ -1854,7 +1907,7 @@ async function task38(browser, port, latest, events, bodies) {
       for (const b of window.bodies) { if (!bySys.has(b.sys)) bySys.set(b.sys, []); bySys.get(b.sys).push(b); }
       const ev = window.latest.systems.find((s) => s.n === 'Evernat').a;
       const x0 = R.left + (ins.left || 0), x1 = R.right - (ins.right || 0), y0 = R.top + (ins.top || 0), y1 = R.bottom - (ins.bottom || 0);
-      const bad = []; let n = 0, ok = 0, real = 0, realOk = 0, k = 0;
+      const bad = [], hull = []; let n = 0, ok = 0, real = 0, realOk = 0, k = 0;
       for (const [sys, bl] of bySys) {
         if (!window.latest.systems.some((s) => s.a === sys)) continue;
         k++;
@@ -1868,6 +1921,11 @@ async function task38(browser, port, latest, events, bodies) {
           const p = sc.bodyScreen(b.a);
           if (!p || p.clientX < x0 || p.clientX > x1 || p.clientY < y0 || p.clientY > y1) { bad.push({sys: v.name, b: b.n, why: 'outside', p: p && [Math.round(p.clientX), Math.round(p.clientY)]}); continue; }
           const h = sc.pickAt(p.clientX, p.clientY);
+          // category 1 (2026-12-13): a fleet DRAWN within 4 px of the body's centre wins the pick by the scene's rule (main.js
+          // pickAt: "fleet >= 0 && fd <= 4"); on the current data a claim-stake transfer (Crimson Chimera, its loop ends at
+          // the planet) sits 3.7 px from Aetherion at 1280x720. Such a body counts as ok-under-a-hull only when the picked
+          // fleet really is within 4 px; a fleet picked from farther, or any other miss, stays bad
+          if (h && h.type === 'fleet') { const fp = sc.fleetScreen(h.id); if (fp && Math.hypot(fp.clientX - p.clientX, fp.clientY - p.clientY) <= 4) { ok++; hull.push({sys: v.name, b: b.n, fleet: h.id.slice(0, 6), d: +Math.hypot(fp.clientX - p.clientX, fp.clientY - p.clientY).toFixed(2)}); continue; } }
           if (!(h && h.type === 'body' && h.id === b.a)) { bad.push({sys: v.name, b: b.n, why: 'pick', got: h && h.type}); continue; }
           ok++;
           if (doReal) {
@@ -1878,7 +1936,7 @@ async function task38(browser, port, latest, events, bodies) {
           }
         }
       }
-      return {systems: k, n, ok, real, realOk, nbad: bad.length, bad: bad.slice(0, 8)};
+      return {systems: k, n, ok, real, realOk, nbad: bad.length, bad: bad.slice(0, 8), hull};
     }, ins);
     await pg.close();
     return r;
@@ -1887,7 +1945,7 @@ async function task38(browser, port, latest, events, bodies) {
     const t0 = Date.now();
     const [a, b] = await Promise.all([fitRun({width: 1600, height: 900}, {right: 452, top: 77}), fitRun({width: 1280, height: 720}, {right: 452, top: 134})]);
     for (const [name, r] of [['1600x900 {right 452, top 77}', a], ['1280x720 {right 452, top 134}', b]]) {
-      check(`#36 ${name}: all ${r.n} bodies of ${r.systems} systems lie in the uncovered map at the entry framing and pick back as themselves (no pan)`, r.n > 3800 && r.ok === r.n, {ok: r.ok, bad: r.nbad, first: r.bad});
+      check(`#36 ${name}: all ${r.n} bodies of ${r.systems} systems lie in the uncovered map at the entry framing and pick back as themselves (no pan; at most 5 under a hull drawn within 4 px)`, r.n > 3800 && r.ok === r.n && r.hull.length <= 5, {ok: r.ok, bad: r.nbad, first: r.bad, underHull: r.hull});
       check(`#36 ${name}: a real pointermove hover returns the body (${r.realOk}/${r.real}, Evernat + every 25th system)`, r.real > 100 && r.realOk === r.real, {real: r.real, ok: r.realOk});
     }
     console.log(`INFO  #36 fit sweep ${((Date.now() - t0) / 1000).toFixed(0)} s`);
@@ -2601,7 +2659,17 @@ async function task53(browser, port, latest) {
     check('#53 control: example:false -> no watermark (same members)', !(await pg.evaluate(() => window.scene.getStats().dacs.mark)));
     // focus: the focused DAC's systems only, its own numbers; another DAC's halo dims
     const counts = order.map((t) => ({t, n: uiEx.byDac[t].length})).sort((a, b) => b.n - a.n), F = counts[0].t;
-    const other = rows.find((s) => dom.get(s.a) !== F);
+    // decision 2026-12-13 (spec cat. 1, threshold kept): the subject was the first isolated non-F row; on the 2026-12-13 galaxy
+    // that is Izar, and Serene's callout box ("... stakes · +3 DACs") sits over Izar in the unfocused frame, so the dark box hid
+    // most of its halo there (dimRatio 2.1; the next rows read Night Window ~10x, Amrita ~5x). Pick the first isolated non-F row
+    // whose probe points are clear of every shown callout (4 px margin); none clear -> other stays null and the check FAILS.
+    const inBox = (p) => boxes.some((b) => p.clientX >= b[0] - 4 && p.clientX <= b[2] + 4 && p.clientY >= b[1] - 4 && p.clientY <= b[3] + 4);
+    let other = null;
+    for (const s of rows) {
+      if (dom.get(s.a) === F) continue;
+      const pp = (await pg.evaluate((s) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => window.scene.screenOf(s.x + dx, s.y + dy, 0.035)), s)).filter((p) => p && p.visible);
+      if (pp.length && !pp.some(inBox)) { other = s; break; }
+    }
     await pg.evaluate(([list, F]) => window.scene.setDacs({dacs: list, example: true, focus: F}), [exList, F]); await frames(pg, 8);
     const onF = await grab(pg), stF = await pg.evaluate(() => window.scene.getStats());
     const fc = stF.dacs.cols;
@@ -2843,7 +2911,12 @@ async function task55(browser, port, latest, events) {
     const fsys = latest.systems.filter((s) => FHEX[s.f] && (s.lvl || 0) >= 2);
     const fpts = await pg.evaluate((rows) => rows.map((s) => [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].map(([dx, dy]) => window.scene.screenOf(s.x + dx, s.y + dy, 0.01))), fsys);
     const boxMean = (A, x, y, r = 3) => { const s = [0, 0, 0]; let n = 0; for (let j = Math.round(y) - r; j <= Math.round(y) + r; j++) for (let i = Math.round(x) - r; i <= Math.round(x) + r; i++) { if (i < 0 || j < 0 || i >= A.w || j >= A.h) continue; const k = (j * A.w + i) * 4; for (let c = 0; c < 3; c++) s[c] += A.d[k + c]; n++; } return s.map((v) => v / Math.max(1, n)); };
-    const matched = (A) => { let m = 0, n = 0; fsys.forEach((s, i) => { const want = hue(hexRgb(FHEX[s.f])); for (const p of fpts[i]) { if (!p || !p.visible) continue; const c = boxMean(A, p.clientX, p.clientY), h = hue(c); n++; if (sat(c) >= 0.35 && h != null && hueGap(h, want) <= 30) m++; } }); return {m, n}; };
+    // decision 2026-12-13 (measurement, spec cat. 3 - the threshold is kept): the lens paints the territory in the model's
+    // neutral grey-blue MD.DAC_GREY (#8a94a6, hue 218), only 21 deg from ONI (197); over the navy backdrop it reads hue
+    // 212-226, sat 0.36-0.68, and all 22 "faction-coloured" probes of the 2026-12-13 run were ONI probes at that hue (lens off
+    // they read ~197). A probe counts as faction-coloured only when its hue is nearer its faction's than the neutral's.
+    const NH = MD.DAC_GREY ? hue(hexRgb(MD.DAC_GREY)) : null;
+    const matched = (A) => { let m = 0, n = 0; fsys.forEach((s, i) => { const want = hue(hexRgb(FHEX[s.f])); for (const p of fpts[i]) { if (!p || !p.visible) continue; const c = boxMean(A, p.clientX, p.clientY), h = hue(c); n++; if (sat(c) >= 0.35 && h != null && hueGap(h, want) <= 30 && (NH == null || hueGap(h, want) < hueGap(h, NH))) m++; } }); return {m, n}; };
     const mOff = matched(off2), mOn = matched(on);
     const lbl = await pg.evaluate(() => [...document.querySelectorAll('.c4-sys-label')].slice(0, 40).map((e) => e.style.borderLeftColor || e.style.borderLeft));
     check(`#55 real dacs.json (no members) + lens on: faction-coloured probes around ${fsys.length} starbases ${mOn.m}/${mOn.n} vs ${mOff.m}/${mOff.n} with the lens off (<= 10 % of it)`,
@@ -2892,16 +2965,29 @@ async function task55(browser, port, latest, events) {
     const probes = [];
     // the stat columns stand on the won systems: a probe the column covers on screen measures the column, not the space
     // (task #58: with the fainter territory-like fill, Eternity's yellow-green column tone-maps to hue 38 on its +y probe)
-    const colBox = await pg.evaluate(() => { const o = []; for (let i = 0; ; i++) { const c = window.scene.statColumnScreen(i); if (!c) break; o.push([c.base.clientX, c.top.clientY, c.base.clientY]); } return o; });
-    const onCol = (p) => colBox.some(([x, t, b]) => Math.abs(p.clientX - x) <= 7 && p.clientY >= t - 6 && p.clientY <= b + 6);
+    // decision 2026-12-13 (measurement, spec cat. 3 - threshold kept): a column leans on screen, so a tall column from a system
+    // further down crossed Foy Fields' -x probe far from its base x (an EMP-violet probe beside EC's space): the test is the
+    // distance to the base->top segment. The hue is read from the difference in LINEAR light: the fill adds light, and an sRGB
+    // difference over a bright teal nebula compresses the channels the backdrop already holds (Eternity read hue 34-44 for
+    // EC's 70 and Soletud 301-308 for EMP's 264; linear 69-73 and 264-268; the dark-backdrop Izar reads right either way).
+    const colTop = await pg.evaluate(() => { const o = []; const nC = window.scene.getStats().statLayer.columns; for (let i = 0; i < nC; i++) { const c = window.scene.statColumnScreen(i); if (!c) continue; o.push([c.base.clientX, c.base.clientY, c.top.clientX, c.top.clientY]); } return o; });
+    const segD = (px, py, [ax, ay, bx, by]) => { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, u = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0; return Math.hypot(px - ax - u * dx, py - ay - u * dy); };
+    const onCol = (p) => colTop.some((s) => segD(p.clientX, p.clientY, s) <= 7);
+    const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const enc = (v) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+    const diffLin = (A, B, x, y, r = 3) => { const s = [0, 0, 0]; let n = 0; for (let j = Math.round(y) - r; j <= Math.round(y) + r; j++) for (let i = Math.round(x) - r; i <= Math.round(x) + r; i++) { if (i < 0 || j < 0 || i >= A.w || j >= A.h) continue; const k = (j * A.w + i) * 4; for (let c = 0; c < 3; c++) s[c] += Math.max(0, lin(A.d[k + c]) - lin(B.d[k + c])); n++; } return s.map((v) => enc(v / Math.max(1, n))); };
     for (const s of iso) {
-      const pts = await pg.evaluate((s) => [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(([dx, dy]) => window.scene.screenOf(s.x + dx, s.y + dy, 0.01)), s);
-      const cs = pts.filter((p) => p && p.visible && !onCol(p)).map((p) => diffAt(on, off, p.clientX, p.clientY));
+      // 8 directions (2026-12-13): with the segment test a won system beside another DAC's leaning column kept only 1 of 4
+      const pts = await pg.evaluate((s) => [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [0.85, 0.85], [-0.85, 0.85], [0.85, -0.85], [-0.85, -0.85]].map(([dx, dy]) => window.scene.screenOf(s.x + dx, s.y + dy, 0.01)), s);
+      const clear = pts.filter((p) => p && p.visible && !onCol(p));
+      const cs = clear.map((p) => diffLin(on, off, p.clientX, p.clientY));
+      const csS = clear.map((p) => diffAt(on, off, p.clientX, p.clientY)); // sRGB difference: 'is lit' keeps its old meaning (review F1, 2026-12-13)
+      const meanS = [0, 1, 2].map((i) => csS.reduce((v, c) => v + c[i], 0) / Math.max(1, csS.length));
       const mean = [0, 1, 2].map((i) => cs.reduce((v, c) => v + c[i], 0) / Math.max(1, cs.length));
       const want = hue(hexRgb(hexOf.get(s.winner))), got = hue(mean);
-      probes.push({n: s.n, tag: s.winner, np: cs.length, lum: +Math.max(...mean).toFixed(1), want: Math.round(want), got: got == null ? null : Math.round(got), gap: got == null ? 999 : Math.round(hueGap(want, got))});
+      probes.push({n: s.n, tag: s.winner, np: cs.length, lum: +Math.max(...meanS).toFixed(1), want: Math.round(want), got: got == null ? null : Math.round(got), gap: got == null ? 999 : Math.round(hueGap(want, got))});
     }
-    check(`#55 lens mining: at ${probes.length} isolated conquered systems the space 1.2 units out (clear of its column) carries the winner DAC's hue (within 30 deg) and is lit`, probes.length >= 3 && probes.every((p) => p.np >= 2 && p.lum >= 4 && p.gap <= 30), probes);
+    check(`#55 lens mining: at ${probes.length} isolated conquered systems the space 1.2 units out (clear of its column) carries the winner DAC's hue (within 30 deg) and is lit`, probes.length >= 3 && probes.every((p) => p.np >= 2 && p.lum >= 4 && p.gap <= 30), probes); // np: 2 clear probes of 8 directions (was 2 of 4; Foy Fields keeps exactly 2 beside a leaning EMP column, measured 2026-12-13)
     const co = st.statLayer.callouts || [];
     // callouts: ONE per DAC (the top DACs by systems won), "TAG · conquers N systems" with N = the recount's count
     const wonN = {}; for (const t of Object.values(recM)) wonN[t] = (wonN[t] || 0) + 1;
@@ -3102,6 +3188,16 @@ async function taskV10(browser, port, latest, bodies) {
       // what does not ride the map plane is left out of the diff: the parallax backdrop (nebula + starfield, _backdrop;
       // a bundle without the hook keeps it) and the DOM labels (constant px; their fades are CSS transitions, C8 covers DOM)
       await pg.evaluate(() => { const S = window.scene; if (S._backdrop) S._backdrop(false); else if (S._starfield) S._starfield(false); S.setLayer('labels', false); });
+      // 2026-12-13 (spec category 3, measurement): the BLOOM is left out too - it is a screen-space pass over the whole
+      // frame, so a bright star whose core slides across the frame edge dims its halo in place and no plane warp explains
+      // it. On today's galaxy the target is Serene (2,494 fleets; 724 when 1.53 was measured on 2026-11-23): at step 42
+      // its star core reaches the bottom edge and the step read 2.67 with bloom (0.95 / 0.43 either side), 0.39 without,
+      // every other step unchanged to +-0.02. Limit kept at 1.5. NEGATIVE (bloom off): a bundle that steps the exposure
+      // 1.1 -> 1.6 below camera distance 0.5 (a whole-frame pop, the size of the pre-v10 view reveal) reads 3.76 at step
+      // 40 and fails. KNOWN BLIND SPOT, with or without bloom: a hard-step GLSL lodS (rings / bodies / stars pop at one
+      // px size) and hard galaxy markers both read the same series as this bundle (small marks barely move a frame mean);
+      // the markers one is caught by the opacity check below, the lodS one by nothing here.
+      await pg.evaluate(() => window.scene.tune({strength: 0}));
       await raf(pg, 3);
       const grab = async (k) => { const buf = await pg.screenshot(); if (process.env.V10_ALLSHOTS || k % 6 === 0) fs.writeFileSync(path.join(shots, `v10a-${String(k).padStart(2, '0')}.png`), buf); return buf.toString('base64'); };
       const ptsNow = (W) => pg.evaluate((W) => W.map(([x, y]) => window.scene.screenOf(x, y, 0)), W);
@@ -3311,14 +3407,25 @@ async function taskV10(browser, port, latest, bodies) {
           const b = await boxShot(p, q.clientX, q.clientY, r);
           await p.evaluate(() => window.scene.setLayer('fleets', true)); await raf(p, 3);
           const n = await changed(p, a, b);
-          out.push({px: +px.toFixed(2), n, k: +(n / (px * px)).toFixed(4)});
+          // 2026-12-13 (spec category 3, measurement): the law is now read from the INTEGRATED luminance change (sum of
+          // |dlum| in the box), not the count of pixels past 12 lum - a count rounds every anti-aliased edge pixel up to a
+          // whole one, a perimeter term ~1/px: the 6 px hull (1.5 px wide) covers 8 whole pixels, k 0.222 / 0.174 / 0.160
+          // / 0.151 at 6/12/24/48 px (spread 47 %, identical on 2 runs). Integrated: 16.6 / 18.4 / 19.1 / 19.4 (17 %); the
+          // (px/12)^-0.3 mutant 28.2 / 18.4 / 12.5 / 8.4 (234 %). Limit kept at AREA_SPREAD.
+          const sum = await p.evaluate(async ([a, b]) => {
+            const px = async (d) => { const img = new Image(); img.src = 'data:image/png;base64,' + d; await img.decode(); const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
+            const P = await px(a), Q = await px(b); let s = 0;
+            for (let i = 0; i < P.length; i += 4) s += Math.abs(0.2126 * (P[i] - Q[i]) + 0.7152 * (P[i + 1] - Q[i + 1]) + 0.0722 * (P[i + 2] - Q[i + 2]));
+            return s;
+          }, [a, b]);
+          out.push({px: +px.toFixed(2), n, sum: Math.round(sum), k: +(sum / (px * px)).toFixed(2)});
         }
         await p.evaluate(() => { for (const l of ['routes', 'combat', 'mining', 'labels', 'systems']) window.scene.setLayer(l, true); });
         const ks = out.map((o) => o.k);
         return {out, spread: Math.max(...ks) / Math.min(...ks) - 1};
       };
       const ar = await areaProbe(pg);
-      check(`v10 (c) GPU: the drawn hull area grows with px^2 (no px-dependent term): changed px / px^2 at ${ar.out.map((o) => o.px).join(', ')} px = ${ar.out.map((o) => o.k).join(', ')} (spread ${(ar.spread * 100).toFixed(1)} % <= ${V10.AREA_SPREAD * 100} %)`,
+      check(`v10 (c) GPU: the drawn hull area grows with px^2 (no px-dependent term): integrated |dlum| / px^2 at ${ar.out.map((o) => o.px).join(', ')} px = ${ar.out.map((o) => o.k).join(', ')} (spread ${(ar.spread * 100).toFixed(1)} % <= ${V10.AREA_SPREAD * 100} %)`,
         ar.spread <= V10.AREA_SPREAD && ar.out.every((o) => o.n > 0), ar.out);
       const compSrc = fs.readFileSync(BUNDLE, 'utf8').replace('float size = uShipBase * iX.y * focus * mix(1.8, 1.0, sil);',
         'float size = uShipBase * iX.y * focus * mix(1.8, 1.0, sil); size *= pow(max(size * 2.0 * ppuOf(viewOf(relOf(c, loc))), 0.1) / 12.0, -0.3);');
@@ -3942,7 +4049,14 @@ async function task50(browser, port, latest, events, bodies) {
     const t0 = latest.generatedAt - 300, tr = latest.fleets.filter((f) => f.s && (f.s.kind === 'warp' || f.s.kind === 'subwarp') && f.s.to && f.s.arrives > t0 + 20);
     const hub = tr.map((f) => ({f, n: tr.filter((g) => Math.hypot(g.x - f.x, g.y - f.y) < 6).length})).sort((a, b) => b.n - a.n)[0].f;
     const mx = hub.x, my = hub.y;
-    const measure = ({d, W, H, d0}) => { // lit = changed by the routes layer (on vs off, same frozen view); colour = the added light
+    // decision 2026-12-13 (measurement, spec cat. 3 - thresholds kept): the width is read only where ONE route runs alone (a
+    // sample <= 6 px from one route's screen segment and >= 14 px from every other). On the 2026-12-13 replay 44 transits
+    // converge on one hub: the routes ARE 4 px quads (ROUTE_PX), but a fan of near-parallel routes into the hub merged into
+    // one lit band 8-22 px wide (median 3, p90 14 / 22 - the wide samples all sat in that fan, screenshot looked at). Colour
+    // (white %, chroma) is still read on every lit px.
+    const measure = ({d, W, H, d0}, segs) => { // lit = changed by the routes layer (on vs off, same frozen view); colour = the added light
+      const sd = (px, py, [ax, ay, bx, by]) => { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, u = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0; return Math.hypot(px - ax - u * dx, py - ay - u * dy); };
+      const alone = (x, y) => { let near = 0; for (const s of segs) { const e = sd(x, y, s); if (e < 14) { if (e > 6 || ++near > 1) return false; } } return near === 1; };
       const lit = new Uint8Array(W * H); let n = 0, chroma = 0, white = 0;
       for (let i = 0, p = 0; p < W * H; p++, i += 4) {
         const r = Math.max(0, d[i] - d0[i]), g = Math.max(0, d[i + 1] - d0[i + 1]), b = Math.max(0, d[i + 2] - d0[i + 2]);
@@ -3951,15 +4065,18 @@ async function task50(browser, port, latest, events, bodies) {
       }
       const th = [];
       for (let y = 1; y < H - 1; y += 2) for (let x = 1; x < W - 1; x += 2) {
-        if (!lit[y * W + x]) continue;
+        if (!lit[y * W + x] || !alone(x, y)) continue;
         let a = x, b = x; while (a > 0 && lit[y * W + a - 1]) a--; while (b < W - 1 && lit[y * W + b + 1]) b++;
         let c = y, e = y; while (c > 0 && lit[(c - 1) * W + x]) c--; while (e < H - 1 && lit[(e + 1) * W + x]) e++;
         th.push(Math.min(b - a + 1, e - c + 1));
       }
       th.sort((p, q) => p - q);
-      return {lit: n, chroma: n ? +(chroma / n).toFixed(3) : null, whitePct: n ? +(100 * white / n).toFixed(1) : null, thick: th.length ? th[th.length >> 1] : null, thick90: th.length ? th[Math.floor(th.length * 0.9)] : null};
+      return {lit: n, chroma: n ? +(chroma / n).toFixed(3) : null, whitePct: n ? +(100 * white / n).toFixed(1) : null, thick: th.length ? th[th.length >> 1] : null, thick90: th.length ? th[Math.floor(th.length * 0.9)] : null, runs: th.length, segs: segs.length};
     };
-    const withRef = async () => { await only(pg, []); await settle(pg, 200); const ref = await shot(pg); await only(pg, ['routes']); await settle(pg, 200); return analyse(pg, measure, null, ref); };
+    const withRef = async () => { await only(pg, []); await settle(pg, 200); const ref = await shot(pg); await only(pg, ['routes']); await settle(pg, 200);
+      // every in-flight route's screen segment (origin x, y -> s.to; a line on the plane projects to a line on screen)
+      const segs = await pg.evaluate((tr) => tr.map((f) => [window.scene.screenOf(f.x, f.y, 0), window.scene.screenOf(f.s.to[0], f.s.to[1], 0)]).filter(([a, b]) => a && b).map(([a, b]) => [a.clientX, a.clientY, b.clientX, b.clientY]), latest.fleets.filter((f) => f.s && Array.isArray(f.s.to)).map((f) => ({x: f.x, y: f.y, s: {to: f.s.to}}))); // every fleet with a destination: an extra segment only excludes
+      return analyse(pg, measure, segs, ref); };
     await pg.evaluate(() => window.scene.focusOwner(null)); await settle(pg, 300);
     const home = await withRef();
     await pg.evaluate(([x, y]) => window.scene.focusPoint(x, y, 6), [mx, my]); await settle(pg, 300);
@@ -3969,7 +4086,7 @@ async function task50(browser, port, latest, events, bodies) {
     check(`#50 routes are faction-tinted, not white scratches: near-white lit px ${home.whitePct} % at home / ${close.whitePct} % close (<= 3 %), mean chroma ${home.chroma} / ${close.chroma} (>= 0.33; NPC grey is the house colour)`,
       home.lit > 200 && close.lit > 200 && home.whitePct <= 3 && close.whitePct <= 3 && home.chroma >= 0.33 && close.chroma >= 0.33, {home, close});
     check(`#50 route width is constant on screen: median lit run ${home.thick} px at home, ${close.thick} px close in (<= 3), 90th pct ${home.thick90} / ${close.thick90} (<= 5)`,
-      home.thick != null && close.thick != null && Math.max(home.thick, close.thick) <= 3 && Math.max(home.thick90, close.thick90) <= 5, {home, close});
+      home.thick != null && close.thick != null && home.runs >= 30 && close.runs >= 30 && Math.max(home.thick, close.thick) <= 3 && Math.max(home.thick90, close.thick90) <= 5, {home, close});
     await pg.close();
   } catch (e) { check('task #50 routes drive completed without throwing', false, String(e && e.message || e).slice(0, 200)); }
 
@@ -4045,14 +4162,19 @@ const T50_FILL_MAX = 20, T50_FLICK_MAX = 0.03; // v4 bundle measured 29.4 and 0.
 // ring's measured size and brightness, and for the absence of light above the plane where a column used to stand.
 // ONLY_TRES=1 runs this block alone; OLD_BUNDLE=<pre-ring c4-scene.js> must turn the ring checks red.
 async function taskRes(browser, port, latest, bodies) {
-  console.log('\n[Resource layer] setStatResource + setStatLayer("resource") - rings, no columns');
+  console.log('\n[Resource layer] setStatResource + setStatLayer("resource") - columns (bars), no ring (owner 2026-12-07; the ring-era header above is history)');
   const errs = [];
   const placed = new Set(latest.systems.filter((s) => Number.isFinite(s.x) && Number.isFinite(s.y)).map((s) => s.a));
   const recount = (name) => { const m = new Map(); for (const b of bodies) { if (!b || !placed.has(b.sys) || !Array.isArray(b.res)) continue; let best = 0; for (const r of b.res) if (r && r.r === name && typeof r.rich === 'number' && r.rich > best) best = r.rich; if (best > 0) m.set(b.sys, (m.get(b.sys) || 0) + best); } return m; };
-  const A = 'Arco', Bn = 'Raw Chisenic', NONE = 'Unobtainium Ore (none)', DOT = ' · ';
+  // 2026-12-13 (spec category 1, subject hard-coded and the galaxy moved): the dense and the rare resource are picked FROM
+  // bodies.json at run time - the one in the most systems and the one in the fewest (> 0; ties by name). Arco and Raw
+  // Chisenic were hard-coded; after the 2026-11-21 reset Arco sits in 32 systems, so the > 100 control failed.
+  const resSys = new Map(); for (const b of bodies) { if (!b || !placed.has(b.sys) || !Array.isArray(b.res)) continue; for (const r of b.res) if (r && r.r && typeof r.rich === 'number' && r.rich > 0) { if (!resSys.has(r.r)) resSys.set(r.r, new Set()); resSys.get(r.r).add(b.sys); } }
+  const byN = [...resSys].map(([k, v]) => [k, v.size]).sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1));
+  const A = byN.length ? byN[0][0] : 'Arco', Bn = byN.length ? byN[byN.length - 1][0] : 'Raw Chisenic', NONE = 'Unobtainium Ore (none)', DOT = ' · ';
   const eA = recount(A), eB = recount(Bn);
-  // positive control: both resources are in the file - one dense, one rare
-  check('resource layer: positive control - Arco and Raw Chisenic are both in bodies.json (dense vs rare)', eA.size > 100 && eB.size > 0 && eB.size < 20, {arco: eA.size, chisenic: eB.size});
+  // positive control: both resources are in the file - one dense, one rare (thresholds kept)
+  check(`resource layer: positive control - the densest (${A}) and the rarest (${Bn}) resource in bodies.json are dense vs rare`, eA.size > 100 && eB.size > 0 && eB.size < 20, {dense: [A, eA.size], rare: [Bn, eB.size]});
   const pg = await browser.newPage({viewport: {width: 1280, height: 720}});
   pg.on('pageerror', (e) => errs.push(String(e))); pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
   try {
@@ -4123,7 +4245,29 @@ async function taskRes(browser, port, latest, bodies) {
       if (lit(P.on, P.off, i)) green++;
       if (lit(P.off, P.on, i)) rev++;
     }
-    check('resource layer: the rings are drawn - accent-hue (120-200 deg) pixels added with the layer on >= 1500 and >= 3x those it removes (pixels that move on their own masked)', green >= 1500 && green >= 3 * rev, {added: green, removed: rev, masked: noise});
+    // 2026-12-13 (spec category 2, the owner retired the design): "the rings are drawn" (added >= 1500 and >= 3x removed)
+    // tested ring-only resources; since 2026-12-07 the layer draws COLUMNS and no ring, and the dimmed territory and
+    // glyphs of systems without the resource remove as much accent light as the columns add (7499 added / 9155 removed
+    // on 2026-12-13), so the whole-frame ratio is not a test of anything. Now: each column's own strip on screen (base to
+    // top from statColumnScreen, 25..90 % of its height, 3x3 px round each sample) must be accent-lit in the on - off
+    // difference. A bundle that draws no column, or the ring-only bundle (columns 0 tall), lights none of them.
+    console.log(`INFO  resource layer: whole-frame accent pixels added ${green}, removed ${rev}, masked ${noise} (the retired ring ratio test)`);
+    const colScr = await pg.evaluate((n) => { const o = []; for (let i = 0; i < n; i++) o.push(window.scene.statColumnScreen(i)); return o; }, s.columns);
+    let colsMeasured = 0, colsLit = 0;
+    for (const c of colScr) {
+      if (!c || typeof c !== 'object') continue;
+      const hx = c.top.clientX - c.base.clientX, hy = c.top.clientY - c.base.clientY, hp = Math.hypot(hx, hy);
+      if (hp < 8 || [c.base, c.top].some((p) => p.clientX < 2 || p.clientY < 2 || p.clientX > W - 3 || p.clientY > H - 3)) continue;
+      colsMeasured++;
+      let n = 0, hit = 0;
+      for (let t = 0.25; t <= 0.9001; t += 0.65 / 7) {
+        const x0 = Math.round(c.base.clientX + t * hx), y0 = Math.round(c.base.clientY + t * hy); n++;
+        let any = false; for (let dy = -1; dy <= 1 && !any; dy++) for (let dx = -1; dx <= 1 && !any; dx++) if (lit(P.on, P.off, ((y0 + dy) * W + x0 + dx) * 4)) any = true;
+        if (any) hit++;
+      }
+      if (hit >= 0.6 * n) colsLit++;
+    }
+    check('resource layer: the columns are drawn - of the columns >= 8 px tall on screen (>= 10 of them), >= 80 % have their strip (25..90 % of the height) accent-lit (120-200 deg) with the layer on against off', colsMeasured >= 10 && colsLit >= 0.8 * colsMeasured, {measured: colsMeasured, lit: colsLit, of: s.columns});
     // NO column: a strip straight up the screen from the rank-1 system (10..90 px above its centre, 5 px wide) where its
     // column stood must not be a lit vertical bar. Neighbouring rings cross it in a few rows; a column lights most rows.
     // (the system's screen point from screenOf - a contract call every bundle has - so the old bundle's column is SEEN)
@@ -4149,13 +4293,16 @@ async function taskRes(browser, port, latest, bodies) {
     // check('resource layer: no lit column above the rank-1 system (longest unbroken run of brightly accent-lit rows in the strip 10..90 px above it <= 45; the pre-ring column measured 59)', rows > 40 && runMax <= 45, {rows, rowsLit, runMax, at: r0 && [Math.round(r0.clientX), Math.round(r0.clientY)]});
     // the rings never take the pointer: what a hover reports at the rank-1 system and on its ring's stroke is the same
     // with the layer on and off (positive control: the centre picks that very system)
-    const ringH = await call('statRingScreen', 0);
-    const pts = ringH && typeof ringH === 'object' ? [[ringH.centre.clientX, ringH.centre.clientY], [ringH.top.clientX, ringH.top.clientY], [ringH.centre.clientX + ringH.radiusPx, ringH.centre.clientY]] : [];
+    // 2026-12-13 (spec category 2): no ring is drawn since 2026-12-07 (statRingScreen answers null, so this check read
+    // on [] off []); the same rule now holds for what IS drawn - the rank-1 COLUMN never takes the pointer: base (= the
+    // system), middle and top of its strip pick the same with the layer on and off
+    const colH = await call('statColumnScreen', 0);
+    const pts = colH && typeof colH === 'object' ? [[colH.base.clientX, colH.base.clientY], [(colH.base.clientX + colH.top.clientX) / 2, (colH.base.clientY + colH.top.clientY) / 2], [colH.top.clientX, colH.top.clientY]] : [];
     const picks = () => pg.evaluate((pts) => pts.map(([x, y]) => { const p = window.scene.pickAt(x, y); return p ? p.type + ':' + (p.id || p.a || p.sys || '') : 'none'; }), pts);
     await still(); const pOn = await picks();
     await call('setStatLayer', null); await sleep(300); const pOff = await picks();
     await call('setStatLayer', 'resource'); await sleep(700);
-    check('resource layer: picking ignores the rings (same hover result at the ring centre, top and side with the layer on and off; the centre is the system)', pts.length === 3 && JSON.stringify(pOn) === JSON.stringify(pOff) && pOn[0] === 'system:' + top[0], {on: pOn, off: pOff});
+    check('resource layer: picking ignores the columns (same hover result at the rank-1 column\'s base, middle and top with the layer on and off; the base is the system)', pts.length === 3 && JSON.stringify(pOn) === JSON.stringify(pOff) && pOn[0] === 'system:' + top[0], {on: pOn, off: pOff});
     // ring SIZE and BRIGHTNESS follow the value: the rank-1 system's ring vs the lowest-valued system's, each measured on
     // screen at the SAME zoom (focusPoint zoom 6 on each), walking out from the centre in 8 directions to the first
     // accent-lit pixel (the stroke; the faint fill stays under the lit threshold)
