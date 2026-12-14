@@ -104,14 +104,33 @@ const server = http.createServer((q, r) => {
         return ![...document.querySelectorAll('.td-leaders circle[r="3"]')].some((m) => Math.hypot(m.cx.baseVal.value - x, m.cy.baseVal.value - y) < 8);
       }).map((c) => c.dataset.group),
       overlaps: (() => { const rs = [...document.querySelectorAll('.td-co')].map((e) => e.getBoundingClientRect()); let n = 0; rs.forEach((a, i) => rs.slice(i + 1).forEach((b) => { if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) n++; })); return n; })(),
-      count: document.querySelector('.bay-count').textContent,
+      count: document.querySelector('.bay-count').textContent, countHtml: document.querySelector('.bay-count').innerHTML,
       centre: [cx, cy, t.ins.l + (t.w - t.ins.l - t.ins.r) / 2, t.ins.t + (t.h - t.ins.t - t.ins.b) / 2]};
   });
   check('A every readout row lands on the exact configured value', truth.rows > 20 && truth.bad.length === 0, {rows: truth.rows, bad: truth.bad.slice(0, 3)});
-  check('A a lower warp cooldown reads as better, more ammo too', /\bup\b/.test(truth.cool) && /\bup\b/.test(truth.ammo), [truth.cool, truth.ammo]);
+  // the cooldown row only moves under some loadouts (Kinetic Damage Max leaves it at the base), so the loadout is PICKED from the
+  // page's own numbers: the first one whose warp cooldown is really lower than the hull's. It is clicked, read, then Kinetic Damage Max is put back.
+  const coolPick = await page.evaluate(() => {
+    const a = window.shipExplorer, ship = a.ships.find((s) => s.name === 'Calico Guardian'), P = ['stats', 'travel', 'warpCoolDown'], base = a.getPath(ship, P);
+    const c = ship.configurations.find((q) => typeof a.statValue(ship, q.name, P) === 'number' && a.statValue(ship, q.name, P) < base - 1e-9 && document.querySelector(`[data-cfg-name="${q.name}"]`));
+    return c ? {name: c.name, base, to: a.statValue(ship, c.name, P)} : null;
+  });
+  let coolRow = null, coolTxt = null;
+  if (coolPick) {
+    await page.click(`[data-cfg-name="${coolPick.name}"]`);
+    await sleep(2600);
+    coolRow = await page.evaluate(() => { const r = document.querySelector('.srow[data-path="stats.travel.warpCoolDown"]'); return [r.className, r.querySelector('.sv b').textContent, r.querySelector('.sd').textContent]; });
+    await page.click('[data-cfg-name="Kinetic Damage Max"]');
+    await sleep(2600);
+  }
+  check('A a lower warp cooldown reads as better (a loadout is picked from the data), more ammo too', !!coolPick && /\bup\b/.test(coolRow[0]) && !/\bdown\b/.test(coolRow[0]) && /^-/.test(coolRow[2]) && /\bup\b/.test(truth.ammo), [coolPick, coolRow, truth.ammo]);
   check('A every card has a leader landing on its part; the weapons card one per real gun', truth.guns > 0 && truth.tips === truth.cards - 1 + truth.guns && truth.missed.length === 0, [truth.tips, truth.cards, truth.guns, truth.missed]);
   check('A callout cards do not overlap', truth.overlaps === 0, truth.overlaps);
-  check('A the fitted count is the real one and names its scale', /39/.test(truth.count) && /Largest fit on this hull: 44/.test(truth.count), truth.count);
+  // expectation counted here from Data/ships-data.json (every item of every component type), not typed
+  const partsOf = (c) => Object.values(c.components || {}).reduce((a, cat) => a + Object.values(cat || {}).reduce((b, t) => b + ((t && t.items) || []).length, 0), 0);
+  const calico = (Array.isArray(ships) ? ships : ships.ships || Object.values(ships)).find((s) => s.name === 'Calico Guardian');
+  const wantFit = partsOf(raw), wantLargest = Math.max(...calico.configurations.map(partsOf));
+  check('A the fitted count is the real one and names its scale', wantFit > 0 && wantLargest >= wantFit && new RegExp(`<b>${wantFit}</b>`).test(truth.countHtml) && truth.count.includes(`Fitted parts${wantFit}`) && truth.count.endsWith(`Largest fit on this hull: ${wantLargest}`), [wantFit, wantLargest, truth.count]);
   // Tab stays inside the bay and reaches the Close button
   const tab = await page.evaluate(() => [...document.querySelectorAll('.bay button')].filter((b) => b.getClientRects().length > 0).map((b) => b.className).pop());
   await page.focus('.ship-modal-close');
@@ -426,7 +445,7 @@ const server = http.createServer((q, r) => {
   await noFit.evaluate(() => { const a = window.shipExplorer; a.openShipModal(a.ships.find((s) => s.name === 'Calico Guardian')); });
   await noFit.click('[data-cfg-name="Kinetic Damage Max"]');
   const cell = await noFit.textContent('[data-cfg-name="Kinetic Damage Max"] .cp');
-  check('I no ship-fit.js: cells count from the record, no page errors', cell === '39' && nfErrors.length === 0, [cell, nfErrors.slice(0, 2)]);
+  check('I no ship-fit.js: cells count from the record, no page errors', cell === String(wantFit) && nfErrors.length === 0, [cell, wantFit, nfErrors.slice(0, 2)]);
   await noFit.close();
   faults.noFit = false;
 

@@ -147,11 +147,14 @@ async function main() {
             const pos = {};
             for (const id of A.sections) {
                 await page.click('#c4AnNav button[data-an="' + id + '"]');
-                await sleep(900);
-                pos[id] = await page.evaluate(id2 => { const s = document.getElementById('c4an-' + id2), m = document.querySelector('#c4Main'); const sr = s.getBoundingClientRect(), mr = m.getBoundingClientRect(); const nv = document.querySelector('#c4AnNav').getBoundingClientRect(); return { top: sr.top - mr.top, nav: nv.bottom - mr.top, st: m.scrollTop }; }, id);
+                // wait for the smooth scroll to END (scrollTop unchanged for 5 reads, 100 ms apart; up to 15 s): a fixed sleep cut long scrolls short
+                { let prev = -1, same = 0; for (let i = 0; i < 150 && same < 5; i++) { await sleep(100); const st = await page.evaluate(() => document.querySelector('#c4Main').scrollTop); same = Math.abs(st - prev) < 0.5 ? same + 1 : 0; prev = st; } }
+                pos[id] =await page.evaluate(id2 => { const s = document.getElementById('c4an-' + id2), m = document.querySelector('#c4Main'); const sr = s.getBoundingClientRect(), mr = m.getBoundingClientRect(); const nv = document.querySelector('#c4AnNav').getBoundingClientRect(); return { top: sr.top - mr.top, nav: nv.bottom - mr.top, st: m.scrollTop, end: m.scrollTop + m.clientHeight >= m.scrollHeight - 2 }; }, id);
                 await shot(page, 'analytics-expanded-' + id);
             }
-            const lastOk = A.sections.every(id => pos[id].top >= -2 && pos[id].top <= pos[id].nav + 140);
+            if (process.env.PANEL_DEBUG) console.log('    nav pos: ' + JSON.stringify(pos));
+            // a section short enough that the pane runs out of content (the last one) cannot reach the top: it must then sit at the very end of the pane
+            const lastOk = A.sections.every(id => pos[id].top >= -2 && (pos[id].top <= pos[id].nav + 140 || pos[id].end));
             res['nav buttons scroll their section to the top of the pane, below the sticky nav'] = lastOk && pos.compare.st > pos.mining.st;
             res['the sticky nav stays at the top of the pane while scrolled'] = Math.abs(pos.compare.nav - pos.mining.nav) < 2 && pos.compare.nav > 0;
             const fit = await paneFits(page);
@@ -173,7 +176,10 @@ async function main() {
         const { page, ctx } = await open('');
         try {
             await openTab(page, 'analytics'); await expandAll(page);
-            const before = await mountInfo(page), nb = A.build(FX.L, FX.B).stakes.n;
+            const nb = A.build(FX.L, FX.B).stakes.n;
+            // wait for the first draw to show the stake count (a loaded machine can still be mid-redraw 350 ms after Expand all) instead of reading once
+            await page.waitForFunction(n => document.querySelector('#c4AnMount') && document.querySelector('#c4AnMount').innerText.includes(n + ' claim stakes read'), nb, { timeout: 8000 }).catch(() => {});
+            const before = await mountInfo(page);
             if (!before) return res;
             const L2 = newer(FX.L, 3), n2 = A.build(L2, FX.B).stakes.n;
             res['(setup) the fixture reload changes the stake count (' + nb + ' -> ' + n2 + ')'] = n2 === nb + 3 && before.text.includes(nb + ' claim stakes read');
@@ -356,12 +362,18 @@ async function main() {
             });
             // the dot used below must be one the pointer can reach: in a busy galaxy two fleets with the same yield sit on one point,
             // and the later one covers the earlier (seen 2026-11-23: f206 over f0). Take the first dot that is on top at its own centre.
-            const di = await page.evaluate(() => {
-                const ds = Array.from(document.querySelectorAll('#c4AnMount svg circle.an-dot[data-an-k]'));
-                for (const d of ds) { d.scrollIntoView({ block: 'center' }); const r = d.getBoundingClientRect(); if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === d) return Number(d.getAttribute('data-an-k').slice(1)); }
-                return -1;
-            });
+            // the sections redraw as their chain reads land, so the first look can be mid-redraw: look again (up to 8 times, 500 ms apart) before calling it unreachable
+            let di = -1;
+            for (let t = 0; t < 8 && di < 0; t++) {
+                di = await page.evaluate(() => {
+                    const ds = Array.from(document.querySelectorAll('#c4AnMount svg circle.an-dot[data-an-k]'));
+                    for (const d of ds) { d.scrollIntoView({ block: 'center' }); const r = d.getBoundingClientRect(); if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === d) return Number(d.getAttribute('data-an-k').slice(1)); }
+                    return -1;
+                });
+                if (di < 0) await sleep(500);
+            }
             res['dots: at least one dot is reachable by the pointer (not covered by another dot)'] = di >= 0;
+            if (di < 0) return res;   // nothing to hover: the later checks cannot run (this FAIL says why)
             const dotSel = '#c4AnMount svg circle.an-dot[data-an-k="f' + di + '"]', dotRow = rows[di] || rows[0];
             res['dots: both scatters are drawn with a keyed, focusable dot per mining fleet (positive control: model rows > 0)'] = rows.length > 0 && await page.evaluate(n => document.querySelectorAll('#c4AnMount circle.an-dot[data-an-k][tabindex="0"]').length === n, rows.length + model.mining.richness.points.length);
             await page.locator(dotSel).first().scrollIntoViewIfNeeded();
@@ -372,7 +384,7 @@ async function main() {
                 // "next to" is measured too (a card left at the mount's corner is clear of most dots): just under or just over the dot, and over its column
                 const gap = r.top >= d.bottom - 0.5 ? r.top - d.bottom : d.top - r.bottom; return off && gap >= -0.5 && gap <= 12 && r.left <= d.right && r.right >= d.left; }, dotSel);
             res['dots: hovering a dot opens its card inside the pane, next to the dot (not on it), naming the fleet and its composition'] = !!h1 && h1.inside && clear && h1.text.includes(dotRow.n || 'fleet') && /Ships in the fleet/.test(h1.text) && (!dotRow.comp.length || h1.text.includes(dotRow.comp[0].name.replace(/\s+Default Config$/, '') + ' x ' + dotRow.comp[0].n));
-            res['dots: the card is placed through the CSSOM (a style set by script is allowed by the page CSP) and the markup has no style attribute'] = !!h1 && await page.evaluate(() => { const p = document.querySelector('#c4AnMount .c4an-pop'); return p.style.left !== '' && p.style.top !== '' && !/\sstyle\s*=/i.test(document.querySelector('#c4AnMount').innerHTML.replace(/<div class="c4an-pop"[^>]*>/, '')); });
+            res['dots: the card is placed through the CSSOM (a style set by script is allowed by the page CSP) and the markup has no style attribute'] = !!h1 && await page.evaluate(() => { const p = document.querySelector('#c4AnMount .c4an-pop'); return p.style.left !== '' && p.style.top !== '' && p.innerHTML.length > 20 && !/\sstyle\s*=/i.test(p.innerHTML); });   // the CARD's own markup (the sections hold inline bar widths; the page CSP allows 'unsafe-inline' styles, so those are not the card's concern)
             await shot(page, 'dot-card-hover');
             await page.mouse.move(5, 5);
             await sleep(100);
@@ -408,10 +420,18 @@ async function main() {
             await page.mouse.click(5, 450); await sleep(150);
             res['an outside click closes the card'] = (await inPane()) === null;
             // edges: the dot furthest right, and a chart row at the pane's bottom
-            const far = await page.evaluate(() => { let best = null, bx = -1; document.querySelectorAll('#c4AnMount circle.an-dot[data-an-k]').forEach(c => { const x = c.getBoundingClientRect().right; if (x > bx) { bx = x; best = c.getAttribute('data-an-k') + '|' + [...document.querySelectorAll('#c4AnMount circle.an-dot')].indexOf(c); } }); return best; });
-            const farIdx = Number(far.split('|')[1]);
-            const farDot = page.locator('#c4AnMount circle.an-dot[data-an-k]').nth(farIdx);
-            await farDot.scrollIntoViewIfNeeded(); await farDot.hover(); await sleep(150);
+            // the furthest-right dot that the pointer can reach: as for the first dot above, a dot under another dot (or under the sticky nav) cannot be hovered
+            // (seen 2026-12-14: f126 under f278). Scroll each candidate to the middle of the pane and keep the first that is on top at its own centre.
+            const far = await page.evaluate(() => {
+                const all = [...document.querySelectorAll('#c4AnMount circle.an-dot[data-an-k]')];
+                const byRight = all.map((c, i) => ({ c, i, x: c.getBoundingClientRect().right })).sort((a, b) => b.x - a.x);
+                for (const { c, i } of byRight) { c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); if (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === c) return String(i); }
+                return '-1';
+            });
+            const farIdx = Number(far);
+            res['edge: a reachable dot at the right edge exists'] = farIdx >= 0;
+            const farDot = page.locator('#c4AnMount circle.an-dot[data-an-k]').nth(Math.max(0, farIdx));
+            await farDot.hover(); await sleep(150);
             const e1 = await inPane();
             res['edge: the card of the dot furthest to the right stays inside the pane'] = !!e1 && e1.inside;
             await shot(page, 'dot-card-right-edge');
@@ -498,22 +518,27 @@ async function main() {
         return res;
     }
 
-    const report = (res, label) => { for (const [k, v] of Object.entries(res)) check(k, v); return res; };
-    if (process.env.PANEL_F_ONLY) { report(await scenF()); await browser.close(); server.close(); return; }   // quick loop on the own-row marks alone
-    if (process.env.PANEL_E_ONLY) { report(await scenE()); await browser.close(); server.close(); return; }   // quick loop on the dot cards alone
-    console.log('\n[A] Analytics tab'); const rA = report(await scenA());
-    console.log('\n[A2] Data reload'); const rR = report(await scenReload());
-    console.log('\n[B] Expandable panel'); const rB = report(await scenB());
-    console.log('\n[C] Claim stake view beside the wide dock'); const rC = report(await scenC());
-    console.log('\n[D] Phone'); const rD = report(await scenD());
-    console.log(String.fromCharCode(10)+'[E] Dot and row cards'); const rE = report(await scenE());
-    console.log('\n[F] The visitor\'s own rows'); const rF = report(await scenF());
+    // a scenario that throws is reported as ONE FAIL line and the run goes on to the next scenario (exit code stays non-zero)
+    const safe = async (label, fn) => { try { return await fn(); } catch (e) { return { ['scenario ' + label + ' threw before it finished']: false, __threw: String((e && e.message) || e).split('\n')[0].slice(0, 200) + (process.env.PANEL_DEBUG ? ' @ ' + String(e && e.stack).split('\n').filter(l => /c4-panel-check/.test(l)).slice(0, 2).join(' | ') : '') }; } };
+    const report = (res, label) => { if (res.__threw) console.log('    ' + res.__threw); for (const [k, v] of Object.entries(res)) if (k !== '__threw') check(k, v); return res; };
+    if (process.env.PANEL_F_ONLY) { report(await safe('F', scenF)); await browser.close(); server.close(); return; }   // quick loop on the own-row marks alone
+    if (process.env.PANEL_E_ONLY) { report(await safe('E', scenE)); await browser.close(); server.close(); return; }   // quick loop on the dot cards alone
+    console.log('\n[A] Analytics tab'); const rA = report(await safe('A', scenA));
+    console.log('\n[A2] Data reload'); const rR = report(await safe('A2', scenReload));
+    console.log('\n[B] Expandable panel'); const rB = report(await safe('B', scenB));
+    console.log('\n[C] Claim stake view beside the wide dock'); const rC = report(await safe('C', scenC));
+    console.log('\n[D] Phone'); const rD = report(await safe('D', scenD));
+    console.log(String.fromCharCode(10)+'[E] Dot and row cards'); const rE = report(await safe('E', scenE));
+    console.log('\n[F] The visitor\'s own rows'); const rF = report(await safe('F', scenF));
 
     // ---------------------------------------------------------------- negative controls
     shotsOn = false;   // the broken pages must not overwrite the screenshots
     console.log('\n[N] Negative controls: app.js broken in one place; the named check must FAIL (it passed above)');
     const NEG = [
         ['Analytics tab draws nothing (renderTab entry removed)', t => t.replace('analytics: renderAnalytics,', 'analytics: () => {},'), scenA, /analytics tab shows all nine sections/, rA],
+        ['the section nav buttons do not scroll (scrollIntoView removed)', t => t.replace("if (sec) sec.scrollIntoView({ behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });", ''), scenA, /nav buttons scroll their section to the top/, rA],
+        ['the section nav scrolls the target to the middle, not the top (block: center)', t => t.replace("behavior: RM.matches ? 'auto' : 'smooth', block: 'start' });", "behavior: RM.matches ? 'auto' : 'smooth', block: 'center' });"), scenA, /nav buttons scroll their section to the top/, rA],
+        ['the dot card markup carries an inline style attribute (module)', t => t.replace("'<div class=\"c4an-cdc\">Ships in the fleet</div>'", "'<div class=\"c4an-cdc\" style=\"color:red\">Ships in the fleet</div>'"), scenE, /the card is placed through the CSSOM/, rE, 'an'],
         ['tab clicks do nothing (tab handler removed)', t => t.replace("if (tab) { setDockCollapsed(false);", 'if (false) { setDockCollapsed(false);'), scenA, /analytics tab shows all nine sections/, rA],
         // two paths redraw the tab after a reload (rebuild() and the bodies reload), so both are cut
         ['a data reload does not redraw Analytics (rendered cache kept, bodies redraw removed)', t => t.replace('S.rendered = {};', 'S.rendered = S.rendered || {};').replace('if (S.rendered.analytics) paintAnalytics();', ''), scenReload, /a data reload redraws the Analytics tab/, rR],
@@ -533,7 +558,7 @@ async function main() {
         ['analytics never uses three columns (module)', t => t.replace('width >= 1100 ? 3', 'width >= 99999 ? 3').replace('width >= 1900 ? 4', 'width >= 99999 ? 4').replace('width >= 2700 ? 5', 'width >= 99999 ? 5'), scenB, /analytics draws c4an-x3/, rB, 'an'],
         ['analytics never uses two columns (module)', t => t.replace('var wide = width >= 640,', 'var wide = width >= 99999,'), scenB, /analytics draws c4an-wide/, rB, 'an'],
         ['stake view never goes full screen beside a wide dock', t => t.replace("el.classList.toggle('sv-full', dockBig() && !SHEET_MQ.matches && left < SV_FULL_PX)", "el.classList.toggle('sv-full', false)"), scenC, /stake view is full screen at 1440x900/, rC],
-        ['the card asks for nothing: onPick wiring removed from the Analytics mount', t => t.replace('esc, onPick: anPick });', 'esc });'), scenE, /clicking the owner name opens that owner/, rE],
+        ['the card asks for nothing: onPick wiring removed from the Analytics mount', t => t.replace('esc, onPick: anPick, onOpen: anOpen', 'esc, onOpen: anOpen'), scenE, /clicking the owner name opens that owner/, rE],
         ['Escape does not close the card (module)', t => t.replace('closePop(true); if (typeof ev.stopPropagation', 'if (typeof ev.stopPropagation'), scenE, /Escape closes the card and focus goes back/, rE, 'an'],
         ['the card is never placed (module: place removed)', t => t.replace('        place(el, pop, mark);\n        return true;', '        return true;'), scenE, /hovering a dot opens its card inside the pane/, rE, 'an'],
         ['an outside click does not close the card (module)', t => t.replace("if (typeof openEl.contains === 'function' && openEl.contains(t)) return;", 'return;'), scenE, /an outside click closes the card/, rE, 'an'],
@@ -548,6 +573,7 @@ async function main() {
         ['own rows: nobody picked still marks (S.mine ignored in meAttr)', t => t.replace("const meAttr = p => !!p && S.mine.has(p) ?", "const meAttr = p => !!p ?").replace("me: S.mine.has(o.p), val: `${M.fmt(o.ups)}", "me: true, val: `${M.fmt(o.ups)}"), scenF, /with nobody picked no row, bar or tag/, rF]
     ];
     for (const [name, fn, scen, rx, base0, kind] of NEG) {
+        if (process.env.PANEL_NEG_ONLY && !new RegExp(process.env.PANEL_NEG_ONLY).test(name)) continue;   // quick loop: only the negatives whose name matches
         const key = Object.keys(base0).find(k => rx.test(k));
         if (!key) { check('negative "' + name + '": the named check exists', false, String(rx)); continue; }
         check('negative "' + name + '": the check passed on the unbroken page (positive control)', base0[key] === true, key);

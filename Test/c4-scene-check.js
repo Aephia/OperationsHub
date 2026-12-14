@@ -2442,6 +2442,85 @@ async function task44(browser, port, latest, events, bodies) {
     await pg.close();
   } catch (e) { check('task #44 rings drive completed without throwing', false, String(e && e.message || e).slice(0, 200)); }
 
+  // (6) the hide branch of the callout placer (main.js: "if (!pick && o.rank >= 3) best = null"), which no other check reaches.
+  // The check MAKES the precondition true: a small canvas with a squeezed open map (insets) and the labels of a busy galaxy, so
+  // that no label-clear spot exists for a callout below the top 3. Every layer x inset step is tried on 1000x600 and 800x500;
+  // the step with the most hidden rank 4+ callouts (anchor on the canvas) whose top 3 are all shown is judged. A callout that is
+  // hidden only because its anchor is off the canvas does not count. Positive control: the same page with no insets shows all.
+  // OLD_BUNDLE=<bundle before the rule> or the rule compiled out: a rank 4+ callout is then shown over a label.
+  if (part(6)) try {
+    const found = [], shownOver = [];
+    let scanned = 0, ctrl = null;
+    for (const vp of [{width: 1000, height: 600}, {width: 800, height: 500}]) {
+      const pg = await dev('?reduced=1', vp);
+      for (const L of ['mining', 'combat', 'fleets', 'owners']) {
+        if (!ctrl) { // control: nothing squeezed -> every callout of the layer is on screen and shown
+          await pg.evaluate((L) => { window.scene.setInsets({right: 0, top: 0, left: 0, bottom: 0, avoid: []}); window.scene.setStatLayer(L); window.scene.focusPoint(0.5, 0.5, 1); }, L); await frames(pg, 8);
+          const s0 = await calloutState(pg, 'scene'); ctrl = {vp: vp.width, L, n: (s0.callouts || []).length, shown: (s0.callouts || []).filter((c) => c.shown).length};
+        }
+        for (const lft of [0, 150, 300]) for (const bot of [0, 150]) {
+          await pg.evaluate(([lft, bot]) => window.scene.setInsets({right: 300, top: 100, left: lft, bottom: bot, avoid: []}), [lft, bot]);
+          await pg.evaluate((L) => { window.scene.setStatLayer(L); window.scene.focusPoint(0.5, 0.5, 1); }, L); await frames(pg, 8);
+          const s = await calloutState(pg, 'scene'), cs = s.callouts || [];
+          const onCv = await pg.evaluate((cs) => cs.map((c) => { const p = window.scene.screenOf(c.x, c.y, 0); return !!p && p.clientX >= 0 && p.clientX <= innerWidth && p.clientY >= 0 && p.clientY <= innerHeight; }),
+            cs.map((c) => { const q = latest.systems.find((y) => y.a === c.sys); return {x: q ? q.x : NaN, y: q ? q.y : NaN}; }));
+          scanned++;
+          const tag = `${vp.width}x${vp.height} ${L} left ${lft} bottom ${bot}`;
+          const lb = []; judge(tag, s, [], lb);
+          const top3 = [1, 2, 3].every((r) => cs.some((c) => c.rank === r && c.shown));
+          const hid = cs.filter((c, k) => c.rank >= 4 && !c.shown && onCv[k]);
+          const rankShownOver = lb.filter((x) => { const m = /: (.+) covers/.exec(x); const c = m && s.boxes.find((b) => b.n === m[1]); return c && c.rank >= 4; });
+          if (top3 && hid.length) found.push({tag, hid: hid.map((c) => c.name), lb: lb.length, lbRank4: rankShownOver.length});
+          else if (top3 && rankShownOver.length) shownOver.push(rankShownOver[0]);
+        }
+      }
+      await pg.close();
+    }
+    found.sort((a, b) => b.hid.length - a.hid.length);
+    const best = found[0];
+    check(`#44 hide rule: ${best ? best.hid.length : 0} callout(s) of rank 4+ with the anchor on the canvas are hidden when no label-clear spot exists (${best ? best.tag + ': ' + best.hid.join(', ') : 'no inset step made it fire'}; ${found.length} of ${scanned} steps), top 3 all shown`,
+      !!best, {scanned, shownRank4OverLabel: shownOver.slice(0, 4)});
+    check('#44 hide rule: in that state no shown callout of rank 4+ covers more than 5 % of a visible system label', !!best && best.lbRank4 === 0 && shownOver.length === 0, {best, shownOver: shownOver.slice(0, 4)});
+    check(`#44 hide rule, positive control: with no insets the ${ctrl && ctrl.L} layer at ${ctrl && ctrl.vp} px shows all ${ctrl && ctrl.n} callouts`, !!ctrl && ctrl.n > 0 && ctrl.shown === ctrl.n, ctrl);
+  } catch (e) { check('task #44 callout-hide drive completed without throwing', false, String(e && e.message || e).slice(0, 200)); }
+
+  // (7) 11775b3: on the Owners layer with an NPC profile focused, its columns (and so its callouts) are keyed 'npc' and drawn
+  // in M.NPC_HEX, like the NPC fleet dots; a focused player with stakes keeps its faction colour (positive control). REAL page,
+  // real data: the NPC owner is the one with the most Owners-layer columns among owners whose fleets are npc; the page's own
+  // pair of scene calls for a focused profile (setFilter({owner}) + focusOwner) after the Owners tab is open. The column key is
+  // not exposed by getStats, so the callout accent (border-left colour = statHex) is read from the DOM and compared with the
+  // model's columns for the same owner. OLD_BUNDLE=<bundle 5c3d97c, before the change>: the NPC callouts carry faction colours.
+  if (part(7)) try {
+    const evs = events || [];
+    const colsOf = (p) => MM.statColumns('owners', latest, evs, {owner: p});
+    const npcOwners = [...new Set(latest.fleets.filter((f) => f.npc > 0).map((f) => f.o))];
+    const npcPick = npcOwners.map((p) => [p, colsOf(p).length]).sort((a, b) => b[1] - a[1])[0];
+    const plPick = latest.owners.filter((o) => !npcOwners.includes(o.p)).map((o) => [o.p, colsOf(o.p).filter((c) => c.fa !== 'npc' && c.fa !== 'unaligned').length]).sort((a, b) => b[1] - a[1])[0];
+    if (!npcPick || npcPick[1] < 1 || !plPick || plPick[1] < 1) {
+      check(`#44 NPC owners layer: the live data has an NPC profile with columns on the Owners layer (NPC owners ${npcOwners.length}, best ${npcPick ? npcPick[1] : 0} columns; a player with faction columns ${plPick ? plPick[1] : 0})`, false, {npcOwners: npcOwners.length});
+    } else {
+      const toRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255})`; };
+      const pg = await real('', {width: 1600, height: 900}); await sleep(2500);
+      await pg.click('.c4-tab[data-tab="owners"]'); await sleep(2500);
+      const read = async (p) => {
+        await pg.evaluate((p) => { window.__scene.setFilter({owner: p}); window.__scene.focusOwner(p); }, p); await frames(pg, 10); await sleep(600);
+        return pg.evaluate(() => {
+          const st = window.__scene.getStats().statLayer, layer = document.querySelector('.c4-stat-layer');
+          const cal = layer ? [...layer.children].filter((e) => e.className === 'c4-stat-callout').sort((a, b) => +a.dataset.rank - +b.dataset.rank).map((e) => getComputedStyle(e).borderLeftColor) : [];
+          return {name: st.name, columns: st.columns, cal};
+        });
+      };
+      const want = (p) => colsOf(p).filter((c) => c.callout !== false).slice(0, 6).map((c) => toRgb(MM.keyHex(c.fa)));
+      const n = await read(npcPick[0]), wn = want(npcPick[0]);
+      check(`#44 NPC profile focused on the real Owners layer (${npcPick[1]} columns, ${n.cal.length} callouts): every callout is drawn in the NPC green ${MM.NPC_HEX}, none in a faction colour`,
+        n.name === 'owners' && n.columns === npcPick[1] && n.cal.length > 0 && n.cal.length === wn.length && n.cal.every((c) => c === toRgb(MM.NPC_HEX)) && wn.every((c) => c === toRgb(MM.NPC_HEX)), {read: n, want: wn});
+      const pl = await read(plPick[0]), wp = want(plPick[0]);
+      check(`#44 positive control: a focused player with stakes keeps its faction colours on the same page (${pl.cal.length} callouts, none NPC green ${MM.NPC_HEX})`,
+        pl.name === 'owners' && pl.columns > 0 && pl.cal.length > 0 && JSON.stringify(pl.cal) === JSON.stringify(wp) && pl.cal.every((c) => c !== toRgb(MM.NPC_HEX)) && wp.some((c) => c !== toRgb(MM.keyHex('unaligned'))), {read: pl, want: wp});
+      await pg.close();
+    }
+  } catch (e) { check('task #44 NPC owners drive completed without throwing', false, String(e && e.message || e).slice(0, 200)); }
+
   check('task #44 pages: no page errors', errs.length === 0, errs.slice(0, 5));
 }
 const M_hot = (MM, events, latest) => MM.combatSpots(events, latest.systems, latest.generatedAt); // one rule since task #38
