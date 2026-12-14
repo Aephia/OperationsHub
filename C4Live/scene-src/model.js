@@ -95,7 +95,7 @@ export function miningBySystem(latest) {
     const sys = astSys.get(f.s.asteroid); if (!sys) continue;
     let m = out.get(sys);
     if (!m) { m = {ups: 0, miners: 0, byFa: {}, byFilter: {}, fa: 'unaligned'}; out.set(sys, m); }
-    const u = fleetUps(f), fa = f.npc ? 'unaligned' : factionKey(f.fa);
+    const u = fleetUps(f), fa = colourKey(f); // 2026-12-13: an NPC miner is 'npc' (its fleets are NPC green), not 'unaligned'
     m.ups += u; m.miners++; m.byFa[fa] = (m.byFa[fa] || 0) + u;
     // per FILTER key, by the SAME rule as the fleets (factionMatch): 'npc' = NPC fleets only (not unaligned players,
     // task #38 P3-6), 'mud' = MUD players only, ... A value > 0 = that filter keeps this system's indicator lit.
@@ -214,6 +214,10 @@ export function statColumns(kind, latest, events, opt = {}) {
   } else if (kind === 'owners') {
     const fl = latest.fleets || [], owner = opt.owner || null;
     const ownerFa = new Map((latest.owners || []).map((o) => [o.p, o.fa]));
+    // the focused owner's colour key: an NPC profile (the panels' o.npc = its first fleet's npc; NPC profiles are not in
+    // latest.owners, so its faction read 'unaligned' grey) takes 'npc', the colour its fleets are drawn in (2026-12-13)
+    const ownerFleet = owner ? fl.find((f) => f && f.o === owner) : null;
+    const ownerKey = ownerFleet && ownerFleet.npc ? 'npc' : factionKey(ownerFa.get(owner));
     const stakesBy = new Map();
     for (const st of latest.stakes || []) if (st && st.sys && (!owner || st.o === owner)) { const l = stakesBy.get(st.sys) || []; l.push(st); stakesBy.set(st.sys, l); }
     const mem = fleetsBySystem(latest, settledBy);
@@ -225,7 +229,7 @@ export function statColumns(kind, latest, events, opt = {}) {
       if (owner) {
         const mine = idx.filter((i) => fl[i].o === owner).length;
         if (!mine && !stk.length) continue;
-        cols.push({key: a, x: s.x, y: s.y, v: mine + stk.length, fa: factionKey(ownerFa.get(owner)), sys: a, name: s.n || 'System',
+        cols.push({key: a, x: s.x, y: s.y, v: mine + stk.length, fa: ownerKey, sys: a, name: s.n || 'System',
           line: [mine ? plural(mine, 'fleet') : '', stk.length ? plural(stk.length, 'stake') : ''].filter(Boolean).join(SEP)});
       } else {
         // no owner focused: how many distinct owners are present (fleets here or stakes here)

@@ -290,7 +290,7 @@ export function createWorld(ctx) {
       for (const e of miners) {
         const b = bodyAt[e.bi];
         place[e.i] = {mode: 2, A: [cx, cy, e.slot.r * k, e.slot.ang], O: [b.r, b.a0, b.w, 2], T: [b.R, e.beam ? 1 : 0], si: info.si, role: 'mining', bi: e.bi};
-        const f = D.fleets[e.i], fa = f.npc ? 'unaligned' : M.factionKey(f.fa), u = M.fleetUps(f);
+        const f = D.fleets[e.i], fa = M.colourKey(f), u = M.fleetUps(f); // NPC miners 'npc' (2026-12-13), like their hulls
         let w = info.worked.get(e.bi); if (!w) info.worked.set(e.bi, w = {n: 0, ups: 0, byFa: {}});
         w.n++; w.ups += u; w.byFa[fa] = (w.byFa[fa] || 0) + u + 1e-9;
       }
@@ -316,7 +316,7 @@ export function createWorld(ctx) {
       if (w) {
         const fa = Object.entries(w.byFa).sort((p, q) => q[1] - p[1])[0][0];
         A.iW.array.set([w.n, Math.min(1, Math.log10(1 + w.ups) / 3.2), 0, M.seedOf(b.L.b.a)], i * 4);
-        A.iWC.array.set(M.FACTION_COLOR[fa], i * 3);
+        A.iWC.array.set(M.keyColor(fa), i * 3); // keyColor resolves 'npc' (FACTION_COLOR has no 'npc' entry)
         b.work = {n: w.n, ups: w.ups, fa};
       } else { A.iW.array.set([0, 0, 0, M.seedOf(b.L.b.a)], i * 4); A.iWC.array.set([0, 0, 0], i * 3); b.work = null; }
       A.iArt.array[i] = artState[b.cell] === 2 ? -1e3 : -1;

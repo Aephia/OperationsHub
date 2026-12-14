@@ -47,7 +47,7 @@
 //   starbases by their on-screen size) are de-collided by priority, keep out of insets + avoid rects, fade on hide.
 //   Picking works at every scale by what is under the cursor: fleet (a drawn hull), body, starbase, star / system glyph.
 //   Callouts (#44): ranked hierarchy; a callout whose anchor is under the HUD / dock or just off the canvas is placed
-//   farther out; hidden only when no spot exists. Task #50: a deep-space callout click emits 'pick' {type:'point', x, y,
+//   farther out; hidden only when no spot exists (below the top 3: when no spot clears the system labels). Task #50: a deep-space callout click emits 'pick' {type:'point', x, y,
 //   source:'callout'} AND flies there itself (focusPoint, zoom 3). Territory: constant-px edge, influence falloff inside.
 //   Routes: constant px width, faction-tinted. Columns: glow core, base disc, ~400 ms rise on a layer change.
 import * as THREE from 'three';
@@ -1948,7 +1948,7 @@ function mount(container, opts = {}) {
   };
   const ringTop = (c) => { const s = ringScreen(c); return [s.tx, s.ty]; };
   const placed = [];
-  const CALLOUT_RINGS = [60, 90, 125, 165, 210, 260, 320, 390], CALLOUT_OFF = 120;
+  const CALLOUT_RINGS = [60, 90, 125, 165, 210, 260, 320, 390], CALLOUT_OFF = 120, CALLOUT_GRID = 12, CALLOUT_GAP = 16;
   const CALLOUT_DIRS = [-40, -140, 40, 140, -90, 90, 0, 180, -65, -115, 65, 115, -15, -165, 15, 165].map((d) => d * Math.PI / 180);
   function updateStats(dist) {
     if (statState.dirty) buildStats();
@@ -2012,6 +2012,30 @@ function mount(container, opts = {}) {
         if (cov <= 0.03) { pick = [x0, y0]; break; }
         if (cov < bestCov) { bestCov = cov; best = [x0, y0]; }
       }
+      // no near spot clears the labels (a busy galaxy at 1280x720): scan the open map on a CALLOUT_GRID px grid for the
+      // label-clear spot nearest the anchor (task #44 fix round, 2026-12-13). Still none: a callout below the top 3 is
+      // hidden (fewer callouts beat unreadable names); a top-3 one takes the near spot covering the least label.
+      // A grid spot keeps CALLOUT_GAP px from the anchor (a box holding its own anchor would sit on the column top with
+      // no leader), and the spot found last time is kept while it is still good: the scan runs when the spot is lost,
+      // not on every camera-move frame, and the box does not hop from cell to cell during a pan (review, 2026-12-13).
+      if (!pick && labs.length) {
+        const gapOf = (x0, y0) => Math.hypot(Math.max(x0 - ax, 0, ax - x0 - w), Math.max(y0 - ay, 0, ay - y0 - h));
+        const good = (x0, y0) => x0 >= insets.left + 2 && y0 >= insets.top + 2 && x0 + w <= W - insets.right - 2 && y0 + h <= H - insets.bottom - 2 && boxOpen(x0, y0, x0 + w, y0 + h)
+          && !placed.some((r) => x0 < r[2] && x0 + w > r[0] && y0 < r[3] && y0 + h > r[1]) && labCover(x0, y0, x0 + w, y0 + h) <= 0.03;
+        if (o.grid && gapOf(o.grid[0], o.grid[1]) >= CALLOUT_GAP && good(o.grid[0], o.grid[1])) pick = o.grid;
+        else {
+          let bd = Infinity;
+          for (let y0 = insets.top + 2; y0 + h <= H - insets.bottom - 2; y0 += CALLOUT_GRID) {
+            for (let x0 = insets.left + 2; x0 + w <= W - insets.right - 2; x0 += CALLOUT_GRID) {
+              const d = gapOf(x0, y0);
+              if (d < CALLOUT_GAP || d >= bd) continue;
+              if (good(x0, y0)) { bd = d; pick = [x0, y0]; }
+            }
+          }
+        }
+        o.grid = pick;
+        if (!pick && o.rank >= 3) best = null;
+      } else o.grid = null;
       pick = pick || best;
       if (!pick) { o.el.style.display = o.line.style.display = o.dot.style.display = 'none'; continue; }
       o.line.style.display = o.dot.style.display = '';

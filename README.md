@@ -118,7 +118,8 @@ older cached `HubProfile.js` cannot drop it). A player that is also yours is nev
 **NPC fleets in C4 Live** (2026-12-13). Every NPC fleet (`npc` not 0 in `latest.json`) is drawn acid green on the map
 (`NPC_HEX` in `C4Live/scene-src/model.js`, `--npc` in `c4.css`), whatever faction the chain gives it: some NPC fleets
 carry MUD, ONI or Ustur and were drawn in that faction's colour, like a player. The tracers of an NPC's fights
-(the fight pulse itself keeps its fixed colour), the pulse of a new NPC fleet, a Fleets column where NPCs are the majority, the **NPC** tag in the lists and the NPC part of the "What fleets
+(the fight pulse itself keeps its fixed colour), the pulse of a new NPC fleet, a Fleets column where NPCs are the majority, a Mining column and the glow on a mined rock where NPC miners
+make the most u/s, the Owners columns of a focused NPC profile, the **NPC** tag in the lists and the NPC part of the "What fleets
 are doing" bars use the same green. Unaligned players keep the grey (`--unal`), which the Analytics charts also keep.
 With **Colour by DAC** on, NPC fleets turn neutral like every other fleet. The NPC filter chip is unchanged.
 
@@ -1146,6 +1147,15 @@ Added 2026-11-22: `node Test/c4-stake-view-check.js` (stake model and the view i
 `node Test/c4-panel-check.js` (the Analytics tab, the panel sizes, the detail cards),
 `node Test/c4-collector-check.js` (collector; `--offline` for the unit part) and
 `node Test/c4-config-snapshot-check.js` (the config snapshot below).
+
+**Faster scene check** (2026-12-13). `node Test/c4-scene-run.js` runs `c4-scene-check.js` as 18 shards (its own
+`MAIN_PARTS` / `ONLY_*` / `*_PARTS` switches): the shards with no timing check in parallel (`--jobs`, default 4), then the
+fps / ms-per-frame shards one at a time with nothing else running. It merges one verdict (a check name printed by several
+shards counts once, from the least-loaded copy), lists every FAIL with its shard and the command to re-run that shard
+(`--only <shard>`), and exits 1 on any FAIL, crash, timeout or shard without a summary line. About 11-13 minutes
+instead of 15 (the slowest shard, #58, is about 7 minutes by itself). The serial `node Test/c4-scene-check.js` stays
+the reference: use it for a release, and whenever the runner and the serial run disagree. `OLD_BUNDLE`, `C4_LATEST` and
+the other environment switches pass through to every shard.
 
 **Bandwidth** (2026-11-25, measured on the live page with the browser's own byte counts). A first visit downloaded
 5.1 MB, of which 4.2 MB were chain reads; three changes cut that:

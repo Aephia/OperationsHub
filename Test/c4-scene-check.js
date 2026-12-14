@@ -115,6 +115,32 @@ function transitCases(M) {
       key({fa: 'mud', npc: 1}) === 'npc' && key({fa: 'unaligned', npc: 6}) === 'npc' && key({fa: 'mud', npc: 0}) === 'mud' && key({fa: 'oni'}) === 'oni' && key({fa: 'unaligned', npc: 0}) === 'unaligned' && key({fa: 'zzz', npc: 0}) === 'unaligned');
     check("keyColor / keyHex: 'npc' is the NPC colour, a faction key is its own, an unknown key is the unaligned grey",
       M.keyHex('npc') === M.NPC_HEX && M.keyColor('npc') === M.NPC_COLOR && M.keyHex('mud') === M.FACTION_HEX.mud && M.keyColor('oni') === M.FACTION_COLOR.oni && M.keyHex('zzz') === M.FACTION_HEX.unaligned);
+    // 2026-12-13 sweep: the Mining columns / worked-rock glow and the focused-owner columns key NPCs 'npc' too. The live
+    // data has no NPC miner, so a synthetic snapshot: three systems, one miner each (NPC flagged mud, mud player,
+    // unaligned player), plus an NPC profile (not in owners[], like the chain's) and a mud player with a stake.
+    const syn = {generatedAt: 1000, systems: [{a: 'sN', x: 0, y: 0, n: 'N', f: 'mud'}, {a: 'sM', x: 5, y: 0, n: 'M', f: 'mud'}, {a: 'sU', x: 10, y: 0, n: 'U', f: 'oni'}],
+      asteroids: [{a: 'aN', sys: 'sN'}, {a: 'aM', sys: 'sM'}, {a: 'aU', sys: 'sU'}],
+      owners: [{p: 'pM', fa: 'mud'}], stakes: [{a: 'stM', o: 'pM', sys: 'sM'}],
+      fleets: [{a: 'fN', o: 'pNpc', fa: 'mud', npc: 1, x: 0, y: 0, s: {kind: 'mining', asteroid: 'aN'}, mine: {out: [{ups: 3}]}},
+        {a: 'fM', o: 'pM', fa: 'mud', npc: 0, x: 5, y: 0, s: {kind: 'mining', asteroid: 'aM'}, mine: {out: [{ups: 4}]}},
+        {a: 'fU', o: 'pU', fa: 'unaligned', npc: 0, x: 10, y: 0, s: {kind: 'mining', asteroid: 'aU'}, mine: {out: [{ups: 5}]}},
+        {a: 'fN2', o: 'pNpc', fa: 'mud', npc: 1, x: 0, y: 0, s: {kind: 'idle'}}]};
+    const mbs = M.miningBySystem(syn), mN = mbs.get('sN'), mM = mbs.get('sM'), mU = mbs.get('sU');
+    check("mining key: an NPC miner flagged mud keys its system 'npc' (byFa.npc, no byFa.mud) and colours NPC green; a mud player stays 'mud', an unaligned player 'unaligned'",
+      !!(mN && mN.fa === 'npc' && mN.byFa.npc === 3 && !('mud' in mN.byFa) && M.keyColor(mN.fa) === M.NPC_COLOR && mM && mM.fa === 'mud' && mU && mU.fa === 'unaligned'),
+      {npc: mN && mN.byFa, mud: mM && mM.fa, unal: mU && mU.fa});
+    const mcols = Object.fromEntries(M.statColumns('mining', syn, []).map((c) => [c.sys, c.fa]));
+    check("Mining columns: the NPC miner's column is 'npc' (statColour -> NPC_COLOR), the players' columns keep 'mud' / 'unaligned'",
+      mcols.sN === 'npc' && M.keyHex(mcols.sN) === M.NPC_HEX && mcols.sM === 'mud' && mcols.sU === 'unaligned', mcols);
+    check('mining byFilter unchanged: the NPC miner is kept by the npc filter only, the mud PLAYER by mud only (factionMatch)',
+      mN.byFilter.npc > 0 && !(mN.byFilter.mud > 0) && mM.byFilter.mud > 0 && !(mM.byFilter.npc > 0) && mU.byFilter.unaligned > 0 && !(mU.byFilter.npc > 0), {npc: mN.byFilter, mud: mM.byFilter});
+    const oNpc = M.statColumns('owners', syn, [], {owner: 'pNpc'}), oMud = M.statColumns('owners', syn, [], {owner: 'pM'});
+    check("Owners layer, NPC profile focused: its columns are 'npc' (its fleets' green), a focused mud player's stay 'mud'",
+      oNpc.length > 0 && oNpc.every((c) => c.fa === 'npc') && oMud.length > 0 && oMud.every((c) => c.fa === 'mud'), {npc: oNpc.map((c) => c.fa), mud: oMud.map((c) => c.fa)});
+    // the worked-rock glow (system.js) builds in the scene only; its key and colour lines read by source (structural)
+    const sysSrc = fs.readFileSync(path.join(ROOT, 'C4Live/scene-src/system.js'), 'utf8');
+    check("worked-rock glow (system.js, by source): the miner's key is M.colourKey(f) and its colour M.keyColor(fa); no 'npc ? 'unaligned'' line is left",
+      /fa = M\.colourKey\(f\), u = M\.fleetUps\(f\)/.test(sysSrc) && /A\.iWC\.array\.set\(M\.keyColor\(fa\), i \* 3\)/.test(sysSrc) && !/npc \? 'unaligned'/.test(sysSrc));
   }
   const gammaTwice = Object.fromEntries(Object.entries(M.FACTION_HEX).map(([k, h]) => [k, [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)]));
   check('NEGATIVE: un-linearised shader colours (hex/255) fail the palette check', !paletteMatches(M.FACTION_HEX, gammaTwice));
@@ -1432,13 +1458,20 @@ async function browserDrive(chromium, latest, bodies) {
       const LONG = new Set(['pearce-t1', 'opal-jet', 'fimbul-byos-tankship', 'ogrika-sunpaa', 'pearce-x4', 'fimbul-byos-packlite', 'rainbow-om', 'rainbow-chi', 'ogrika-thripid'].map((s) => atlas.entries[s]));
       // category 1 (2026-12-13): only a transit still in flight at the snapshot - the scene draws one that arrived 2+ min
       // before it static at s.to (main.js "settledBy"), so the pinned t0 put the old pick ("Big Guns") off screen
-      const lane = latest.fleets.filter((f) => f.s.kind === 'subwarp' && f.s.from && f.s.to && f.s.arrives > latest.generatedAt && f.s.arrives - f.s.departs > 200 && LONG.has(expectCell(f.flag, f.flagSize))
+      const lane = latest.fleets.filter((f) => f.s.kind === 'subwarp' && f.s.from && f.s.to && f.s.arrives > latest.generatedAt && f.s.arrives - f.s.departs > 200
         && Math.hypot(f.s.to[0] - f.s.from[0], f.s.to[1] - f.s.from[1]) > 0.3)
         // no OTHER transit's trail within 0.4 of this fleet at the pinned time (departs + 1): with world-scale hulls a
         // neighbour's trail crossing the hull merged into the measured blob
         .filter((f) => {
           const t0 = f.s.departs + 1, P = f.s.from;
           return latest.fleets.every((g) => {
+            // 2026-12-13: another SUBWARP fleet not in flight at t0 is drawn at full brightness (the subwarp filter keys on
+            // kind) inside its from / to system; at T-02's origin three of them joined the hull's blob and turned its axis
+            // 15-18 deg (probe at 4x: the T-02 hull itself lies on its lane, as do 9 other lanes at 0..180 deg)
+            if (g !== f && g.s.kind === 'subwarp' && !(g.s.departs < t0 && g.s.arrives > t0)) {
+              const at = t0 <= g.s.departs ? (g.s.from || [g.x, g.y]) : (g.s.to || [g.x, g.y]);
+              if (Math.hypot(P[0] - at[0], P[1] - at[1]) <= 0.4) return false;
+            }
             if (g === f || !(g.s.kind === 'warp' || g.s.kind === 'subwarp') || !g.s.to || !(g.s.departs < t0 && g.s.arrives + 120 > t0)) return true;
             const from = g.s.from || [g.x, g.y], dx = g.s.to[0] - from[0], dy = g.s.to[1] - from[1], L = Math.hypot(dx, dy) || 1;
             const pr = Math.min(1, Math.max(0, (t0 - g.s.departs) / Math.max(1, g.s.arrives - g.s.departs)));
@@ -1448,8 +1481,9 @@ async function browserDrive(chromium, latest, bodies) {
             return Math.hypot(P[0] - (ax + sx * u), P[1] - (ay + sy * u)) > 0.4;
           });
         })
-        // world-scale hulls (#23): take the longest hull available so the axis has pixels to measure
-        .sort((a, b) => ['xx-small', 'x-small', 'small', 'medium', 'large', 'capital', 'commander', 'titan'].indexOf(b.flagSize)
+        // world-scale hulls (#23): take the longest hull available so the axis has pixels to measure; an elongated
+        // (LONG) cell first - 2026-12-13: no longer a filter, on that day's data every LONG lane had a crowded origin
+        .sort((a, b) => (LONG.has(expectCell(b.flag, b.flagSize)) - LONG.has(expectCell(a.flag, a.flagSize))) || ['xx-small', 'x-small', 'small', 'medium', 'large', 'capital', 'commander', 'titan'].indexOf(b.flagSize)
           - ['xx-small', 'x-small', 'small', 'medium', 'large', 'capital', 'commander', 'titan'].indexOf(a.flagSize))[0];
       check('found an elongated in-flight subwarp silhouette to test heading with', !!lane, lane && [lane.n, lane.flag]);
       if (lane) {
