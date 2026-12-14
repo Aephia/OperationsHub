@@ -450,6 +450,9 @@ function gateModel(M, latest) {
   check('gate links: the reversed input gives the same list', JSON.stringify(M.gateLinks(sy.slice().reverse()).map((l) => [l.a, l.b, l.len])) === JSON.stringify(g));
   check('gate links: data from before the collector change (no id / to) and no data give none, without throwing',
     M.gateLinks(latest.systems.map(({id, to, ...r}) => r)).length === 0 && M.gateLinks(null).length === 0 && M.gateLinks([null, {}]).length === 0);
+  const lane = (f, other) => M.gateLinks([{id: 1, x: 0, y: 0, to: [2], f}, {id: 2, x: 1, y: 0, f: other}])[0].faction;
+  check('gate links use the faction holding both ends', ['mud', 'oni', 'ustur'].every(f => lane(f, f) === f));
+  check('mixed, unclaimed and unknown gates stay neutral', [['mud', 'oni'], ['ustur', 'unaligned'], ['unaligned', 'unaligned'], [null, null], ['?', '?']].every(([a,b]) => lane(a,b) === null));
   const want = gatePairs(latest.systems), got = M.gateLinks(latest.systems);
   const gotSet = new Set(got.map((l) => [l.a, l.b].sort().join('|')));
   check('gate links on the real latest.json: the file carries links, and the model returns exactly the recounted pairs, each once',

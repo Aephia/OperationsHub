@@ -308,9 +308,11 @@ void main() {
 // end so the systems themselves stay clear. The packet moves with uAnim: still under reduced motion.
 const GATE_VS = REL_GLSL + /* glsl */`
 attribute vec4 iE; // (ax, ay, bx, by)
+attribute vec3 iGateColor; varying vec3 vGateColor;
 attribute vec2 iG; // (seed 0..1, length in map units)
 varying float vS; varying float vX; varying float vL; varying float vSeed; varying float vPpu; varying float vHalf;
 void main() {
+  vGateColor = iGateColor;
   float L = iG.y;
   if (L < 1e-5) COLLAPSE
   vec2 dir = (iE.zw - iE.xy) / L; vec2 side = vec2(dir.y, -dir.x);
@@ -326,7 +328,7 @@ void main() {
 // one short packet of light that runs along it. Everything is measured in CSS px across the line, so it stays a
 // hairline at every zoom; at galaxy zoom it is dimmer still (GATE.far) so 290 links do not veil the map.
 const GATE_FS = /* glsl */`
-uniform float uAnim; uniform vec3 uCol; uniform float uGain;
+uniform float uAnim; varying vec3 vGateColor; uniform float uGain;
 varying float vS; varying float vX; varying float vL; varying float vSeed; varying float vPpu; varying float vHalf;
 void main() {
   float px = abs(vX) * vHalf;                                   // CSS px from the centre line
@@ -341,7 +343,7 @@ void main() {
   float ends = smoothstep(0.0, T, vS) * smoothstep(0.0, T, vL - vS);
   float zoomDim = mix(${M.GATE.far.toFixed(2)}, 1.0, near);
   float a = ((core * 0.6 + glow * 0.22) * dash * zoomDim + packet * (core + glow * 0.5) * ${M.GATE.packetGain.toFixed(2)}) * ends;
-  gl_FragColor = vec4(uCol * a * uGain, 1.0);
+  gl_FragColor = vec4(vGateColor * a * uGain, 1.0);
 }`;
 
 // Mining beams (v10: every system's miners, at most MINER.beamCap per system - placement iT.y = 1): rock surface ->
@@ -1144,7 +1146,7 @@ function mount(container, opts = {}) {
   // gate links (2026-11-21): over the territory and the DAC halos, under routes, glyphs and fleets. The quad is cut
   // into GATE.seg pieces along its length so a link that runs past the camera only bends in its last piece.
   const gateGeo = quadGeometry(M.GATE.seg);
-  const gateU = {uAnim: U.uAnim, uViewH: U.uViewH, uGain: {value: M.GATE.gain}, uCol: {value: new THREE.Vector3(...M.hexToLinear(M.GATE.hex))}};
+  const gateU = {uAnim: U.uAnim, uViewH: U.uViewH, uGain: {value: M.GATE.gain}};
   const gatesMesh = mesh(gateGeo, additive(GATE_VS, GATE_FS, gateU, null), 1.5);
   scene.add(gatesMesh);
   // the visitor's own systems (api.setMine): over the glyphs and the resource rings, under the fleet dots
@@ -1510,11 +1512,13 @@ function mount(container, opts = {}) {
     for (const k in sA) sA[k].needsUpdate = true;
 
     D.gates = M.gateLinks(D.systems);
-    const gA = instanceAttrs(gateGeo, [['iE', 4], ['iG', 2]], D.gates.length);
+    const neutralGate = M.hexToLinear(M.GATE.hex);
+    const gA = instanceAttrs(gateGeo, [['iE', 4], ['iG', 2], ['iGateColor', 3]], D.gates.length);
     for (let i = 0; i < D.gates.length; i++) {
       const g = D.gates[i];
       gA.iE.array.set([g.ax, g.ay, g.bx, g.by], i * 4);
       gA.iG.array.set([g.seed, g.len], i * 2);
+      gA.iGateColor.array.set(g.faction ? M.FACTION_COLOR[g.faction] : neutralGate, i * 3);
     }
     for (const k in gA) gA[k].needsUpdate = true;
 

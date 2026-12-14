@@ -37,15 +37,15 @@ const names = ['Armstrong IMP Tap', 'Busan Pulse', 'Busan The Last Stand mk. VII
       const systems = [1, 2, 3, 4, 5].map(t => ({a: 's' + t, n: 'Tier ' + t, x: (t - 3) * 12, y: 9}));
       const stakes = systems.map((s, i) => ({a: 'k' + i, sys: s.a, o: 'review', tier: i + 1, st: 'active'}));
       const latest = {systems, fleets, stakes, owners: [], statKeys: []};
-      const scene = window.scene = C4Scene.mount(document.querySelector('#map'), {reducedMotion: true});
+      const scene = window.scene = C4Scene.mount(document.querySelector('#map'), {reducedMotion: false});
       scene.setData(latest, []);
-      C4War.open(document.querySelector('#war'), {latest, scene, reducedMotion: true, mine: new Set(['review'])});
+      C4War.open(document.querySelector('#war'), {latest, scene, reducedMotion: false, mine: new Set(['review'])});
     }, names);
     await page.waitForFunction(n => {
       const d = window.scene.warDebug();
       return d.modelsFailed || d.picturesReady || (d.modelsReady === n && d.beacons.every(b => b.ready && b.vis));
     }, names.length, {timeout: 45000});
-    await page.waitForFunction(() => window.scene.warDebug().beacons.every(b => b.spanPx >= 5.99));
+    await page.waitForFunction(() => window.scene.warDebug().beacons.every(b => b.padSpan === 1.4 && b.spanPx >= 5.99));
     const d = await page.evaluate(() => window.scene.warDebug());
     assert.deepEqual(errors, []);
     assert.equal(d.modelsFailed, 0);
@@ -72,13 +72,16 @@ const names = ['Armstrong IMP Tap', 'Busan Pulse', 'Busan The Last Stand mk. VII
       assert.ok(stake.r >= stake.spanPx / 2);
     }
     assert.ok(jet.r > jet.spanPx / 2);
+    assert.ok(d.beacons.filter(b => b.model).every(b => b.spinOffset < 1e-5));
+    await page.waitForFunction(({key, yaw}) => window.scene.warDebug().beacons.some(b =>
+      b.key === key && b.yaw > yaw + 0.1 && b.spinOffset < 1e-5), jet, {timeout: 5000});
     await page.evaluate(() => {
       window.scene.on('pick', p => { window.picked = p; });
       window.scene.warFly(0, 0, 14, 0.72, 0);
     });
     await page.waitForFunction(({key, spanPx}) => {
       const d = window.scene.warDebug();
-      return d.dist < 15 && d.beacons.find(b => b.key === key).spanPx > spanPx;
+      return d.dist < 15 && d.beacons.find(b => b.key === key).spanPx > 2 * spanPx;
     }, jet, {timeout: 5000});
     const close = await page.evaluate(key => window.scene.warDebug().beacons.find(b => b.key === key), jet.key);
     assert.ok(close.spanPx > jet.spanPx && close.hullSpan >= close.padSpan);

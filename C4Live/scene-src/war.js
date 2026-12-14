@@ -105,10 +105,8 @@ export function createWar(env) {
       const res = await fetch(bases.model + file); if (!res.ok) throw new Error('HTTP ' + res.status);
       const gltf = await new GLTFLoader().parseAsync(await res.arrayBuffer(), '');
       const top = gltf.scene; top.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(top), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
-      const span = Math.max(size.x, size.y, size.z); if (!(span > 0)) throw new Error('empty model');
-      // bake every mesh centred and one unit long, so a beacon's hull is just meshes sharing these geometries
-      const parts = [];
+      // Hidden exhaust trails can dwarf the ship. Only rendered parts define the spin axis and length.
+      const box = new THREE.Box3(), parts = [];
       top.traverse((o) => {
         if (!o.isMesh || !o.geometry.getAttribute('position')) return;
         const nm = o.name || (o.parent && o.parent.name) || '';
@@ -117,7 +115,7 @@ export function createWar(env) {
         // quantised hulls keep their vertices as integers: the bake needs floats
         const g = new THREE.BufferGeometry(), src = o.geometry, flt = (a) => { const n = a.count, out = new Float32Array(n * 3); for (let i = 0; i < n; i++) { out[i * 3] = a.getX(i); out[i * 3 + 1] = a.getY(i); out[i * 3 + 2] = a.getZ(i); } return new THREE.BufferAttribute(out, 3); };
         g.setAttribute('position', flt(src.getAttribute('position'))); if (src.getAttribute('normal')) g.setAttribute('normal', flt(src.getAttribute('normal'))); if (src.index) g.setIndex(src.index.clone());
-        g.applyMatrix4(o.matrixWorld); g.translate(-ctr.x, -ctr.y, -ctr.z); g.scale(1 / span, 1 / span, 1 / span);
+        g.applyMatrix4(o.matrixWorld); g.computeBoundingBox(); box.union(g.boundingBox);
         if (!g.getAttribute('normal')) g.computeVertexNormals(); else g.normalizeNormals();
         const glass = /glass|window|canopy/i.test(nm), col = src.getAttribute('color');
         // the paint: getX of a normalised attribute hands back 0..1; three leaves COLOR_0 linear, as the file has it
@@ -127,6 +125,12 @@ export function createWar(env) {
       });
       top.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
       if (!parts.length) throw new Error('no mesh');
+      const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+      const span = Math.max(size.x, size.y, size.z); if (!(span > 0)) throw new Error('empty model');
+      for (const {g} of parts) {
+        g.translate(-ctr.x, -ctr.y, -ctr.z);
+        g.scale(1 / span, 1 / span, 1 / span);
+      }
       stats.modelsReady++;
       return {parts, h: size.y / span, long: size.z >= size.x ? 'z' : 'x'};
     });
@@ -253,7 +257,7 @@ export function createWar(env) {
       const k = easeOut(clamp((t - 0.45) / 0.55, 0, 1)); o.head.scale.setScalar(Math.max(0.001, k)); o.pad.scale.setScalar(PAD_RADIUS * Math.max(0.001, k));
       const sel = o.key === selected || o.key === hover;
       o.ringU.uSel.value = sel ? 1 : 0; o.ring.scale.setScalar(sel ? 4.0 : 3.2);
-      if (o.pivot) { o.pivot.rotation.y = o.spin + (still ? 0 : now * 0.00028); o.pivot.position.y = still ? 0 : Math.sin(now * 0.0011 + o.spin) * 0.07; if (o.ghost && o.ghost.parent) o.ghost.rotation.y = now * 0.001; }
+      if (o.pivot) { o.pivot.rotation.y = o.spin + (still ? 0 : now * 0.00028); if (o.ghost && o.ghost.parent) o.ghost.rotation.y = now * 0.001; }
       if (o.sprite) o.sprite.material.opacity = (o.b.dim ? 0.55 : 1) * (o.ready ? k : 0);
       let centerY = (o.H + o.top) * 0.5;
       if (o.hull || o.sprite) {
@@ -273,7 +277,7 @@ export function createWar(env) {
           span = MIN_SHIP_LEN + (length - MIN_SHIP_LEN) * (0.6 + 0.4 * easeOut(a));
           o.hull.scale.setScalar(span);
           o.hull.position.y = 0.55 + o.heightRatio * span * 0.5;
-          centerY = ay + k * (o.hull.position.y + o.pivot.position.y);
+          centerY = ay + k * o.hull.position.y;
           o.top = o.H + o.heightRatio * span + 1;
         }
         o.spanPx = span * pxPerUnit * k;
@@ -316,7 +320,14 @@ export function createWar(env) {
     for (const m of Object.values(mats)) for (const k of ['hull', 'paint', 'glass', 'pad', 'ghost']) m[k].dispose();
     if (built) { scene.environment = prevEnv; envRT.dispose(); scene.remove(root); scene.remove(lights); tags.remove(); for (const g of [stemGeo, ringGeo, padGeo, ghostGeo]) g.dispose(); }
   }
+  // Measure the rendered hull centre against its pad, independent of the nominal beacon position.
+  function spinOffset(o) {
+    const box = new THREE.Box3();
+    for (const mesh of o.hull.children) box.union(mesh.geometry.boundingBox);
+    const centre = o.head.worldToLocal(o.hull.localToWorld(box.getCenter(new THREE.Vector3())));
+    return Math.hypot(centre.x, centre.z);
+  }
   const debug = () => ({ok: true, built, active: order.length > 0, selected, hover, ...stats,
-    beacons: order.map((o) => ({key: o.key, side: o.b.side, kind: o.kind, model: o.b.model || null, length: o.L, hullSpan: o.hull && o.hull.scale.x * o.head.scale.x, padSpan: 2 * o.pad.scale.x, spanPx: o.spanPx, image: o.b.image || null, box: !!o.box, ready: o.ready, shown: o.shown, vis: o.vis, tw: o.tw, x: Math.round(o.hx || 0), y: Math.round(o.hy || 0), tx: Math.round(o.sx), ty: Math.round(o.sy), r: Math.round(o.sr)}))});
+    beacons: order.map((o) => ({key: o.key, side: o.b.side, kind: o.kind, model: o.b.model || null, length: o.L, yaw: o.pivot?.rotation.y, spinOffset: o.hull && spinOffset(o), hullSpan: o.hull && o.hull.scale.x * o.head.scale.x, padSpan: 2 * o.pad.scale.x, spanPx: o.spanPx, image: o.b.image || null, box: !!o.box, ready: o.ready, shown: o.shown, vis: o.vis, tw: o.tw, x: Math.round(o.hx || 0), y: Math.round(o.hy || 0), tx: Math.round(o.sx), ty: Math.round(o.sy), r: Math.round(o.sr)}))});
   return {set, frame, hit, setHover, select: (k) => { selected = k && beacons.has(k) ? k : null; tagClock = 0; }, active: () => order.length > 0, debug, dispose};
 }

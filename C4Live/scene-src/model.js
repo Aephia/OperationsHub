@@ -301,7 +301,8 @@ export function gateLinks(systems) {
       seen.add(key);
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       if (!(len > 1e-6)) continue;
-      out.push({a: a.a, b: b.a, ia: a.id, ib: b.id, ax: a.x, ay: a.y, bx: b.x, by: b.y, len, seed: seedOf(a.a + '>' + b.a)});
+      const faction = a.f === b.f && FACTIONS.includes(a.f) && a.f !== 'unaligned' ? a.f : null;
+      out.push({faction, a: a.a, b: b.a, ia: a.id, ib: b.id, ax: a.x, ay: a.y, bx: b.x, by: b.y, len, seed: seedOf(a.a + '>' + b.a)});
     }
   }
   return out.sort((p, q) => p.ia - q.ia || p.ib - q.ib);
