@@ -1212,7 +1212,9 @@ function mount(container, opts = {}) {
   const mine = new Set();
   // players marked as enemies keep FOE_COLOR the same way (api.setFoes); a profile in both sets is the visitor's
   const foes = new Set();
-  const fleetTint = (f) => (!f.npc && mine.has(f.o) ? M.MINE_COLOR : !f.npc && foes.has(f.o) ? M.FOE_COLOR : tint(f.fa));
+  // an NPC fleet, or an event of one, is drawn in NPC_COLOR whatever faction the chain gives it (neutral under the lens)
+  const whoTint = (f) => (dacState.lens.on ? NEUTRAL : M.keyColor(M.colourKey(f)));
+  const fleetTint = (f) => (!f.npc && mine.has(f.o) ? M.MINE_COLOR : !f.npc && foes.has(f.o) ? M.FOE_COLOR : whoTint(f));
   let foeRows = [];
   const writeFoeMarks = () => {
     foeRows = D && foes.size ? M.mineMarks(D.latest, {has: (p) => foes.has(p) && !mine.has(p)}) : [];
@@ -1803,8 +1805,8 @@ function mount(container, opts = {}) {
   // ------------------------------------------------------------ in-map stats (task #32, setStatLayer)
   const STAT_HOT = [1.0, 0.32, 0.08], STAT_CALLOUTS = 6;
   // a DAC column carries its own (sanitised) hex; the rest are coloured by faction / heat
-  const statColour = (c) => (c.hex ? M.hexToLinear(c.hex) : c.fa === 'hot' ? STAT_HOT : M.FACTION_COLOR[M.factionKey(c.fa)]);
-  const statHex = (c) => (c.hex ? c.hex : c.fa === 'hot' ? '#ff7a3c' : M.FACTION_HEX[M.factionKey(c.fa)]);
+  const statColour = (c) => (c.hex ? M.hexToLinear(c.hex) : c.fa === 'hot' ? STAT_HOT : M.keyColor(c.fa));
+  const statHex = (c) => (c.hex ? c.hex : c.fa === 'hot' ? '#ff7a3c' : M.keyHex(c.fa));
   // DAC halos (task #53): written for the 'dacs' layer, hidden otherwise
   function writeDacHalos(halos) {
     dacState.halos = halos;
@@ -2357,13 +2359,13 @@ function mount(container, opts = {}) {
     pulseEvent(ev) {
       if (!ev || !Number.isFinite(ev.x) || !Number.isFinite(ev.y)) return false;
       const k = PULSE_KIND[ev.k] ?? 0, i = pulseNext; pulseNext = (pulseNext + 1) % PULSE_POOL;
-      const col = PULSE_COLOR[k] || tint(ev.fa);
+      const col = PULSE_COLOR[k] || whoTint(ev);
       pulseA.iS.array.set([ev.x, ev.y, PULSE_R[k], U.uTime.value], i * 4);
       pulseA.iC.array.set(col, i * 3);
       pulseA.iK.array[i] = k;
       pulseA.iS.needsUpdate = pulseA.iC.needsUpdate = pulseA.iK.needsUpdate = true;
       if (ev.k === 'combat' && Array.isArray(ev.vs)) {
-        const ca = tint(ev.fa);
+        const ca = whoTint(ev);
         for (let j = 0; j < Math.min(ev.vs.length, TRACER_MAX_VS); j++) {
           const o = ev.vs[j]; if (!o) continue;
           const idx = D && D.index.get(o.f);
@@ -2371,7 +2373,7 @@ function mount(container, opts = {}) {
           if (!ends) continue; // opponent not in the current data: skip
           const t = tracerNext; tracerNext = (tracerNext + 1) % TRACER_POOL;
           tracerA.iE.array.set(ends, t * 4);
-          tracerA.iC.array.set(tint(o.fa), t * 3); // end A = opponent
+          tracerA.iC.array.set(whoTint(o), t * 3); // end A = opponent
           tracerA.iC2.array.set(ca, t * 3);       // end B = the event's fleet
           tracerA.iS.array[t * 2] = U.uTime.value; tracerA.iS.array[t * 2 + 1] = M.seedOf(String(o.f));
           tracerA.iE.needsUpdate = tracerA.iC.needsUpdate = tracerA.iC2.needsUpdate = tracerA.iS.needsUpdate = true;

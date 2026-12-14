@@ -97,10 +97,25 @@ function transitCases(M) {
   const altered = {...M.FACTION_HEX, oni: '#3ec8fe'};
   check('NEGATIVE: an altered hex (oni #3ec8fe) fails the palette check', !paletteMatches(altered, M.FACTION_COLOR));
   // NPC / unaligned grey = --npc in C4Live/c4.css (the panels), read at test time (task #12)
-  const npcHex = ((fs.readFileSync(path.join(ROOT, 'C4Live/c4.css'), 'utf8').match(/--npc:\s*(#[0-9a-fA-F]{6})/) || [])[1] || '').toLowerCase();
-  const npcMatches = (hex, color) => /^#[0-9a-f]{6}$/.test(npcHex) && hex === npcHex && toHex(color) === npcHex;
-  check('NPC/unaligned colour equals C4Live/c4.css --npc (hex, and linear shader rgb encoded back)', npcMatches(M.FACTION_HEX.unaligned, M.FACTION_COLOR.unaligned), npcHex);
-  check('NEGATIVE: the previous NPC grey #8094b3 fails the --npc check', !npcMatches('#8094b3', M.hexToLinear('#8094b3')));
+  // 2026-12-13: NPC fleets have a colour of their own (--npc = NPC_HEX); unaligned players keep the grey (--unal)
+  const c4Css = fs.readFileSync(path.join(ROOT, 'C4Live/c4.css'), 'utf8');
+  const c4Var = (n) => ((c4Css.match(new RegExp('--' + n + ':\\s*(#[0-9a-fA-F]{6})')) || [])[1] || '').toLowerCase();
+  const unalHex = c4Var('unal'), npcHex = c4Var('npc');
+  const cssMatches = (want, hex, color) => /^#[0-9a-f]{6}$/.test(want) && hex === want && toHex(color) === want;
+  const npcMatches = (hex, color) => cssMatches(unalHex, hex, color);
+  check('unaligned colour equals C4Live/c4.css --unal (hex, and linear shader rgb encoded back)', npcMatches(M.FACTION_HEX.unaligned, M.FACTION_COLOR.unaligned), unalHex);
+  check('NEGATIVE: the previous NPC grey #8094b3 fails the --unal check', !npcMatches('#8094b3', M.hexToLinear('#8094b3')));
+  check('NPC colour equals C4Live/c4.css --npc (hex, and linear shader rgb encoded back)', cssMatches(npcHex, M.NPC_HEX, M.NPC_COLOR), npcHex);
+  check('NEGATIVE: the unaligned grey fails the --npc check', !cssMatches(npcHex, M.FACTION_HEX.unaligned, M.FACTION_COLOR.unaligned));
+  {
+    const used = [...Object.values(M.FACTION_HEX), M.MINE_HEX, M.FOE_HEX, M.RES_HEX];
+    check('NPC colour is no faction, own, enemy or resource colour', !used.includes(M.NPC_HEX), M.NPC_HEX);
+    const key = (f) => M.colourKey(f);
+    check("colourKey: an NPC is 'npc' whatever its faction (mud, unaligned); a player keeps its faction; an unaligned player is 'unaligned'",
+      key({fa: 'mud', npc: 1}) === 'npc' && key({fa: 'unaligned', npc: 6}) === 'npc' && key({fa: 'mud', npc: 0}) === 'mud' && key({fa: 'oni'}) === 'oni' && key({fa: 'unaligned', npc: 0}) === 'unaligned' && key({fa: 'zzz', npc: 0}) === 'unaligned');
+    check("keyColor / keyHex: 'npc' is the NPC colour, a faction key is its own, an unknown key is the unaligned grey",
+      M.keyHex('npc') === M.NPC_HEX && M.keyColor('npc') === M.NPC_COLOR && M.keyHex('mud') === M.FACTION_HEX.mud && M.keyColor('oni') === M.FACTION_COLOR.oni && M.keyHex('zzz') === M.FACTION_HEX.unaligned);
+  }
   const gammaTwice = Object.fromEntries(Object.entries(M.FACTION_HEX).map(([k, h]) => [k, [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)]));
   check('NEGATIVE: un-linearised shader colours (hex/255) fail the palette check', !paletteMatches(M.FACTION_HEX, gammaTwice));
 
@@ -141,7 +156,7 @@ function transitCases(M) {
   const naiveHeat = kill.reduce((a, e) => a + (e.k === 'destroyed' || e.dead ? 3 : 1), 0);
   check('NEGATIVE: the pre-fix weighting gives 6 for the same kill', naiveHeat === 6);
   check('gone counts only after combat', M.hotSpots([{t: now, k: 'gone', f: 'g', x: 2, y: 2, afterCombat: true}], now).length === 1 && M.hotSpots([{t: now, k: 'gone', f: 'g', x: 2, y: 2, afterCombat: false}], now).length === 0);
-  check('filter: faction=oni keeps only oni fleets fully visible', latest.fleets.every((f) => (M.fleetVis(f, {faction: 'oni'}) === 1) === (f.fa === 'oni')));
+  check('filter: faction=oni keeps only oni fleets fully visible', latest.fleets.every((f) => (M.fleetVis(f, {faction: 'oni'}) === 1) === (f.fa === 'oni' && !f.npc))); // an NPC flagged oni is 'npc' only (task #44)
   // stacked fleets (80+ docked at one capital) are spread so no two share a point
   const minGap = (offsetFn) => {
     let worst = Infinity, biggest = 0;

@@ -7,7 +7,8 @@
    always labelled by name (oni/ustur sit at CVD dE 6.0, legal only with that secondary encoding). */
 
 :root {
-    --npc: #8a94a6;
+    --npc: #95ff00; /* NPC fleets: the colour the map draws them in (scene-src/model.js NPC_HEX, 2026-12-13) */
+    --unal: #8a94a6; /* unaligned players, and the neutral grey of the charts */
     --s-fleet: #3987e5;
     --s-sb: #d95926;
     --glass: rgba(6, 10, 22, 0.62);
@@ -232,7 +233,7 @@ body.c4-app { min-height: 0; margin: 0; }
 /* faction tags */
 .c4-fa { display: inline-flex; align-items: center; gap: 0.3rem; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-secondary); }
 .c4-fa i { width: 8px; height: 8px; border-radius: 50%; background: var(--fc); display: inline-block; }
-.fc-mud { --fc: var(--mud); } .fc-oni { --fc: var(--oni); } .fc-ustur { --fc: var(--ust); } .fc-npc, .fc-unaligned { --fc: var(--npc); }
+.fc-mud { --fc: var(--mud); } .fc-oni { --fc: var(--oni); } .fc-ustur { --fc: var(--ust); } .fc-npc { --fc: var(--npc); } .fc-unaligned { --fc: var(--unal); }
 .c4-st { display: inline-block; font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 0.05rem 0.4rem; border-radius: 4px; border: 1px solid var(--line); color: var(--text-secondary); }
 .st-mining { color: var(--ok); border-color: rgba(126, 232, 164, 0.4); }
 .st-warp, .st-subwarp { color: var(--cyan); border-color: rgba(79, 216, 255, 0.4); }

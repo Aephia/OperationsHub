@@ -1389,7 +1389,7 @@ async function browserLayout() {
 // DACs (task #52, 2026-11-07): the hand-kept C4Live/dacs.json, member matching, per-system influence, the example preview.
 // The file is read from the repo (it is not one of the four page files). Every rule check runs against a mutant too.
 const DAC_FILE = path.join(ROOT, 'C4Live', 'dacs.json');
-const FACTION_COL = { mud: '#ff6040', oni: '#3ec8ff', ustur: '#ffcc33', npc: '#8a94a6' };
+const FACTION_COL = { mud: '#ff6040', oni: '#3ec8ff', ustur: '#ffcc33', unaligned: '#8a94a6', npc: '#95ff00' };   // npc: its own colour since 2026-12-13
 const srgbLin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 function hexLab(h) {   // sRGB -> CIE Lab (D65)

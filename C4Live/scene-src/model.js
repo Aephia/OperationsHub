@@ -22,6 +22,16 @@ export const MINE_COLOR = hexToLinear(MINE_HEX);
 export const FOE_HEX = '#b388ff';
 export const FOE_COLOR = hexToLinear(FOE_HEX);
 export const factionKey = (fa) => (FACTION_COLOR[fa] ? fa : 'unaligned');
+// NPC fleets (2026-12-13, owner: "show npc fleets on the c4 live map as some special color"): every fleet with npc != 0,
+// whatever faction the chain gives it (162 of 1,257 NPC fleets carried mud / oni / ustur on the 2026-12-03 read and
+// showed as players in the faction colour). A colour no faction, DAC, mark or layer uses (nearest: DAC CLUB, CIE76
+// 36.7); --npc in c4.css. Unaligned PLAYERS keep the grey (--unal).
+export const NPC_HEX = '#95ff00';
+export const NPC_COLOR = hexToLinear(NPC_HEX);
+// the colour key of a fleet or of an event (both carry fa / npc): 'npc' for an NPC, else its faction key
+export const colourKey = (f) => (f && f.npc ? 'npc' : factionKey(f && f.fa));
+export const keyColor = (k) => (k === 'npc' ? NPC_COLOR : FACTION_COLOR[factionKey(k)]);
+export const keyHex = (k) => (k === 'npc' ? NPC_HEX : FACTION_HEX[factionKey(k)]);
 
 // state kind -> code used in the shaders (must match GLSL in main.js)
 export const KIND = {idle: 0, docked: 1, mining: 2, warp: 3, subwarp: 4, destroyed: 5, respawn: 6, claimStakeTransfer: 7};
@@ -197,7 +207,7 @@ export function statColumns(kind, latest, events, opt = {}) {
       const s = sysBy.get(a); if (!s) continue;
       const idx = [...m.docked, ...m.mining, ...m.cst, ...m.idle]; if (!idx.length) continue;
       const byFa = {};
-      for (const i of idx) { const k = fl[i].npc ? 'unaligned' : factionKey(fl[i].fa); byFa[k] = (byFa[k] || 0) + 1; }
+      for (const i of idx) { const k = colourKey(fl[i]); byFa[k] = (byFa[k] || 0) + 1; }
       cols.push({key: a, x: s.x, y: s.y, v: idx.length, fa: Object.entries(byFa).sort((p, q) => q[1] - p[1])[0][0], sys: a, name: s.n || 'System',
         line: `${plural(idx.length, 'fleet')}${m.docked.length ? SEP + m.docked.length + ' docked' : ''}${m.mining.length ? SEP + m.mining.length + ' mining' : ''}`});
     }

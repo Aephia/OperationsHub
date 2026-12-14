@@ -115,6 +115,13 @@ stake, their name carries an **Enemy** tag in the lists, and an **Enemies** box 
 list is kept in this browser only, under its own key `hub.c4foes.v1` (not inside the profile, so a page running an
 older cached `HubProfile.js` cannot drop it). A player that is also yours is never shown as an enemy.
 
+**NPC fleets in C4 Live** (2026-12-13). Every NPC fleet (`npc` not 0 in `latest.json`) is drawn acid green on the map
+(`NPC_HEX` in `C4Live/scene-src/model.js`, `--npc` in `c4.css`), whatever faction the chain gives it: some NPC fleets
+carry MUD, ONI or Ustur and were drawn in that faction's colour, like a player. The tracers of an NPC's fights
+(the fight pulse itself keeps its fixed colour), the pulse of a new NPC fleet, a Fleets column where NPCs are the majority, the **NPC** tag in the lists and the NPC part of the "What fleets
+are doing" bars use the same green. Unaligned players keep the grey (`--unal`), which the Analytics charts also keep.
+With **Colour by DAC** on, NPC fleets turn neutral like every other fleet. The NPC filter chip is unchanged.
+
 **War Room in C4 Live** (2026-12-07). The **War Room** button under the map controls (and in a marked enemy's drawer)
 turns the live map into a war table (it is a mode of the C4 Live map itself, not a second map: the map's layers,
 labels and camera stay as they are, and the dossier docks on the right). Over every spot where you or a marked enemy has something,

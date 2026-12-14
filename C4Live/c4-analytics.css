@@ -11,7 +11,7 @@
     --an-mud: var(--mud, #ff6040);
     --an-oni: var(--oni, #3ec8ff);
     --an-ust: var(--ust, #ffcc33);
-    --an-npc: var(--npc, #8a94a6);
+    --an-npc: var(--unal, #8a94a6);
     color: var(--an-ink);
     font-family: 'Exo 2', 'Rajdhani', system-ui, sans-serif;
     line-height: 1.35;

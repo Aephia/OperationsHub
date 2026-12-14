@@ -7,7 +7,12 @@
       "Bash(git commit:*)",
       "Bash(node:*)",
       "Bash(del test-normalize.js)",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(git fetch *)",
+      "Bash(git rev-list *)",
+      "Bash(npm run *)",
+      "Bash(py --version)",
+      "Bash(npx --version)"
     ],
     "deny": [],
     "ask": []
