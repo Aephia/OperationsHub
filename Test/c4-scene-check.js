@@ -451,6 +451,7 @@ function gateModel(M, latest) {
   check('gate links: data from before the collector change (no id / to) and no data give none, without throwing',
     M.gateLinks(latest.systems.map(({id, to, ...r}) => r)).length === 0 && M.gateLinks(null).length === 0 && M.gateLinks([null, {}]).length === 0);
   const lane = (f, other) => M.gateLinks([{id: 1, x: 0, y: 0, to: [2], f}, {id: 2, x: 1, y: 0, f: other}])[0].faction;
+  check('uncontrolled lanes are white and ONI lanes stay blue', M.GATE.hex === '#ffffff' && M.FACTION_HEX.oni === '#3ec8ff');
   check('gate links use the faction holding both ends', ['mud', 'oni', 'ustur'].every(f => lane(f, f) === f));
   check('mixed, unclaimed and unknown gates stay neutral', [['mud', 'oni'], ['ustur', 'unaligned'], ['unaligned', 'unaligned'], [null, null], ['?', '?']].every(([a,b]) => lane(a,b) === null));
   const want = gatePairs(latest.systems), got = M.gateLinks(latest.systems);

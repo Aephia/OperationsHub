@@ -313,7 +313,7 @@ export function gateLinks(systems) {
 // link so a short link keeps a middle); gain = peak brightness (additive, linear); far = the share of that brightness
 // kept at galaxy zoom; dash = dash period in map units, drawn once a map unit is dashFrom..3x dashFrom px;
 // one packet (length `packet` map units) every `every` map units, moving `speed` map units per second.
-export const GATE = {w: 0.2, minPx: 7, maxPx: 12, trim: 0.45, trimShare: 0.22, gain: 0.32, hex: '#5fd0ff', seg: 24,
+export const GATE = {w: 0.2, minPx: 7, maxPx: 12, trim: 0.45, trimShare: 0.22, gain: 0.32, hex: '#ffffff', seg: 24,
   glowPx: 1.8, far: 0.32, dash: 0.5, dashFrom: 6, every: 6, packet: 0.5, speed: 0.6, packetGain: 1.1};
 
 export const systemSize = (lvl) => 1.1 + Math.max(0, lvl || 0) * 0.42;
