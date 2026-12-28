@@ -2317,6 +2317,19 @@ function mount(container, opts = {}) {
 
   // ------------------------------------------------------------ API
   const api = {
+    // Project atlas labels through the same camera as the stars, including the dock offset.
+    mapScreen(x, y) { return toScreen(x, y, 0); },
+    saveView() {
+      const target = controls.target.clone(), pos = camera.position.clone(), framed = dom.framed;
+      return () => {
+        fly.on = false;
+        controls.target.copy(target);
+        camera.position.copy(pos);
+        camera.lookAt(target);
+        dom.framed = framed;
+        lastInteract = performance.now();
+      };
+    },
     ok: true,
     setData,
     // the player profiles that are the visitor's own: their fleets and claim stakes are drawn in MINE_COLOR -> count

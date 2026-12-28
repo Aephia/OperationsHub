@@ -452,6 +452,27 @@
         layout: () => { document.body.classList.toggle('c4-war-on', !!(WAR && WAR.isOpen())); pushInsets(true); },
         markFoe: (p, on) => (HP && typeof HP.markFoe === 'function' ? HP.markFoe(p, on) : false), openOwner: p => openOwner(p),
         openFleet: (p, fleet) => openFleetView(p, fleet), openStake: addr => openStake(addr) });
+    const lore = window.C4Lore;
+    let requestedLore = new URLSearchParams(location.search).get('lore');
+    function openLore(chapter) {
+        if (!S.latest || !lore || lore.active || WAR?.isOpen()) return;
+        if (S.drawer) closeDrawer();
+        $('#c4Tip').hidden = true;
+        const restore = S.scene?.saveView?.();
+        lore.open(S.latest.systems, S.scene, () => {
+            pushInsets(true);
+            pushStatLayer();
+            sceneCall(scene => {
+                for (const [key, on] of Object.entries(S.layers)) scene.setLayer(key, on);
+                restore?.();
+            });
+        }, chapter);
+        pushInsets(true);
+        pushStatLayer();
+        sceneCall(scene => {
+            for (const key of Object.keys(S.layers)) scene.setLayer(key, key === 'systems');
+        });
+    }
     function openWar(p) { if (WAR && S.latest) WAR.open($('#c4War'), warCtx(), p || null); }
     function mineBox() {
         if (!HP || !S.mine.size || !S.all) return '';
@@ -461,6 +482,13 @@
         return `<div class="c4-glass c4-box c4-mebox"><h4><span class="dot" style="background:var(--me)"></span>You</h4><div class="c4-chips">${chips || '<span class="c4-menone">No fleet of yours in this read.</span>'}</div>${stakes ? `<p class="c4-menote">${stakes} claim stake${stakes === 1 ? '' : 's'} of yours, in this colour too.</p>` : ''}<p class="c4-menote">A ring in this colour marks every system where you mine or hold a claim stake.</p></div>`;
     }
     function renderControls() {
+        const trigger = $('#loreOpen');
+        trigger.disabled = !S.latest || !lore || S.sceneState === 'loading';
+        if (requestedLore !== null && !trigger.disabled) {
+            const chapter = requestedLore;
+            requestedLore = null;
+            requestAnimationFrame(() => openLore(chapter));
+        }
         const el = $('#c4Controls');
         // v7: when DACs are loaded the Faction box also carries the conquest lens switch (Colour by Faction | DAC)
         const L0 = S.dac.lens, dacOk = S.dac.state === 'ok';
@@ -487,7 +515,7 @@
     // the scene draws the active tab's stats on the map; guarded because the scene may predate the contract
     function pushStatLayer() {
         if (S.scene && typeof S.scene.setStatResource === 'function') { try { S.scene.setStatResource(S.res); } catch (e) { console.warn('C4 Live: setStatResource failed', e); } }
-        if (S.scene && typeof S.scene.setStatLayer === 'function') { try { S.scene.setStatLayer(M.STAT_TABS.includes(S.tab) ? S.tab : S.tab === 'dacs' ? 'dacs' : null); } catch (e) { console.warn('C4 Live: setStatLayer failed', e); } }
+        if (S.scene && typeof S.scene.setStatLayer === 'function') { try { S.scene.setStatLayer(lore?.active ? null : M.STAT_TABS.includes(S.tab) ? S.tab : S.tab === 'dacs' ? 'dacs' : null); } catch (e) { console.warn('C4 Live: setStatLayer failed', e); } }
     }
     function setTab(tab) {
         S.tab = tab;
@@ -628,7 +656,7 @@
         const kpi = $('#c4Kpis'), drawer = $('#c4Drawer');
         return M.coverInsets(map, {
             sheet: SHEET_MQ.matches,
-            dock: dockRect || layoutRect($('#c4Dock')),
+            dock: lore?.active ? layoutRect($('#lorePanel')) : dockRect || layoutRect($('#c4Dock')),
             drawer: WAR && WAR.isOpen() && $('#c4War .war-panel') ? layoutRect($('#c4War .war-panel')) : S.drawer && drawer.classList.contains('open') ? layoutRect(drawer) : null,
             kpi: kpi.offsetParent ? kpi.getBoundingClientRect() : null,
             avoid: hudRects()
@@ -1881,7 +1909,7 @@
     // ================================================================== scene
     function loadScene() {
         const s = document.createElement('script');
-        s.src = 'c4-scene.js?v=b62d4211aa';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
+        s.src = 'c4-scene.js?v=78ff6b3cff';   // the stamp is the file's hash, written by Tools/c4-live/stamp.mjs (it was the clock: a fresh 190 KB download every half hour)
         s.onload = () => mountScene();
         s.onerror = () => noMap('The 3D map is not built yet (<b>C4Live/c4-scene.js</b> is missing). Everything below still works.');
         document.body.appendChild(s);
@@ -1898,7 +1926,7 @@
         S.scene.on('hover', onHover);
         pushMine();
         if (S.latest) { sceneCall(s => s.setData(S.latest, S.events, S.bodies || undefined)); }
-        if (typeof S.scene.on === 'function') { try { S.scene.on('systemView', v => { if (v && v.sys) openSystemPanel(v.sys, true); else closeSystemPanel(true); }); } catch (e) { console.warn('C4 Live: systemView hook failed', e); } }
+        if (typeof S.scene.on === 'function') { try { S.scene.on('systemView', v => { if (lore?.active) return; if (v && v.sys) openSystemPanel(v.sys, true); else closeSystemPanel(true); }); } catch (e) { console.warn('C4 Live: systemView hook failed', e); } }
         for (const [k, on] of Object.entries(S.layers)) if (!on) sceneCall(s => s.setLayer(k, false));
         pushFilter();
         pushStatLayer();      // the active tab's stats on the map from the first frame
@@ -1918,6 +1946,7 @@
         else if (pt) sceneCall(s => s.focusPoint(pt[0], pt[1], pt[2]));
     }
     function onPick(p) {
+        if (lore?.active) { if (p?.type === 'system') lore.pick(p.id); return; }
         if (!p) return;
         // while the War Room is up the map's clicks are its own: a beacon is picked, anything else lets go of the pick
         if (WAR && WAR.isOpen()) { WAR.pick(p.type === 'war' ? p.id : null); return; }
@@ -1931,6 +1960,7 @@
         else if (p.type === 'body') openBody(p.id);
     }
     function onHover(h) {
+        if (lore?.active) return;
         const tip = $('#c4Tip');
         if (!h || !S.latest) { tip.hidden = true; return; }
         let body = '';
@@ -1965,6 +1995,7 @@
         S.filter = f; pushFilter(); rebuild(false);
     }
     function wire() {
+        $('#loreOpen').addEventListener('click', () => openLore());
         document.addEventListener('click', e => {
             const t = e.target;
             if (INV && INV.onClick(e)) return;
@@ -2045,6 +2076,7 @@
         });
         $('#c4Find').addEventListener('keydown', e => { if (e.key === 'Enter') find(e.target.value); });
         document.addEventListener('keydown', e => {
+            if (lore?.active) { lore.key(e); return; }
             if (INV && INV.onKey(e)) return;   // the inventory is modal while open: Escape closes it, Tab stays inside
             if (FV && FV.onKey(e)) return;   // the fleet view is modal while open: Escape steps back, Tab stays inside
             if (e.key === 'Escape' && S.stake) { closeStake(); return; }

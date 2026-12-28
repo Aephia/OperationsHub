@@ -123,6 +123,26 @@ make the most u/s, the Owners columns of a focused NPC profile, the **NPC** tag 
 are doing" bars use the same green. Unaligned players keep the grey (`--unal`), which the Analytics charts also keep.
 With **Colour by DAC** on, NPC fleets turn neutral like every other fleet. The NPC filter chip is unchanged.
 
+**Lore in C4 Live**. Choose **Lore** beside the C4 Live logo or open `C4Live/?lore=Neuno`. Pick a diamond or choose a chapter
+from the list to fly to its system. **Galaxy** pulls back. Selecting another star in a covered
+region opens the same regional story. Click the artwork or a crew portrait to enlarge it.
+Press Escape to close the image, then again to return to the previous map view.
+
+The chapters in `C4Live/lore-stories.js` summarize the [Star Atlas Lore Wiki](https://joseeduardonoot.github.io/star-atlas-lore/).
+They describe historical settings independently of current territorial control. The AI illustrations
+are thematic and recur across chapters. Local crew examples use the [species guide](https://joseeduardonoot.github.io/star-atlas-lore/species/species_master_guide/)
+and Star Atlas crew images from `https://cdn.staratlas.com/crew/v1/{id}_full.jpeg`.
+**Full account** reads the article in the map dock. Use the section list to jump to a world, or
+**Library** to search wiki page titles and filter by topic. The Exodus and Neuno systems have their
+own map markers and section links, for example `C4Live/?lore=Bastion`. The scene art follows
+the section as you scroll. **Crew** opens local portraits and links to species articles.
+
+The catalog in `C4Live/lore-catalog.js` contains public titles and paths from the wiki search index.
+The reader requests those pages from the Star Atlas Lore Wiki without credentials or referrers.
+It rebuilds the article from text, tables and permitted formatting, keeping six recent pages in
+memory. Full articles require a connection on first read. The local summaries and portraits work
+without the wiki. Run `node Test/c4-lore-check.js` with the local server on port 8000.
+
 **War Room in C4 Live** (2026-12-07). The **War Room** button under the map controls (and in a marked enemy's drawer)
 turns the live map into a war table (it is a mode of the C4 Live map itself, not a second map: the map's layers,
 labels and camera stay as they are, and the dossier docks on the right). Over every spot where you or a marked enemy has something,

@@ -1,0 +1,97 @@
+﻿#loreOpen, #lore { --gold:#f4d197; color:#edf4ff; font:15px/1.5 'Exo 2',system-ui,sans-serif; }
+#loreOpen { padding:0 14px; cursor:pointer; color:var(--gold); font-weight:600; border:1px solid #ddbc8077; }
+#loreOpen:disabled { opacity:.5 }
+.lore-on :is(#c4Dock,#c4Topbar,#c4Controls,#c4Age,#c4ShipHint,#c4DacEx,#c4Drawer,#c4Tip) { display:none!important }
+#lore { --panel:clamp(375px,34vw,570px); pointer-events:none; position:absolute; inset:0; z-index:12 }
+#lore :is(button,select), #lorePanel { pointer-events:auto }
+#lore :is(button,select) { cursor:pointer; background:#0d1928; border:1px solid #354252; color:inherit; border-radius:7px; font:inherit; padding:6px 12px }
+#lore :is(button:hover,button[aria-pressed=true],select:hover), #loreOpen:hover { color:var(--gold); border-color:var(--gold) }
+#lore .lore-tools { position:absolute; top:16px; left:16px; display:flex; gap:7px }
+#lorePanel { position:absolute; inset:0 0 0 auto; width:var(--panel); background:linear-gradient(150deg,#101c2d,#070e19 60%); box-shadow:-15px 0 55px #0008; border-left:1px solid #93abc73d; display:flex;flex-direction:column }
+#lore :is(header,nav) { display:flex; align-items:center; gap:8px; padding:10px 20px }
+#lore header { position:static; flex-direction:row; background:none; border:0; backdrop-filter:none; justify-content:space-between; padding-bottom:0 }
+#lore small { color:var(--gold); font:600 11px/1.5 'Exo 2',sans-serif; letter-spacing:.16em }
+#lore select { flex:1; min-width:0; height:38px }
+#lore :is(nav button,#loreClose,dialog button) { font:24px/24px system-ui; width:38px; padding:5px }
+.lore-scroll { overflow-y:auto; scrollbar-width:thin; scrollbar-color:#455268 transparent; overscroll-behavior:contain }
+#lore .lore-picture { display:block; padding:0; width:100%; aspect-ratio:1.78; position:relative; border:0; border-radius:0; overflow:hidden; cursor:zoom-in }
+.lore-picture img { width:100%; height:100%; object-fit:cover; display:block }
+.lore-picture strong { position:absolute; inset:auto 0 0; text-align:left; font:normal clamp(30px,3vw,52px)/1.1 Georgia,serif; padding:15% 5% 12px; color:white; background:linear-gradient(transparent,#080f1beb) }
+.lore-picture span { position:absolute; top:10px;right:12px; padding:0 6px; background:#030917ad; font-size:20px }
+#lore :is(.lore-copy,.lore-crew,footer) { padding:17px 5%; border-bottom:1px solid #91aff125 }
+#lore h2 { margin:5px 0; color:#fff; font:600 21px/1.25 'Exo 2',system-ui }
+#lore p { margin:6px 0 10px; color:#c9d6e6;line-height:1.56 }
+#lore a { font-size:13px; color:#8ddafa; text-decoration:none }
+#lore a:hover { text-decoration:underline }
+.lore-tabs { display:grid;grid-template-columns:repeat(5,1fr);gap:5px; margin:10px 0 16px }
+#lore :is([data-person],#loreBio button) { overflow:hidden; padding:0 0 3px; font-size:12px }
+.lore-tabs img { display:block; width:100%; height:clamp(49px,5vw,85px); object-fit:cover; object-position:50% 12%; margin-bottom:4px }
+#loreBio { display:flex;gap:14px; font-size:14px }
+#loreBio p { margin-top:0 }
+#loreBio > div:first-child { display:flex; gap:4px; align-items:start }
+#loreBio img { width:58px; height:108px; object-fit:cover; display:block }
+#loreBio small { font-size:10px }
+#lore footer { color:#95a8bf; font-size:12px }
+#lore dialog { background:#060c16; border:1px solid #435264; padding:0; pointer-events:auto; cursor:zoom-out; text-align:center; margin:auto; max-width:96vw }
+#lore dialog::backdrop { background:#010511ed }
+#lore dialog img { display:block; max-width:95vw; max-height:84dvh }
+#lore dialog button { position:absolute;right:10px;top:10px }
+#loreSky { position:absolute; inset:0 var(--panel) 0 0; background:center / cover no-repeat; mix-blend-mode:screen; opacity:.39; mask-image:linear-gradient(125deg,#000 5%,#0004 54%,#000a); }
+#lorePins { position:absolute; inset:0 var(--panel) 0 0; overflow:hidden }
+#lorePins button { position:absolute; top:-13px; left:0; margin-left:var(--shift); padding:4px 8px; font:600 13px/17px 'Exo 2',system-ui; white-space:nowrap; background:#091221e8; border:1px solid #9bb4ce57; border-radius:4px; color:#d8e5f6 }
+#lorePins button::before { content:'';position:absolute; left:calc(-5px - var(--shift));top:8px; width:8px;height:8px;transform:rotate(45deg); background:#13202d; border:1px solid currentColor; box-shadow:0 0 9px currentColor }
+#lorePins button.chosen { color:var(--gold); border-color:currentColor; box-shadow:0 0 22px #ffcc7155 }
+#lorePins .chosen::before { background:currentColor;outline:1px solid; outline-offset:4px }
+@media(max-width:699px) {
+    #loreOpen { position:absolute; right:48px;top:0;height:38px;padding:0 8px }
+    #lorePanel { inset:auto 0 0; height:58%; width:100%; border-top:1px solid #485875 }
+    #lorePins, #loreSky { inset:0 0 58% }
+    #lore header {position:absolute;right:8px;top:8px;padding:0}
+    #lore header small { display:none }
+    #lore nav {padding:8px 55px 8px 8px}
+    #lore .lore-picture {aspect-ratio:2.55}
+    #lore .lore-tools {top:8px;left:8px}
+    #loreBio img {width:43px;height:88px}
+}
+
+/* The article and the shelf share the original dock and leave the map interactive. */
+#loreMenu, .folio-controls { display:flex; gap:6px; align-items:center; padding:0 20px 10px }
+#lore #loreMenu button { flex:1; padding:7px 3px; font-weight:600; font-size:13px; white-space:nowrap }
+#lore #loreMenu button:first-child { color:var(--gold); border-color:#967b54; background:linear-gradient(#3e3327,#221e1d) }
+#lore .folio-library { position:absolute; inset:143px 0 0; padding:14px 5%; z-index:5; overflow:auto; background:#091321 }
+#lore .folio-library :is(input,select) { display:block; width:100%; color:#e5eef9; background:#111e30; border:1px solid #45586f; padding:9px; border-radius:6px; margin:0 0 9px; font-size:16px }
+#lore .folio-library button { width:100%; border-width:0 0 1px; border-radius:0; text-align:left; padding:11px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; align-items:center }
+#lore .folio-library small { text-transform:uppercase; font-size:10px }
+#loreReader { padding:0 5% 22px; border-bottom:1px solid #93abc73d; overflow-wrap:anywhere }
+#lore .folio-controls { position:sticky; top:0; background:#0a1422; margin:0 -5.56% 12px; padding:10px 5.56%; z-index:2; box-shadow:0 8px 12px #050a1266 }
+#lore .folio-controls button { padding:7px 10px; white-space:nowrap }
+#lore .folio-controls select { width:0; font-size:14px }
+#lore .folio-body { color:#dce5f1; font:16px/1.68 'Exo 2',system-ui,sans-serif }
+#lore .folio-body h1 { font:normal 29px/1.2 Georgia,serif; color:#fff; margin:12px 0; letter-spacing:normal; text-transform:none }
+#lore .folio-body h2 { border-top:1px solid #876e476e; padding-top:21px; margin:26px 0 10px; color:var(--gold); font:normal 24px/1.25 Georgia,serif }
+#lore .folio-body :is(h3,h4,h5,h6) { margin:20px 0 9px; font-size:17px; line-height:1.38; color:#f0f6ff }
+#lore .folio-body p { margin:10px 0; line-height:1.66 }
+#lore .folio-body a { font-size:inherit; text-decoration:underline; text-underline-offset:3px; text-decoration-color:#78bdd777 }
+#lore .folio-body blockquote { margin:16px 0; padding:4px 16px; border-left:2px solid var(--gold); background:linear-gradient(95deg,#f6cf8811,transparent); font:italic 18px/1.55 Georgia,serif }
+#lore .folio-body blockquote p { color:#e9d7bd }
+#lore .folio-body :is(ol,ul) { padding-left:1.25em }
+#lore .folio-body li { margin:6px 0 }
+#lore .folio-body hr { border:0; border-top:1px solid #54637466; margin:20px 0 }
+#lore .folio-body pre { white-space:pre-wrap }
+#lore .folio-table { overflow:auto; border:1px solid #34465e; border-radius:8px; margin:14px 0; scrollbar-width:thin }
+#lore .folio-table table { margin:0; width:100%; border-collapse:collapse; font:14px/1.5 'Exo 2',system-ui,sans-serif }
+#lore .folio-table :is(th,td) { padding:9px; vertical-align:top; text-align:left; min-width:96px; white-space:normal; border:0; border-bottom:1px solid #34465e88; background:transparent }
+#lore .folio-table th { color:var(--gold); background:#162337; font-size:12px; text-transform:uppercase; letter-spacing:.05em }
+#lore .folio-table td:first-child { color:#f8f9ff; font-weight:600 }
+#lore .folio-table tr:nth-child(even) { background:#14223499 }
+#lore .folio-portrait img { height:clamp(190px,34vh,420px); object-fit:contain; background:radial-gradient(#263850,#060e18); }
+#lore .folio-art { position:relative; width:100%; overflow:hidden; padding:0; margin:6px 0; cursor:zoom-in }
+.folio-art img { display:block; width:100%; height:auto }
+.folio-art span { position:absolute; bottom:6px; right:8px; padding:2px 6px; font:12px system-ui; background:#0009 }
+#lore [data-history] { color:#8ddafa; font-size:13px }
+@media(max-width:699px) {
+    #loreMenu {padding:0 8px 7px}
+    #lore .folio-library {inset:96px 0 0}
+    #lore .folio-controls {padding-block:6px}
+    #lore .folio-body h1 {font-size:24px}
+}

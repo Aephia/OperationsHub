@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <!-- Player-typed chain text is rendered on this page: even if escaping ever failed, nothing could run or be sent elsewhere. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://testnet-rpc.z.ink; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://testnet-rpc.z.ink https://joseeduardonoot.github.io/star-atlas-lore/; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Aephia Industries - C4 Live</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="c4-fleet-view.css?v=1a2ed2570a">
     <link rel="stylesheet" href="c4-inventory.css?v=c2eb6ac7db">
     <link rel="stylesheet" href="c4-war.css?v=1335e19b08">
+    <link rel="stylesheet" href="lore.css?v=ae50f0256b">
 </head>
 <body class="c4-app">
     <!-- v2 (2026-11-07): the map IS the page. Everything else floats on it: brand + KPI bar top, map controls left,
@@ -25,11 +26,13 @@
         <div class="c4-map" id="c4Map"></div>
         <div class="c4-nomap" id="c4NoMap" hidden></div>
 
+        <section id="lore" hidden aria-label="Galia lore atlas"></section>
         <div class="c4-topbar" id="c4Topbar">
             <a class="c4-brand c4-glass" href="../index.html" title="Back to the Operations Hub">
                 <img src="../Images/channels4_profile.jpg" alt="">
                 <span class="c4-brand-t"><small>Aephia Industries</small><h1>C4 Live <i class="c4-live-dot" aria-hidden="true"></i></h1></span>
             </a>
+            <button id="loreOpen" class="c4-glass" disabled>&#10023; Lore</button>
             <div class="c4-hud-top" id="c4Kpis" aria-live="off"></div>
         </div>
         <div class="c4-hud c4-hud-left" id="c4Controls"></div>
@@ -92,7 +95,11 @@
     <script src="c4-war.js?v=a5e56fee8a"></script>
     <script src="../Utils/ResourceIcons.js?v=5ae6733fa8"></script>
     <script src="../Utils/HubProfile.js?v=8a6ff76ebc"></script>
-    <script src="app.js?v=2ef840ff69"></script>
+    <script src="lore-stories.js?v=cad5508d09"></script>
+    <script src="lore-catalog.js?v=986261e2d4"></script>
+    <script src="lore-reader.js?v=ef40ed1049"></script>
+    <script src="lore.js?v=f337205e15"></script>
+    <script src="app.js?v=f33445761e"></script>
     <!-- quiet interface sounds (2026-11-10; dry clicks since 2026-11-21, data-set="click"); which elements sound is declared here, the on/off button goes in the top bar -->
     <script src="../SFX/ui-sfx.js?v=3af2feb5c6" data-set="click" data-tap=".c4-chip, [data-layer], [data-filter], [data-state], [data-more], th[data-sort], [data-dac-scope], [data-dac-metric], [data-dac-focus], [data-dac-colour], [data-dac-example], [data-copy], [data-clear], [data-close], [data-age-detail], [data-c4-refresh], [data-c4-retry], [data-owner], [data-me], [data-sys], [data-body], [data-stake], [data-sv-go], [data-ast], [data-focus-owner], [data-fleet-view], [data-fv-fleet], [data-fv-back], [data-fv-close], [data-fv-nav], [data-fv-state], [data-fv-more], [data-fv-fly], [data-inv], [data-inv-close], [data-inv-cat], [data-inv-more], [data-inv-fleets], [data-inv-stake], [data-enter-system], [data-galaxy], [data-fx], [data-war], .war-btn, .c4-feed li, .c4-dock-toggle, .c4-dock-wide, .c4an-nav button" data-tab=".c4-tab" data-open-class="#c4Drawer:open, #c4SysPanel:open, #c4StakeView:open, #c4FleetView:open, #c4Inventory:open" data-mute-mount="#c4Topbar"></script>
 </body>
