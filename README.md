@@ -125,7 +125,8 @@ With **Colour by DAC** on, NPC fleets turn neutral like every other fleet. The N
 
 **Lore in C4 Live**. Choose **Lore** beside the C4 Live logo or open `C4Live/?lore=Neuno`. Pick a diamond or choose a chapter
 from the list to fly to its system. **Galaxy** pulls back. Selecting another star in a covered
-region opens the same regional story. Click the artwork or a crew portrait to enlarge it.
+region opens the same regional story. The reader takes up about 44% of a typical desktop screen
+and sits below the map on phones. Click the artwork or a crew portrait to enlarge it.
 Press Escape to close the image, then again to return to the previous map view.
 
 The chapters in `C4Live/lore-stories.js` summarize the [Star Atlas Lore Wiki](https://joseeduardonoot.github.io/star-atlas-lore/).

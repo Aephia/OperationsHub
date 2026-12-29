@@ -30,6 +30,15 @@ const { systems } = require('../Data/c4-live/latest.json');
         await page.goto(origin + '/C4Live/?lore=Neuno');
         await page.waitForSelector('#lorePins .chosen:visible');
         assert.equal(await page.textContent('.lore-picture strong'), 'Neuno');
+        for (const [width, expected] of [[700,487.5],[1440,636.48],[1920,741],[1000,487.5]]) {
+            await page.setViewportSize({width,height:720});
+            const reader = await page.locator('#lorePanel').boundingBox();
+            assert.ok(Math.abs(reader.width - expected) < 1, JSON.stringify(reader));
+            const pins = await page.locator('#lorePins').boundingBox();
+            const controls = await page.locator('.lore-tools').boundingBox();
+            assert.ok(Math.abs(pins.x + pins.width - reader.x) < 1);
+            assert.ok(controls.x + controls.width <= reader.x);
+        }
         await page.waitForSelector('#loreReader button:text("Retry")');
         const entries = await page.evaluate(() => window.C4Stories);
         const regions = new Set();

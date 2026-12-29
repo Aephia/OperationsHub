@@ -2,7 +2,7 @@
 #loreOpen { padding:0 14px; cursor:pointer; color:var(--gold); font-weight:600; border:1px solid #ddbc8077; }
 #loreOpen:disabled { opacity:.5 }
 .lore-on :is(#c4Dock,#c4Topbar,#c4Controls,#c4Age,#c4ShipHint,#c4DacEx,#c4Drawer,#c4Tip) { display:none!important }
-#lore { --panel:clamp(375px,34vw,570px); pointer-events:none; position:absolute; inset:0; z-index:12 }
+#lore { --panel:clamp(487.5px,44.2vw,741px); pointer-events:none; position:absolute; inset:0; z-index:12 }
 #lore :is(button,select), #lorePanel { pointer-events:auto }
 #lore :is(button,select) { cursor:pointer; background:#0d1928; border:1px solid #354252; color:inherit; border-radius:7px; font:inherit; padding:6px 12px }
 #lore :is(button:hover,button[aria-pressed=true],select:hover), #loreOpen:hover { color:var(--gold); border-color:var(--gold) }
